@@ -1,6 +1,6 @@
-// APT-1232: the improvement session's start admission follows Platform's (only a proposal being drafted or sent back
-// for changes admits a run), and a refused start is taken back only when a read made after it shows the proposal
-// changed and admitting a run again.
+// APT-1232: the improvement session's start admission follows Platform's (a proposal being drafted, sent back for
+// changes or that could not be applied admits a run), and a refused start is taken back only when a read made after
+// it shows the proposal changed and admitting a run again.
 import { afterEach, beforeEach, expect, spyOn, test, type Mock } from 'bun:test'
 import type { ApplicationDraft } from '@appthrust/api-schema/platform-api'
 import { ORPCError } from '@orpc/client'
@@ -43,11 +43,11 @@ let proposal: Record<string, unknown>
 let proposalReads: number
 let spies: Mock<(...args: never[]) => unknown>[]
 /** What the tests read from the session. */
-let session: { review?: string; reviewLocked: boolean; requestFailure?: BuildFailure; start(): void }
+let session: { review?: string; applyFailed: boolean; reviewLocked: boolean; requestFailure?: BuildFailure; start(): void }
 
 function Harness() {
   const value = useImproveSession('p1', draft)
-  session = { review: value.review, reviewLocked: value.reviewLocked, requestFailure: value.implementation.requestFailure, start: value.start }
+  session = { review: value.review, applyFailed: value.applyFailed, reviewLocked: value.reviewLocked, requestFailure: value.implementation.requestFailure, start: value.start }
   return null
 }
 
@@ -125,10 +125,11 @@ test('the refusal is measured against the proposal as read when the start was re
   expect(session.reviewLocked).toBe(false)
 })
 
-test('a proposal that could not be applied admits no start and says so, and keeps being read', async () => {
+test('a proposal that could not be applied holds nothing: the session stays open and keeps reading it', async () => {
   await nextRead(proposalWire({ phase: 'ApplyFailed' }))
-  expect(session.review).toBe('applyFailed')
-  expect(session.reviewLocked).toBe(true)
+  expect(session.applyFailed).toBe(true)
+  expect(session.review).toBeUndefined()
+  expect(session.reviewLocked).toBe(false)
   // Not closed: the page keeps reading it, as for a proposal awaiting review.
   const query = client.getQueryCache().find({ queryKey: proposalKeys.detail('p1', 'proposal-1') })!
   const interval = proposalOptions('p1', 'proposal-1').refetchInterval

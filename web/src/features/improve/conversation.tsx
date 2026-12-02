@@ -28,6 +28,8 @@ export interface ImproveConversationProps {
   starting: boolean
   /** Why Platform starts no run under the session's proposal: no change can be started, the change card says why. */
   review?: ProposalHold
+  /** Applying the accepted proposal stopped: the session goes on, and 「もう一度提案する」 sends it again as it is. */
+  applyFailed?: boolean
   outcome?: ReactNode
   sendFailure?: BuildFailure
   startFailure?: BuildFailure
@@ -44,7 +46,7 @@ function readableActivity(tail: string | undefined): string[] {
   return activityLines(tail).filter(isProductLanguage)
 }
 
-export const ImproveConversation = forwardRef<HTMLTextAreaElement, ImproveConversationProps>(function ImproveConversation({ draft, state, appUrl, locked, review, outcome, starting, sendFailure, startFailure, onSend, onRetrySend, onStart, onConfirmSend, onConfirmStart }, input) {
+export const ImproveConversation = forwardRef<HTMLTextAreaElement, ImproveConversationProps>(function ImproveConversation({ draft, state, appUrl, locked, review, applyFailed, outcome, starting, sendFailure, startFailure, onSend, onRetrySend, onStart, onConfirmSend, onConfirmStart }, input) {
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -78,6 +80,8 @@ export const ImproveConversation = forwardRef<HTMLTextAreaElement, ImproveConver
   const latestRun = draft.implementationRuns.at(-1)
   const answerable = state.phase === 'asking' || state.phase === 'proposed'
   const chips = answerable && !locked ? (lastAnswer?.suggestedReplies ?? []).map((reply) => ({ label: reply, value: reply })) : []
+  // Nothing is left to make, so a start sends the proposal again as it is; with a change left, 「この内容で直す」 makes it first.
+  const resubmit = !!applyFailed && (state.phase === 'asking' || state.phase === 'done') && !state.proposal.length
 
   const turnItem = (turn: BuildTurn): ReactNode => {
     const answer = isOneOf(turn.status, 'succeeded') ? assistantMessage(turn, draft.id) : undefined
@@ -132,6 +136,8 @@ export const ImproveConversation = forwardRef<HTMLTextAreaElement, ImproveConver
         <p className="mt-auto text-xs leading-relaxed text-stone-500">{text.conversation.intro}</p>
         {improveTimeline(draft).map((item) => item.kind === 'turn' ? turnItem(item.turn) : runItem(item.run))}
         {outcome && !isOneOf(latestRun?.status, 'succeeded') ? <AiTurn>{outcome}</AiTurn> : null}
+        {applyFailed && state.phase !== 'running' ? <ApplyFailedNotice resubmit={resubmit} starting={starting} disabled={locked || (!!startFailure && !failureOffers(startFailure).retry)} onResubmit={onStart} /> : null}
+        {resubmit && startFailure ? <FailureNotice failure={startFailure} onConfirm={onConfirmStart} /> : null}
         {sendFailure ? <FailureNotice failure={sendFailure} onRetry={locked ? undefined : onRetrySend} onConfirm={onConfirmSend} /> : null}
       </div>
     </div>
@@ -162,10 +168,16 @@ function FailureNotice({ failure, onRetry, onConfirm }: { failure: BuildFailure;
   </Notice>
 }
 
-/** Why no run starts under the proposal: it awaits review or apply, is closed, or could not be applied. */
-export type ProposalHold = 'waiting' | 'closed' | 'applyFailed'
+/** Why no run starts under the proposal: it awaits review or apply, or is closed. */
+export type ProposalHold = 'waiting' | 'closed'
 
-const HOLD_COPY = { waiting: 'proposalPending', closed: 'proposalClosed', applyFailed: 'proposalApplyFailed' } as const satisfies Record<ProposalHold, string>
+const HOLD_COPY = { waiting: 'proposalPending', closed: 'proposalClosed' } as const satisfies Record<ProposalHold, string>
+
+/** Applying stopped; the proposer keeps fixing here, or sends the proposal again unchanged for the owner to review. */
+function ApplyFailedNotice({ resubmit, starting, disabled, onResubmit }: { resubmit: boolean; starting: boolean; disabled: boolean; onResubmit(): void }) {
+  const copy = buildCopy.failure.run.proposalApplyFailed
+  return <Notice tone="warning" title={copy.title} actions={resubmit ? <Button size="sm" loading={starting} disabled={disabled} onClick={onResubmit}>{text.proposal.resubmit}</Button> : undefined}>{copy.reason}</Notice>
+}
 
 /**
  * The change the next run will make, with 「この内容で直す」 attached where it is read. While Platform starts no run

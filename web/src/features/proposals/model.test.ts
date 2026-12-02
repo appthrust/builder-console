@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { proposalOf, proposalWire } from '../../api/testing/proposal-domain'
 import { isProductLanguage } from '../../model/build/wording'
-import { proposalTerminal, proposalWaiting, requestedChanges, reviewGate } from './model'
+import { improvementAdmitted, proposalTerminal, proposalWaiting, requestedChanges, reviewGate } from './model'
 import { textJa } from './copy'
 import { textEn } from './copy.en'
 
@@ -48,8 +48,19 @@ test('waiting and terminal phases are distinct; an unknown phase is neither', ()
   for (const value of ['Applied', 'Rejected', 'Withdrawn', 'Expired']) expect(proposalTerminal(phase(value))).toBe(true)
   expect(proposalWaiting(phase('ChangesRequested'))).toBe(false)
   expect(proposalTerminal(phase('ApplyFailed'))).toBe(false)
+  expect(proposalWaiting(phase('ApplyFailed'))).toBe(false)
   expect(proposalWaiting(phase('Merging'))).toBe(false)
   expect(proposalTerminal(phase('Merging'))).toBe(false)
+})
+
+test('a proposal whose apply stopped is open to its proposer and offers its reviewer no decision', () => {
+  const stopped = proposal({ phase: 'ApplyFailed', decisions: [{ subject: 'owner', decision: 'Accept', at }] })
+  expect(improvementAdmitted(stopped.phase)).toBe(true)
+  expect(reviewGate(stopped, 'owner')).toBe('none')
+  // Sent again, it awaits review: the reviewer decides again and the proposer waits.
+  const resubmitted = proposal({ phase: 'Proposed', decisions: [{ subject: 'owner', decision: 'Accept', at }] })
+  expect(reviewGate(resubmitted, 'owner')).toBe('review')
+  expect(improvementAdmitted(resubmitted.phase)).toBe(false)
 })
 
 test('only current change requests show feedback; an unknown decision is never read as one', () => {

@@ -37,6 +37,8 @@ export const textJa = {
     label: '変更案',
     lead: 'この内容で直します。',
     apply: 'この内容で直す',
+    /** Applying stopped and nothing is left to make: sends the same proposal to the owner again. */
+    resubmit: 'もう一度提案する',
   },
   run: {
     running: '直しています',

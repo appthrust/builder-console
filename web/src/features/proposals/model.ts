@@ -13,13 +13,12 @@ export function proposalWaiting(phase: OpenValue<ProposalPhase>): boolean {
 }
 
 /**
- * Whether Platform starts an improvement run under this proposal: only while it is being drafted or was sent back
- * for changes (platform-api application_draft_proposal.go `admitImprovementImplementation`). Not when it awaits
- * review or apply, could not be applied (ApplyFailed, which is not closed), is closed, or is in a phase this
- * console does not know.
+ * Whether Platform starts an improvement run (and takes a turn) under this proposal: while it is being drafted, was
+ * sent back for changes, or could not be applied (ApplyFailed: a run re-submits it for review). Not when it awaits
+ * review or apply, is closed, or is in a phase this console does not know.
  */
 export function improvementAdmitted(phase: OpenValue<ProposalPhase> | undefined): boolean {
-  return isOneOf(phase, 'Drafting', 'ChangesRequested')
+  return isOneOf(phase, 'Drafting', 'ChangesRequested', 'ApplyFailed')
 }
 
 /**

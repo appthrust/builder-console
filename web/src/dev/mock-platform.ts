@@ -32,7 +32,9 @@
 //   first reply is 「この内容で直して」) and their runs move one step every ~1.5 s.
 //   Like the console gate, a caller without `permissions.propose` on the console app is refused with
 //   403 `contribution_not_accepted` (scope `off`) or `forbidden` before any Platform check.
-//   Completion submits a proposal; only Accept creates a live release and version.
+//   Completion submits a proposal; only Accept creates a live release and version. A run under a proposal that
+//   could not be applied (ApplyFailed) is admitted like Platform's: with no task left it makes nothing, and its
+//   completion re-submits the proposal (Proposed again).
 // Toggles:
 // - `POST /api/v1/__mock/role {role}` switches the caller's Team role (Viewer → create calls answer 403).
 // - `POST /api/v1/__mock/registry {connected}` (or `MOCK_REGISTRY=off`) removes the ready registry connection.
@@ -61,6 +63,8 @@
 // - `POST /api/v1/__mock/stored-plan {draftId, mode: 'unpublished'|'unreadable'|'null-representation'}`
 //   stores response-only AI output. A successful re-plan replaces it; execution never reads an invalid plan.
 // - `POST /api/v1/__mock/prepare {stall?: 'building'|'starting'}` pauses the created app at that phase; `{}` resumes.
+// - `POST /api/v1/__mock/proposal-apply {outcome: 'applied'|'failed'}`: with `failed`, an accepted proposal's apply
+//   stops (Applying → ApplyFailed, no release) until `applied` (the default; reset restores it).
 // - `POST /api/v1/__mock/implementation-run {outcome?, error?, autoAdvance?}` controls
 //   task completion; manual advance works even with every build tab closed.
 //   `{unmetCriterion: true}` makes the next completed task report one unmet criterion after
@@ -1149,6 +1153,10 @@ function advanceProposal(proposal: SourceChangeProposal): void {
   const stack = draft?.createdApplicationStackId ? state.stacks.get(draft.createdApplicationStackId) : undefined
   if (!draft || !stack) return
   const now = stamp()
+  if (state.proposalApply === 'failed') {
+    Object.assign(proposal, { phase: 'ApplyFailed', updatedAt: now })
+    return
+  }
   stack.releases.push(release(`edge-v${stack.releases.length + 1}`, 'Succeeded', now))
   for (const task of draft.implementationRuns?.at(-1)?.tasks ?? []) {
     if (task.status === 'done') task.versionLabel = `v${stack.releases.length}`
@@ -1216,6 +1224,8 @@ function seedPlatform() {
     rejectNextValidation: false,
     creationPublishConflict: false,
     accessForbidden: false,
+    /** `__mock/proposal-apply`: whether an accepted proposal's apply succeeds. */
+    proposalApply: 'applied' as 'applied' | 'failed',
     access: new Map<string, { value: PublishAccess; pendingReads: number }>(),
     accessReplays: new Map<string, unknown>(),
     stacks: new Map<string, MockStack>(),
@@ -1919,6 +1929,12 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
     state.prepare.stall = body.stall
     return json(state.prepare)
   }],
+  ['POST', /^\/api\/v1\/__mock\/proposal-apply$/, async (_, request) => {
+    const body = await request.json() as { outcome?: unknown }
+    if (body.outcome !== 'applied' && body.outcome !== 'failed') return error(400, 'invalid_argument', "'outcome' must be applied or failed")
+    state.proposalApply = body.outcome
+    return json({ outcome: state.proposalApply })
+  }],
   ['POST', /^\/api\/v1\/__mock\/implementation-run$/, async (_, request) => {
     const body = await request.json() as { outcome?: 'succeeded' | 'failed'; error?: string; autoAdvance?: boolean; unmetCriterion?: boolean; interruptSecondTask?: boolean; failure?: ApplicationDraftImplementationFailure | 'legacy' | null }
     if (body.failure !== undefined && body.failure !== null && body.failure !== 'legacy' && (typeof body.failure.reason !== 'string' || !body.failure.reason || typeof body.failure.retryable !== 'boolean')) {
@@ -2331,8 +2347,8 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
     if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot implement applications')
     const proposal = draft.proposalId ? state.proposals.get(draft.proposalId) : undefined
     // Like platform-api (application_draft_proposal.go admitImprovementImplementation): a run starts only while the
-    // proposal is drafted or sent back for changes (not in ApplyFailed either), refused with its own code.
-    if (proposal && proposal.phase !== 'Drafting' && proposal.phase !== 'ChangesRequested') return error(409, 'source_change_proposal_run_blocked', 'source change proposal is awaiting review, applying, or closed')
+    // proposal is drafted, sent back for changes, or could not be applied; otherwise it is refused with its own code.
+    if (proposal && proposal.phase !== 'Drafting' && proposal.phase !== 'ChangesRequested' && proposal.phase !== 'ApplyFailed') return error(409, 'source_change_proposal_run_blocked', 'source change proposal is awaiting review, applying, or closed')
     const handoff = draft.creationPlan?.implementationHandoff
     if (draft.phase !== 'created' || !draft.createdApplicationId || !handoff?.tasks.length) return error(412, 'failed_precondition', 'created application and handoff tasks are required')
     const previous = draft.implementationRuns?.at(-1)
