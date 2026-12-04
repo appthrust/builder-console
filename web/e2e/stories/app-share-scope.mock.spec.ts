@@ -2,7 +2,7 @@ import { captureWrite, expect, seed, test, withExpectedFailures } from '../suppo
 
 const accessWrite = '/api/v1/projects/{projectId}/publishes/{publishId}/access'
 
-test('scope writes platform access before console metadata and observes pending then ready @mock @story', async ({ page, mock }, testInfo) => {
+test('scope writes platform access before console metadata and observes pending then ready @mock @story', async ({ page, mock, request }, testInfo) => {
   void mock
   const app = seed.apps.mitsumori
   const consolePath = `/api/console/apps/${app.id}`
@@ -21,7 +21,7 @@ test('scope writes platform access before console metadata and observes pending 
   await page.screenshot({ path: testInfo.outputPath('share-pending.png'), fullPage: true })
   await expect(page.getByTestId('share-access-status')).toHaveText('限定（1 人）', { timeout: 12_000 })
   expect(order).toEqual(['platform', 'console'])
-  expect((await (await page.request.get(consolePath)).json()).share.scope).toBe('private')
+  expect((await (await request.get(consolePath)).json()).share.scope).toBe('private')
 
   await dialog.getByRole('radio', { name: /^全社 / }).click()
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
@@ -36,11 +36,11 @@ test('scope writes platform access before console metadata and observes pending 
   await page.screenshot({ path: testInfo.outputPath('share-company.png'), fullPage: true })
 })
 
-test('platform 403 changes no console metadata and explains Team Editor @mock @story', async ({ page, mock }, testInfo) => {
+test('platform 403 changes no console metadata and explains Team Editor @mock @story', async ({ page, mock, request }, testInfo) => {
   await mock.platform('access-forbidden', { forbidden: true })
   const app = seed.apps.mitsumori
   const consolePath = `/api/console/apps/${app.id}`
-  const before = await (await page.request.get(consolePath)).json()
+  const before = await (await request.get(consolePath)).json()
   const writes: string[] = []
   page.on('request', (request) => { if (request.method() === 'PATCH' && new URL(request.url()).pathname === consolePath) writes.push(request.url()) })
   await page.goto(`/${app.groupPath}/${app.slug}`)
@@ -53,17 +53,17 @@ test('platform 403 changes no console metadata and explains Team Editor @mock @s
   })
   await expect(page.getByTestId('share-access-status')).toHaveText('未適用（基盤の権限が必要）')
   expect(writes).toEqual([])
-  expect(await (await page.request.get(consolePath)).json()).toEqual(before)
+  expect(await (await request.get(consolePath)).json()).toEqual(before)
   await page.screenshot({ path: testInfo.outputPath('share-forbidden.png'), fullPage: true })
 })
 
 for (const scope of ['private', 'group'] as const) {
-  test(`rejected ${scope} access stays failed outside the dialog and recovers on successful apply @mock @story`, async ({ page, mock }) => {
+  test(`rejected ${scope} access stays failed outside the dialog and recovers on successful apply @mock @story`, async ({ page, mock, request }) => {
     void mock
     const app = seed.apps.mitsumori
     const consolePath = `/api/console/apps/${app.id}`
     const accessPath = `/api/v1/projects/${seed.projectId}/publishes/${app.slug}-web/access`
-    const before = await (await page.request.get(consolePath)).json()
+    const before = await (await request.get(consolePath)).json()
     await page.route(`**${accessPath}`, async (route) => {
       if (route.request().method() !== 'PUT') return route.continue()
       expect(route.request().postDataJSON()).toEqual({ mode: 'Authenticated', externalAuthorization: { appInstallation: 'builder-console' } })
@@ -78,8 +78,8 @@ for (const scope of ['private', 'group'] as const) {
       await dialog.getByRole('button', { name: /^(保存|公開範囲を反映する)$/ }).click()
       await expect(page.getByTestId('share-access-status')).toHaveText(failed)
     })
-    expect(await (await page.request.get(consolePath)).json()).toEqual(before)
-    expect(await (await page.request.get(accessPath)).json()).toEqual({ mode: 'Public' })
+    expect(await (await request.get(consolePath)).json()).toEqual(before)
+    expect(await (await request.get(accessPath)).json()).toEqual({ mode: 'Public' })
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('header-access-status')).toHaveText(failed)
     await expect(page.getByTestId('settings-access-status')).toHaveText(failed)
@@ -91,7 +91,7 @@ for (const scope of ['private', 'group'] as const) {
     await expect(page.getByTestId('share-access-status')).toHaveText(/^限定（/, { timeout: 12_000 })
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('header-access-status')).toHaveText(/^限定（/)
-    expect((await (await page.request.get(consolePath)).json()).share.scope).toBe(scope)
+    expect((await (await request.get(consolePath)).json()).share.scope).toBe(scope)
   })
 }
 

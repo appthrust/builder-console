@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from '@playwright/test'
+import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
 import { captureWrite, expect, freeUrlNameChecks, seed, test, withExpectedFailures } from '../support/fixtures'
 import {
   continueToShare,
@@ -19,8 +19,8 @@ import { textJa as createText } from '../../src/features/create/copy'
 // with `__mock/repository-destination` (src/dev/mock-platform.ts).
 const root = `/api/v1/projects/${seed.projectId}`
 
-async function currentDestination(page: Page): Promise<{ state: string; revision?: string; destination?: { registryNamespace: string } }> {
-  return (await page.request.get(`${root}/repository-destination`)).json()
+async function currentDestination(request: APIRequestContext): Promise<{ state: string; revision?: string; destination?: { registryNamespace: string } }> {
+  return (await request.get(`${root}/repository-destination`)).json()
 }
 
 /** Desktop and mobile captures of the settled screen; the page never scrolls sideways. */
@@ -47,9 +47,9 @@ async function templateToConfirm(page: Page) {
 }
 
 test.describe('App create at the Project repository destination @create', () => {
-  test('a built-in registry destination: the confirm step shows the repository and the registry location, and the create binds its revision @mock @story', async ({ page, mock }, testInfo) => {
+  test('a built-in registry destination: the confirm step shows the repository and the registry location, and the create binds its revision @mock @story', async ({ page, mock, request }, testInfo) => {
     await mock.platform('repository-destination', { state: 'builtin' })
-    const destination = await currentDestination(page)
+    const destination = await currentDestination(request)
     expect(destination).toMatchObject({ state: 'Resolved', destination: { registryNamespace: 'registry.appthrust.test/commerce' } })
     const slug = await templateToConfirm(page)
 
@@ -70,7 +70,7 @@ test.describe('App create at the Project repository destination @create', () => 
     expect(writes.stack.body).toMatchObject({ source: { kind: 'application-source-repository', sourceRepositoryId: `${slug}-src` } })
     await waitForAppPage(page, { displayName: '在庫管理', slug, groupPath: seed.groups.teamA.path })
     // Platform pushed the image under the built-in registry it resolved.
-    const made = await (await page.request.get(`${root}/application-source-repositories/${slug}-src`)).json()
+    const made = await (await request.get(`${root}/application-source-repositories/${slug}-src`)).json()
     expect(made.image.imagePath).toBe(`registry.appthrust.test/commerce/${slug}`)
   })
 
@@ -114,7 +114,7 @@ test.describe('App create at the Project repository destination @create', () => 
     await waitForAppPage(page, { displayName, slug, groupPath: seed.groups.teamA.path })
   })
 
-  test('a destination that changes between display and submit shows the new one and creates only after the user confirms again @mock @story', async ({ page, mock }, testInfo) => {
+  test('a destination that changes between display and submit shows the new one and creates only after the user confirms again @mock @story', async ({ page, mock, request }, testInfo) => {
     const slug = await templateToConfirm(page)
     await expect(page.getByText(`ghcr.io/acme/${slug}`, { exact: true })).toBeVisible()
     const sourceWrites: string[] = []
@@ -125,7 +125,7 @@ test.describe('App create at the Project repository destination @create', () => 
 
     // An administrator moves the destination to the built-in registry after the page read it.
     await mock.platform('repository-destination', { state: 'builtin' })
-    const moved = await currentDestination(page)
+    const moved = await currentDestination(request)
     await withExpectedFailures([{ method: 'POST', path: '/api/v1/projects/{projectId}/application-source-repositories/validate', status: 409, count: 1, reason: 'the shown destination revision is no longer current (DestinationChanged)' }], async () => {
       const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `${root}/repository-destination` && response.ok())
       await page.getByRole('button', { name: '作る', exact: true }).click()
@@ -144,7 +144,7 @@ test.describe('App create at the Project repository destination @create', () => 
     })
     expect(created.body).toMatchObject({ destination: { repositoryName: slug }, destinationRevision: moved.revision })
     await waitForAppPage(page, { displayName: '在庫管理', slug, groupPath: seed.groups.teamA.path })
-    const made = await (await page.request.get(`${root}/application-source-repositories/${slug}-src`)).json()
+    const made = await (await request.get(`${root}/application-source-repositories/${slug}-src`)).json()
     expect(made.image.imagePath).toBe(`registry.appthrust.test/commerce/${slug}`)
   })
 
@@ -158,7 +158,7 @@ test.describe('App create at the Project repository destination @create', () => 
     for (let step = 0; step < 4; step++) await mock.advance()
     const planned = await (await request.get(path)).json()
     const name: string = planned.creationPlan.applicationSourceRepositoryRequest.destination.repositoryName
-    const shown = await currentDestination(page)
+    const shown = await currentDestination(request)
     expect(planned.creationPlan.applicationSourceRepositoryRequest.destinationRevision).toBe(shown.revision)
     await mock.platform('plan-generation', { autoAdvance: true })
 
@@ -175,7 +175,7 @@ test.describe('App create at the Project repository destination @create', () => 
       if (sent.method() === 'POST' && /\/creation-(plan-validations|executions|cleanups)/.test(pathname)) creationWrites.push(pathname.slice(path.length))
     })
     await mock.platform('repository-destination', { state: 'builtin' })
-    const moved = await currentDestination(page)
+    const moved = await currentDestination(request)
     // The approval reads the destination first: it moved, so the plan is bound to the new one and nothing is approved.
     const rebound = await captureWrite(page, 'PATCH', path, () => create.click())
     expect(rebound.body).toMatchObject({ creationPlan: { applicationSourceRepositoryRequest: { destinationRevision: moved.revision } } })

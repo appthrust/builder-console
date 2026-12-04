@@ -1,6 +1,6 @@
 import { captureWrite, expect, seed, test } from '../support/fixtures'
 
-test('share by email, change role, remove, and copy the invitation @mock @story', async ({ page, context, mock }, testInfo) => {
+test('share by email, change role, remove, and copy the invitation @mock @story', async ({ page, context, mock, request }, testInfo) => {
   void mock
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const app = seed.apps.mitsumori
@@ -27,7 +27,7 @@ test('share by email, change role, remove, and copy the invitation @mock @story'
   const row = dialog.locator('li[data-testid^="share-person-"]').filter({ has: page.getByRole('combobox', { name: `${email} の役割`, exact: true }) })
   await expect(row).toContainText('招待中（まだログインしていません）')
   await expect(row.getByRole('combobox')).toHaveText('閲覧')
-  const current = await (await page.request.get(path)).json()
+  const current = await (await request.get(path)).json()
   const invitedId = current.share.extraPersonIds[0]
   expect(invitedId).toBeTruthy()
   await row.getByRole('combobox').click()

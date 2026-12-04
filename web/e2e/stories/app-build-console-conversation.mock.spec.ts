@@ -90,7 +90,7 @@ async function advanceUntil(mock: MockControl, visible: () => Promise<void>, att
 }
 
 test.describe('console-v1 build conversation @app-build-console-conversation', () => {
-  test('an administrator turns it on for a member on 基盤の設定; the member starts from /new, answers, offers candidates, confirms a spec change, plans and creates; nothing asks for a publish name before creation @mock @story', async ({ page, mock }, testInfo) => {
+  test('an administrator turns it on for a member on 基盤の設定; the member starts from /new, answers, offers candidates, confirms a spec change, plans and creates; nothing asks for a publish name before creation @mock @story', async ({ page, mock, request }, testInfo) => {
     test.setTimeout(120_000)
     await mock.platform('codex', { available: true })
     await mock.platform('plan-generation', { autoAdvance: true })
@@ -128,7 +128,7 @@ test.describe('console-v1 build conversation @app-build-console-conversation', (
     expect(advances).toHaveLength(1)
     expect(legacyDrafts).toEqual([])
     await expect(page.getByTestId('build-session')).toHaveAttribute('data-engine', 'console-v1')
-    const sessionId = (await (await page.request.get(`${BASE}?limit=50`, { headers: json })).json()).items[0].id as string
+    const sessionId = (await (await request.get(`${BASE}?limit=50`, { headers: json })).json()).items[0].id as string
     const turnsPath = `${BASE}/${sessionId}/turns`
 
     const conversation = page.getByRole('log', { name: 'AI との会話' })
