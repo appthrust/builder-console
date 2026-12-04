@@ -94,7 +94,7 @@ jobs:
   # install happens at run time.
   console-mock-stories:
     runs-on: ubuntu-24.04
-    # 60 stories on one worker take 10 to 15 minutes depending on the runner.
+    # Every @mock story on one worker takes about 10 minutes.
     timeout-minutes: 30
     container:
       # Must match @playwright/test in web/bun.lock (checked below).
