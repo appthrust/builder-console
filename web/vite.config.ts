@@ -76,6 +76,10 @@ export default defineConfig(({ mode }) => {
       port: Number(process.env.CONSOLE_PORT ?? 5199),
       strictPort: true,
       proxy: { '/api': proxy, '/launcher': proxy },
+      // Playwright writes every story's trace under e2e/results while this server
+      // serves the stories; watching that tree saturates the server's one thread
+      // within a run. Vite already ignores Playwright's default `test-results`.
+      watch: { ignored: ['**/e2e/results/**', '**/playwright-report/**'] },
     },
   }
 })

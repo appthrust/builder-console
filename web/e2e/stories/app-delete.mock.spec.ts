@@ -2,7 +2,7 @@ import type { Route } from '@playwright/test'
 import { test, expect, seed, captureWrite, withExpectedFailures } from '../support/fixtures'
 
 test.describe('App delete @app', () => {
-  test('deletes the stack, its source binding and the app, keeps the GitHub repository, and retires its URL @mock @story', async ({ page, mock }) => {
+  test('deletes the stack, its source binding and the app, keeps the GitHub repository, and retires its URL @mock @story', async ({ page, mock, request }) => {
     void mock
     const app = seed.apps.keihi
     const appPath = `/${app.groupPath}/${app.slug}`
@@ -46,7 +46,7 @@ test.describe('App delete @app', () => {
     })
     expect(consoleDelete.body).toBeNull()
     expect((await consoleDelete.request.response())?.status()).toBe(204)
-    const remaining: unknown = await (await page.request.get(sources)).json()
+    const remaining: unknown = await (await request.get(sources)).json()
     expect(JSON.stringify(remaining)).not.toContain(`"${app.slug}-src"`)
     expect(JSON.stringify(remaining)).toContain(`"${seed.apps.mitsumori.slug}-src"`)
 

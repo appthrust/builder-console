@@ -9,7 +9,7 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
-  test('creates the suggested inventory app for its group, publishes it, and finds it in mine @mock @story', async ({ page, mock }) => {
+  test('creates the suggested inventory app for its group, publishes it, and finds it in mine @mock @story', async ({ page, mock, request }) => {
     // The wizard, six dependent create calls, two 5 s overview polls before v1 shows as running (about 11 s
     // alone) and three app-page loads: 21–30 s on GitHub runners on main (29.8 s on run 43599832937), 31.5 s
     // timed out on run 43596061108 against the 30 s default.
@@ -35,7 +35,7 @@ test.describe('App create from a business template @create', () => {
     await pickShareScope(page, group.name)
     await expect(page.getByTestId('confirm-summary')).toContainText(`「${displayName}」を ${group.name} のアプリとして作り`)
     // Where the repository and its image go is the Project's resolved destination (GHCR under acme by default).
-    const destination = await (await page.request.get(`/api/v1/projects/${seed.projectId}/repository-destination`)).json()
+    const destination = await (await request.get(`/api/v1/projects/${seed.projectId}/repository-destination`)).json()
     expect(destination).toMatchObject({ state: 'Resolved', destination: { registryNamespace: 'ghcr.io/acme' } })
     await expect(page.getByText(`acme/${slug}`, { exact: true })).toBeVisible()
     await expect(page.getByText(`ghcr.io/acme/${slug}`, { exact: true })).toBeVisible()

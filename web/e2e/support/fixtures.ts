@@ -47,12 +47,8 @@ export interface MockControl {
 }
 
 function mockControl(request: APIRequestContext): MockControl {
-  // Each control request uses its own connection. The dev server closes an idle
-  // keep-alive socket after a few seconds, and a POST sent on a socket it is
-  // closing fails with ECONNRESET; `advance` is not idempotent, so a retry is not an option.
-  const headers = { connection: 'close' }
   const post = async (path: string, body?: unknown) => {
-    const response = await request.post(path, body === undefined ? { headers } : { data: body, headers })
+    const response = await request.post(path, body === undefined ? undefined : { data: body })
     expect(response.ok(), `${path} -> ${response.status()}`).toBe(true)
     return response
   }
@@ -77,6 +73,16 @@ function mockControl(request: APIRequestContext): MockControl {
 let activeCollector: BrowserProblemCollector | undefined
 
 export const test = base.extend<{ mock: MockControl; mockReset: void; browserProblems: void }>({
+  // Every request a story sends itself uses its own connection. The dev server
+  // closes an idle keep-alive socket after a few seconds, and a request sent on a
+  // socket it is closing fails with ECONNRESET; writes such as `advance` are not
+  // idempotent, so a retry is not an option. `page.request` reuses sockets: stories
+  // read and write through this fixture instead.
+  request: async ({ playwright, baseURL }, use) => {
+    const request = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { connection: 'close' } })
+    await use(request)
+    await request.dispose()
+  },
   mockReset: [async ({ request }, use) => {
     await mockControl(request).reset()
     await use()

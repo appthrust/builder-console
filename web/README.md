@@ -432,6 +432,15 @@ report with no executed test, a skipped/fixme test or a story file without an
 executed `@mock` test, and uploads the reports. Bumping `@playwright/test` in
 `bun.lock` requires the matching image tag and digest in `.github/workflows/ci.yml`.
 
+Playwright writes its traces and reports under `e2e/results/` and
+`playwright-report/`, inside the directory the Vite dev server serves.
+`vite.config.ts` excludes both from Vite's file watcher; watching them makes the
+server slower with every story until stories time out.
+
+A story that reads or writes the API itself uses the `request` fixture, never
+`page.request`: the fixture sends each request on its own connection, while a
+reused keep-alive socket the dev server is closing fails with `ECONNRESET`.
+
 Import `test`, `expect` and helpers from `e2e/support/fixtures.ts` only. For
 every test it automatically:
 
