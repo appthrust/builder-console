@@ -9,7 +9,8 @@
 //   very task that started it (React StrictMode's development-only double
 //   effect), or its body cancelled after the response arrived. Neither is a
 //   GET/HEAD the page started before the test called goto/reload/goBack/
-//   goForward/close on it (the replaced or closed document's reads), nor a GET of an iframe
+//   goForward/close on it (the replaced or closed document's reads, an iframe's
+//   document load included), nor a GET of an iframe
 //   the page removed. Every other `net::ERR_ABORTED`, including a write or a
 //   probe a timer aborted, fails;
 // - the shared error boundary (`data-testid="console-error-boundary"`) ever
@@ -287,6 +288,8 @@ export class BrowserProblemCollector {
    * one commits, so a GET/HEAD it started before the navigation landed is its
    * read; when such a read fails with `net::ERR_ABORTED` during the navigation
    * (or within a second of its end, for event delivery), it is not a failure.
+   * An iframe's document load is such a read of the page that holds it; only
+   * the page's own document load stays judged.
    * A navigation is a test-driven `goto`/`reload`/`goBack`/`goForward`/`close`
    * (until the call returns; closing a tab ends its document the same way) or
    * any main-frame document request, such as a followed link (until the main
@@ -338,7 +341,8 @@ export class BrowserProblemCollector {
   }
 
   private cutOffByNavigation(request: Request): boolean {
-    if (request.isNavigationRequest()) return false
+    // A detached frame keeps its parent, so this does not depend on when the detach event arrives.
+    if (request.isNavigationRequest() && !requestFrame(request)?.parentFrame()) return false
     if (request.method() !== 'GET' && request.method() !== 'HEAD') return false
     const owner = requestOwner(request)
     const started = this.requestSeen.get(request) ?? 0
@@ -465,7 +469,9 @@ export class BrowserProblemCollector {
       this.frameRemoved++
       return
     }
-    if (errorText === 'net::ERR_ABORTED' && (failure.method === 'GET' || failure.method === 'HEAD')) {
+    // Only `fetch` reports its cancellations (PAGE_OBSERVER), keyed by URL: an
+    // aborted document or subresource of the same URL must not take a report.
+    if (errorText === 'net::ERR_ABORTED' && (failure.method === 'GET' || failure.method === 'HEAD') && request.resourceType() === 'fetch') {
       // The page's cancellation report and the network failure arrive on
       // different channels; pair them once the test is over.
       this.abortedReads.push(problem(request, failure, errorText))
