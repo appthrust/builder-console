@@ -59,7 +59,7 @@ const draft: ApplicationDraft = {
   conversationTurns: [{ id: 't1', kind: 'conversation', status: 'succeeded', startedAt: at, finishedAt: at, devWorkspaceId: 'ws', userMessage: '状態で絞り込みたい', assistantMessage: '## 要約\nまとめました。\n## 次の質問\nこの内容で直せます。', suggestedReplies: ['この内容で直して'] }],
 }
 
-function render(wire: ApplicationDraft, appUrl?: string, failures: Partial<Pick<ImproveConversationProps, 'sendFailure' | 'startFailure' | 'review' | 'locked'>> = {}) {
+function render(wire: ApplicationDraft, appUrl?: string, failures: Partial<Pick<ImproveConversationProps, 'sendFailure' | 'startFailure' | 'review' | 'applyFailed' | 'locked'>> = {}) {
   const value = draftOf(wire)
   return renderToStaticMarkup(<ImproveConversation draft={value} state={deriveImprove(value)} appUrl={appUrl} locked={deriveImprove(value).busy} starting={false} onSend={() => {}} onRetrySend={() => {}} onStart={() => {}} onConfirmSend={() => {}} onConfirmStart={() => {}} {...failures} />)
 }
@@ -84,7 +84,7 @@ test.each(['ja', 'en'] as const)('a refused start is said once with no retry, an
   expect(refused).not.toContain(retryButton)
   expect(refused).not.toContain('source change proposal')
   expect(refused).toMatch(new RegExp(`<button[^>]*disabled=""[^>]*>[^<]*${text.proposal.apply}</button>`))
-  for (const [review, held] of [['waiting', buildCopy.failure.run.proposalPending], ['closed', buildCopy.failure.run.proposalClosed], ['applyFailed', buildCopy.failure.run.proposalApplyFailed]] as const) {
+  for (const [review, held] of [['waiting', buildCopy.failure.run.proposalPending], ['closed', buildCopy.failure.run.proposalClosed]] as const) {
     const html = render(draft, undefined, { review, locked: true })
     expect(html).toContain(held.title)
     expect(html).toContain(held.reason)
@@ -94,6 +94,15 @@ test.each(['ja', 'en'] as const)('a refused start is said once with no retry, an
   }
   // While the proposal is open again, the change is offered as before.
   expect(render(draft)).toContain(apply)
+  // Applying stopped: nothing is held. A change still to make keeps 「この内容で直す」; with nothing left, the proposal is sent again as it is.
+  const stopped = render(draft, undefined, { applyFailed: true })
+  for (const word of [buildCopy.failure.run.proposalApplyFailed.title, buildCopy.failure.run.proposalApplyFailed.reason, apply]) expect(stopped).toContain(word)
+  expect(stopped).not.toContain(`${text.proposal.resubmit}</button>`)
+  const id = implementationTodoId(tasks[0]!.title, 0)
+  const made = render({ ...draft, implementationRuns: [{ id: 'r1', status: 'succeeded', startedAt: '2026-10-26T00:01:00Z', finishedAt: '2026-10-26T00:02:00Z', devWorkspaceId: 'ws', taskIds: [id], tasks: [{ id, title: tasks[0]!.title, status: 'done' }] }] }, undefined, { applyFailed: true })
+  expect(made).toContain(buildCopy.failure.run.proposalApplyFailed.reason)
+  expect(made).toMatch(new RegExp(`<button(?![^>]*disabled="")[^>]*>[^<]*${text.proposal.resubmit}</button>`))
+  expect(made).not.toContain(apply)
 })
 
 test('the proposal carries 「この内容で直す」 and the reply chips; a finished run shows its version and the app', () => {

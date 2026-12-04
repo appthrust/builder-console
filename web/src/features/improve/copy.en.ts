@@ -33,6 +33,7 @@ export const textEn: typeof textJa = {
     label: 'Proposed change',
     lead: 'This is what will change.',
     apply: 'Make this change',
+    resubmit: 'Propose again',
   },
   run: {
     running: 'Making the change',

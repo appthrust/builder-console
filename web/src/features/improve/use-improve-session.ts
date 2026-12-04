@@ -26,14 +26,12 @@ export function useImproveSession(projectId: string, draft: BuildDraft) {
   const proposal = useQuery(proposalOptions(projectId, draft.proposalId))
   const phase = proposal.data?.phase
   const reviewLocked = !!draft.proposalId && !improvementAdmitted(phase)
-  /**
-   * Why the session takes no new change: its proposal awaits review or apply, is closed, or could not be applied
-   * (ApplyFailed is not closed: the proposal keeps being read).
-   */
+  /** Why the session takes no new change: its proposal awaits review or apply, or is closed. */
   const review = !draft.proposalId || !phase ? undefined
     : proposalWaiting(phase) ? 'waiting' as const
-      : proposalTerminal(phase) ? 'closed' as const
-        : isOneOf(phase, 'ApplyFailed') ? 'applyFailed' as const : undefined
+      : proposalTerminal(phase) ? 'closed' as const : undefined
+  /** Applying the accepted proposal stopped. The session stays open: a turn or a run continues it, a run re-submits it. */
+  const applyFailed = !!draft.proposalId && isOneOf(phase, 'ApplyFailed')
   // A start Platform refused: read the proposal again, so the page says which holds. The refusal is taken back only
   // when a read made after the start was requested shows the proposal changed since then and admitting a run again;
   // reads of the same proposal (still drafting with its submission pending, say) keep it. The baseline is the
@@ -106,8 +104,9 @@ export function useImproveSession(projectId: string, draft: BuildDraft) {
     proposal,
     reviewLocked,
     review,
+    applyFailed,
     implementation,
-    /** 「この内容で直す」 and a stopped run's retry: notes the proposal as read now, the baseline for a refusal. */
+    /** 「この内容で直す」, a stopped run's retry and 「もう一度提案する」: notes the proposal as read now, the baseline for a refusal. */
     start: () => {
       requested.current = { mark: proposalMark, at: Date.now() }
       startPending()
