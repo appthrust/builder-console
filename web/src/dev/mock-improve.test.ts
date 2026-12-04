@@ -1,6 +1,7 @@
-import { expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { draftOf, readFirst } from '../api/testing/build-domain'
 import { deriveImprove as deriveDomain } from '../model/improve'
+import { consoleRoutes } from './mock-console'
 import { platformRoutes } from './mock-platform'
 
 /** The mock answers wire drafts; the page derives from what the draft reader makes of them. */
@@ -8,13 +9,19 @@ const deriveImprove = readFirst(draftOf, deriveDomain)
 const project = '/api/v1/projects/commerce'
 async function call(method: string, path: string, body?: unknown) {
   const url = new URL(path, 'http://mock.test')
-  const response = await platformRoutes(new Request(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }), url)
+  const request = new Request(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const response = await platformRoutes(request, url) ?? await consoleRoutes(request, url)
   if (!response) throw new Error(`unhandled ${method} ${path}`)
   return { status: response.status, body: await response.json() }
 }
 
-test('improvement drafts are born bound to an app with a source and refused otherwise', async () => {
+beforeEach(async () => {
+  await call('POST', '/api/console/__mock/reset')
   await call('POST', '/api/v1/__mock/reset')
+})
+afterEach(async () => { await call('POST', '/api/console/__mock/reset') })
+
+test('improvement drafts are born bound to an app with a source and refused otherwise', async () => {
   const created = await call('POST', `${project}/application-drafts`, { kind: 'improvement', applicationStackId: 'mitsumori', intent: '一覧に絞り込みを足したい', title: '見積作成' })
   expect(created).toMatchObject({ status: 201, body: { resource: { kind: 'improvement', phase: 'created', title: '見積作成', createdApplicationId: 'mitsumori', createdApplicationStackId: 'mitsumori', specMarkdown: '一覧に絞り込みを足したい' } } })
   expect((await call('POST', `${project}/application-drafts`, { kind: 'improvement', applicationStackId: 'nippo', intent: '直したい' })).status).toBe(412)
@@ -26,7 +33,6 @@ test('improvement drafts are born bound to an app with a source and refused othe
 })
 
 test('question → proposal → run → review, in the application workspace', async () => {
-  await call('POST', '/api/v1/__mock/reset')
   const draft = (await call('POST', `${project}/application-drafts`, { kind: 'improvement', applicationStackId: 'mitsumori', intent: '一覧に絞り込みを足したい' })).body.resource
   const path = `${project}/application-drafts/${draft.id}`
   const say = async (message: string) => {

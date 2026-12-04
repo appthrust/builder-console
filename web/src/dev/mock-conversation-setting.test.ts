@@ -1,7 +1,7 @@
 // The mock's NEW-APP conversation setting follows the contract the SPA codes
 // against: admin-only, strong ETag, 428/400/412 preconditions, validated body,
 // and the dev `/config` flag computed per caller from it.
-import { beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { schemas } from '../api/contracts/console/schema/schemas'
 import { consoleRoutes } from './mock-console'
 
@@ -22,6 +22,7 @@ beforeEach(async () => {
   await call('POST', '/api/console/__mock/reset')
   await caller('p-yamada', 'Admin')
 })
+afterEach(async () => { await call('POST', '/api/console/__mock/reset') })
 
 test('GET answers the seeded setting off at version 0 with its strong ETag, in the canonical wire', async () => {
   const response = await call('GET', PATH)
