@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { lifecycleResult, retirementPlan } from '../api/contracts/platform/lifecycle-router'
+import { lifecycleResult, lifecycleValidation, retirementPlan } from '../api/contracts/platform/lifecycle-router'
 import { consoleRoutes } from './mock-console'
 import { platformRoutes } from './mock-platform'
 
@@ -52,7 +52,13 @@ afterEach(reset)
 async function approved() {
   const validation = await call(`${lifecycle}/validations`, plan)
   expect(validation.status).toBe(200)
-  return { plan, clientRequestId: 'submission', fingerprint: validation.body.fingerprint }
+  const { fingerprint, conditions } = lifecycleValidation.parse(validation.body)
+  expect(conditions).toEqual({
+    templateId: 'biz-inventory-postgres', templateRef: 'main', repositoryNamespace: 'acme', repositoryName: name,
+    destinationRevision: 'rd-ghcr-1', branchId: 'production', hostname: 'inventory.commerce.appthrust.test',
+    database: 'postgresql', access: 'Authenticated', authorizer: 'builder-console',
+  })
+  return { plan, clientRequestId: 'submission', fingerprint }
 }
 
 async function create() {

@@ -18,6 +18,7 @@ import { z } from 'zod'
 // Only the catalog defaults. The direct Stack request requires a source ID,
 // whereas this workflow creates and binds its own source after the root grant.
 const nonblank = z.string().regex(/\S/)
+const authenticated = z.literal('Authenticated')
 const catalogSource = z.strictObject({
   template: z.strictObject({ repository: ApplicationSourceRepositoryExisting.shape.repository, ref: nonblank }),
   destination: z.strictObject({ repositoryName: DnsLabelName, visibility: z.literal('private') }),
@@ -36,7 +37,7 @@ const catalogStack = z.strictObject({
   publish: z.strictObject({
     enabled: z.literal(true), hostnamePattern: z.literal('wildcard'), subdomain: DnsLabelName,
     customDomain: PublishIntentRequest.shape.customDomain.unwrap().refine((domain) => domain === domain.toLowerCase() && !domain.endsWith('.')),
-    access: z.strictObject({ mode: z.literal('Authenticated') }).optional(),
+    access: z.strictObject({ mode: authenticated }).optional(),
   }),
 })
 export const lifecyclePlan = z.strictObject({
@@ -44,11 +45,19 @@ export const lifecyclePlan = z.strictObject({
 }).refine(({ source, stack }) => source.template.ref === source.build.ref
   && source.destination.repositoryName === stack.application.name && stack.publish.subdomain === stack.application.name)
 
-export const lifecycleValidation = z.strictObject({ fingerprint: nonblank })
-export const lifecycleExecution = lifecycleValidation.extend({ plan: lifecyclePlan, clientRequestId: z.string().trim().min(1).max(128) })
+// Approval conditions are a Platform answer, never evidence supplied by the caller.
+const fingerprintOnly = z.strictObject({ fingerprint: nonblank })
+export const lifecycleValidation = fingerprintOnly.extend({
+  conditions: z.strictObject({
+    templateId: nonblank, templateRef: nonblank, repositoryNamespace: nonblank, repositoryName: DnsLabelName,
+    destinationRevision: catalogSource.shape.destinationRevision, branchId: DnsLabelName, hostname: nonblank,
+    database: z.literal('postgresql'), access: authenticated, authorizer: lifecyclePlan.shape.authorizer,
+  }),
+})
+export const lifecycleExecution = fingerprintOnly.extend({ plan: lifecyclePlan, clientRequestId: z.string().trim().min(1).max(128) })
 export const retirementInput = z.strictObject({ stackId: DnsLabelName, detachOnly: z.boolean().optional() })
-export const retirementRequest = retirementInput.extend(lifecycleValidation.shape)
-export const retirementPlan = lifecycleValidation.extend({ remove: z.array(nonblank), retain: z.array(nonblank), blockers: z.array(nonblank) })
+export const retirementRequest = retirementInput.extend(fingerprintOnly.shape)
+export const retirementPlan = fingerprintOnly.extend({ remove: z.array(nonblank), retain: z.array(nonblank), blockers: z.array(nonblank) })
 
 // Operation IDs are opaque path segments. Keep Go's UTC strings intact (a Date
 // would discard sub-millisecond precision). Never carry private request data.

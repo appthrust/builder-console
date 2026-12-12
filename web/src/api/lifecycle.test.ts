@@ -26,8 +26,13 @@ const plan = {
   },
   authorizer: 'builder-console',
 } as const satisfies LifecyclePlan
-const validation = { fingerprint: 'plan-digest' }
-const execution = { plan, ...validation, clientRequestId: 'request-1' }
+const conditions = {
+  templateId: 'nextjs-postgres', templateRef: 'main', repositoryNamespace: 'acme', repositoryName: 'booking',
+  destinationRevision: 'revision-1', branchId: 'production', hostname: 'booking.team.example',
+  database: 'postgresql', access: 'Authenticated', authorizer: 'builder-console',
+} as const
+const validation = { fingerprint: 'plan-digest', conditions }
+const execution = { plan, fingerprint: validation.fingerprint, clientRequestId: 'request-1' }
 const operation = {
   id, type: 'applicationLifecycle.create', state: 'succeeded', writeChannel: 'W',
   resource: { kind: 'ApplicationLifecycleExecution', projectId, id, applicationId },
@@ -126,6 +131,8 @@ test('invalid keys, borrowed identities, credentials and non-private plans never
   await expect(api.cancel(projectId, id, 'key\nother')).rejects.toThrow(invalid)
   await expect(api.retire(projectId, applicationId, confirmation, ' padded ')).rejects.toThrow(invalid)
   await expect(api.execute(projectId, { ...execution, fingerprint: '' }, 'k')).rejects.toThrow(invalid)
+  await expect(api.execute(projectId, { ...execution, ...validation }, 'k')).rejects.toThrow(invalid)
+  await expect(api.retire(projectId, applicationId, { ...confirmation, ...validation }, 'k')).rejects.toThrow(invalid)
   await expect(api.execute(projectId, { ...execution, clientRequestId: 'x'.repeat(129) }, 'k')).rejects.toThrow(invalid)
   await expect(api.validate(projectId, { ...plan, source: { ...plan.source, destination: { ...plan.source.destination, visibility: 'public' } } })).rejects.toThrow(invalid)
   const borrowed = { ...plan, stack: { ...plan.stack, source: { ...plan.stack.source, sourceRepositoryId } } }
@@ -176,8 +183,21 @@ test('a valid receipt for another operation, project or target cannot confirm th
   }
 })
 
-test('missing or empty preview evidence cannot be used as confirmation', async () => {
-  const { api } = transport(Response.json({ fingerprint: ' ' }), Response.json({ ...retirement, blockers: null }), Response.json({ ...retirement, retain: undefined }))
-  await expect(api.validate(projectId, plan)).rejects.toMatchObject({ code: 'response_contract_invalid' })
+test('approval requires the exact private catalog conditions for this plan, with no internal or Console policy fields', async () => {
+  const invalid = [
+    { fingerprint: validation.fingerprint },
+    { ...validation, fingerprint: ' ' },
+    ...[
+      { templateId: 'other' }, { templateRef: 'other' }, { repositoryNamespace: ' ' }, { repositoryName: 'other' },
+      { destinationRevision: 'revision-2' }, { branchId: 'preview' }, { hostname: 'booking.other.example' },
+      { database: 'mysql' }, { access: 'Public' }, { authorizer: 'other' }, { connectionId: 'internal' }, { requireDepartment: false },
+    ].map((patch) => ({ ...validation, conditions: { ...conditions, ...patch } })),
+  ]
+  const { api } = transport(...invalid.map((reply) => Response.json(reply)))
+  for (const _ of invalid) await expect(api.validate(projectId, plan)).rejects.toMatchObject({ code: 'response_contract_invalid' })
+})
+
+test('missing retirement preview evidence cannot be used as confirmation', async () => {
+  const { api } = transport(Response.json({ ...retirement, blockers: null }), Response.json({ ...retirement, retain: undefined }))
   for (let i = 0; i < 2; i++) await expect(api.planRetirement(projectId, applicationId, { stackId })).rejects.toMatchObject({ code: 'response_contract_invalid' })
 })

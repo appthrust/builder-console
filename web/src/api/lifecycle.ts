@@ -1,11 +1,12 @@
 import type { z } from 'zod'
 import type { SourceRepositoryRequest, StackRequest } from '../model/contracts/catalog'
+import { meContract } from './contracts/console/me'
 import {
   continueLifecycleContract, executeLifecycleContract, planRetirementContract, readLifecycleContract,
   retireApplicationContract, validateLifecycleContract,
 } from './contracts/platform/lifecycle'
 import {
-  lifecycleInputs, type lifecycleResult, type lifecycleValidation, type retirementInput, type retirementPlan, type retirementRequest,
+  type lifecycleExecution, lifecycleInputs, type lifecycleResult, type lifecycleValidation, type retirementInput, type retirementPlan, type retirementRequest,
 } from './contracts/platform/lifecycle-router'
 import { apiGateway, type ApiGateway } from './gateway'
 
@@ -20,13 +21,14 @@ export interface LifecyclePlan {
   authorizer: 'builder-console'
 }
 export type LifecycleValidation = z.infer<typeof lifecycleValidation>
-export type LifecycleExecution = LifecycleValidation & { plan: LifecyclePlan; clientRequestId: string }
+export type LifecycleExecution = Omit<z.infer<typeof lifecycleExecution>, 'plan'> & { plan: LifecyclePlan }
 export type LifecycleResult = z.infer<typeof lifecycleResult>
 export type RetirementInput = z.infer<typeof retirementInput>
 export type RetirementPlan = z.infer<typeof retirementPlan>
 export type RetirementRequest = z.infer<typeof retirementRequest>
 
 export interface LifecycleApi {
+  consoleRequiresDepartment(projectId: string): Promise<boolean>
   validate(projectId: string, plan: LifecyclePlan): Promise<LifecycleValidation>
   execute(projectId: string, request: LifecycleExecution, idempotencyKey: string): Promise<LifecycleResult>
   read(projectId: string, id: string): Promise<LifecycleResult>
@@ -52,9 +54,14 @@ export function createLifecycleApi(gateway: ApiGateway): LifecycleApi {
     return gateway.platform(continueLifecycleContract(action, projectId, id), input)
   }
   return {
+    async consoleRequiresDepartment(projectId) {
+      const me = await gateway.console(meContract, undefined)
+      if (me.projectId !== projectId) throw new Error('The Console answered for another project')
+      return me.requireDepartment
+    },
     async validate(projectId, body) {
       const input = validated(lifecycleInputs.validate, { params: { projectId }, body })
-      return gateway.platform(validateLifecycleContract, input)
+      return gateway.platform(validateLifecycleContract(input.body), input)
     },
     async execute(projectId, body, key) {
       const input = validated(lifecycleInputs.execute, { params: { projectId }, headers: headers(key), body })

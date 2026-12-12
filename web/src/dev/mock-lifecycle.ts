@@ -5,7 +5,7 @@ import type { ApplicationSourceRepository } from '@appthrust/api-schema/platform
 import { z } from 'zod'
 import {
   lifecycleExecution, lifecyclePlan, lifecycleRoutes, retirementInput, retirementRequest,
-  type lifecycleResult, type retirementPlan,
+  type lifecycleResult, type lifecycleValidation, type retirementPlan,
 } from '../api/contracts/platform/lifecycle-router'
 import { mockLifecycleAccess, mockSubject } from './mock-console'
 import type { MockLifecyclePlatform as Platform, MockRoute, MockStack } from './mock-platform'
@@ -117,6 +117,7 @@ function admission(p: Platform, plan: Plan, root?: Root) {
   if (!template?.githubTemplate || !template.availability.sources.some((item) => item.kind === 'github-template' && item.available)
     || template.githubTemplate.repository !== source.template.repository || template.githubTemplate.branch !== source.template.ref
     || !definition?.versions?.some((version) => version.default && version.served && (!stack.definitionRef.version || stack.definitionRef.version === version.name))
+    || !definition.components.some((component) => component.id === 'database' && component.definitionRef.name === 'postgresql')
     || !definition.connections?.some((item) => item.name === stack.connection.connectionName) || stack.publish.customDomain !== p.domain) {
     return p.error(400, 'invalid_argument', 'Use a private catalog template and the Project domain')
   }
@@ -376,7 +377,16 @@ export function mockLifecycleRoutes(p: Platform): MockRoute[] {
         const parsed = lifecyclePlan.safeParse(body)
         if (!parsed.success) return p.error(400, 'invalid_argument', 'Invalid private catalog plan')
         const approved = admission(p, parsed.data)
-        return approved instanceof Response ? approved : p.json({ fingerprint: planFingerprint(p, subject, parsed.data) })
+        if (approved instanceof Response) return approved
+        const { source, stack, authorizer } = parsed.data
+        return p.json({
+          fingerprint: planFingerprint(p, subject, parsed.data),
+          conditions: {
+            templateId: stack.templateId, templateRef: source.template.ref, repositoryNamespace: approved.resolved.repositoryNamespace,
+            repositoryName: source.destination.repositoryName, destinationRevision: approved.resolved.revision, branchId: stack.branch.id,
+            hostname: `${stack.publish.subdomain}.${stack.publish.customDomain}`, database: 'postgresql', access: 'Authenticated', authorizer,
+          },
+        } satisfies z.infer<typeof lifecycleValidation>)
       }
       return creation(p, subject, action, target, key, body)
     }])

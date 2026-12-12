@@ -31,6 +31,15 @@ const definition = definitionOf({
 })
 
 const person = { id: 'p1', subject: 's', pending: false, email: 'a@example.test', displayName: '山田', avatarVersion: null }
+const me = {
+  person, projectId: 'pj', requireDepartment: false, isConsoleAdmin: false, canCreateApps: true, effectiveGroupIds: ['g1'], managedGroupIds: [],
+  directoryPublicURL: 'https://directory.example.test', migration: { pending: false, people: 0, groups: 0, memberships: 0 }, view: 'maker',
+}
+const conditions = {
+  templateId: 'biz-inventory-postgres', templateRef: 'main', repositoryNamespace: 'acme', repositoryName: NAME,
+  destinationRevision: 'rd-ghcr-1', branchId: 'production', hostname: 'inventory.pj.appthrust.test',
+  database: 'postgresql', access: 'Authenticated', authorizer: 'builder-console',
+}
 /** A console app without a group, as the Console answers it. */
 const wireDraft = {
   id: 'a-0000abcd', slug: NAME, path: '-/personal/a-0000abcd', displayName: '在庫管理', description: '', icon: '', tags: [], guide: '', capabilities: [],
@@ -69,13 +78,15 @@ function result(stage: Stage) {
   }
 }
 
-type Op = 'createApp' | 'updateApp' | 'bindApp' | 'removeApp' | 'app' | 'validate' | 'execute' | 'read' | 'resume' | 'cancel'
+type Op = 'me' | 'createApp' | 'updateApp' | 'bindApp' | 'removeApp' | 'app' | 'validate' | 'execute' | 'read' | 'resume' | 'cancel'
 type Answer = () => Response | Promise<Response>
 const json = (body: unknown, status = 200) => Response.json(body, { status })
+const approval = (patch: Partial<typeof conditions> = {}) => () => json({ fingerprint: 'plan-digest', conditions: { ...conditions, ...patch } })
 const platformError = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
   json({ error: { code, message, ...(details ? { details } : {}) } }, status)
 
 function operationOf(method: string, path: string): Op | undefined {
+  if (path === '/api/console/me' && method === 'GET') return 'me'
   if (path === '/api/console/apps' && method === 'POST') return 'createApp'
   const app = /^\/api\/console\/apps\/[^/]+(\/bind)?$/.exec(path)
   if (app) return app[1] ? 'bindApp' : method === 'PATCH' ? 'updateApp' : method === 'DELETE' ? 'removeApp' : 'app'
@@ -96,12 +107,13 @@ function server(queue: Partial<Record<Op, Answer[]>> = {}, app: Record<string, u
   const keys: Partial<Record<Op, Array<string | null>>> = {}
   let stored: Record<string, unknown> = { ...app }
   const defaults: Record<Op, Answer> = {
+    me: () => json(me),
     createApp: () => json(stored, 201),
     updateApp: () => json(stored),
     bindApp: () => json(stored),
     removeApp: () => new Response(null, { status: 204 }),
     app: () => json(stored),
-    validate: () => json({ fingerprint: 'plan-digest' }),
+    validate: approval(),
     execute: () => json(result('ready'), 202),
     read: () => json(result('ready')),
     resume: () => json(result('ready'), 202),
@@ -161,13 +173,13 @@ describe('submitLaunch', () => {
     expect(field(stack, 'publish')).toEqual({ enabled: true, customDomain: 'pj.appthrust.test', hostnamePattern: 'wildcard', subdomain: NAME, access: { mode: 'Authenticated' } })
     expect(field(plan, 'authorizer')).toBe('builder-console')
     const execute = bodies.execute?.[0]
-    expect(field(execute, 'plan')).toEqual(plan)
-    expect(field(execute, 'fingerprint')).toBe('plan-digest')
+    expect(execute).toEqual({ plan, fingerprint: 'plan-digest', clientRequestId: expect.any(String) })
     // The exact request and its key were kept before the send.
     const before = saved.find((progress) => progress.lifecycle?.key && !progress.lifecycle.operationId)?.lifecycle
     expect(before?.key).toBe(keys.execute?.[0] ?? '')
     expect(before?.clientRequestId).toBe(String(field(execute, 'clientRequestId')))
     expect(plan).toEqual(before?.plan)
+    expect(before).not.toHaveProperty('conditions')
     expect(bodies.updateApp?.[0]).toEqual({ lifecycleOperationId: OP })
     expect(bodies.bindApp?.[0]).toEqual({ stackId: NAME, appName: NAME, applicationId: NAME })
   })
@@ -180,7 +192,7 @@ describe('submitLaunch', () => {
     calls.length = 0
     const app = await submitLaunch(request, failure.progress, deps)
     expect(app.stackId).toBe(NAME)
-    expect(calls).toEqual(['execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['me', 'execute', 'updateApp', 'bindApp'])
     expect(bodies.execute?.[1]).toEqual(bodies.execute?.[0])
     expect(keys.execute?.[1]).toBe(keys.execute?.[0] ?? '')
   })
@@ -194,7 +206,7 @@ describe('submitLaunch', () => {
     expect(calls).not.toContain('removeApp')
     calls.length = 0
     await submitLaunch(request, first.progress, deps)
-    expect(calls).toEqual(['validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['me', 'validate', 'execute', 'updateApp', 'bindApp'])
     expect(keys.execute?.[1]).not.toBe(keys.execute?.[0] ?? '')
   })
 
@@ -212,7 +224,7 @@ describe('submitLaunch', () => {
     calls.length = 0
     const app = await submitLaunch(request, held.progress, deps)
     expect(app.stackId).toBe(NAME)
-    expect(calls).toEqual(['execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['me', 'execute', 'updateApp', 'bindApp'])
     expect(new Set(keys.execute).size).toBe(1)
     expect(bodies.execute?.[2]).toEqual(bodies.execute?.[0])
   })
@@ -235,7 +247,7 @@ describe('submitLaunch', () => {
     // Signed in or permitted again: exactly that request under that key, then the operation Platform answers.
     calls.length = 0
     await submitLaunch(request, held.progress, deps)
-    expect(calls).toEqual(['execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['me', 'execute', 'updateApp', 'bindApp'])
     expect(keys.execute?.[1]).toBe(keys.execute?.[0] ?? '')
     expect(bodies.execute?.[1]).toEqual(bodies.execute?.[0])
     expect(bodies.updateApp?.[0]).toEqual({ lifecycleOperationId: OP })
@@ -268,16 +280,31 @@ describe('submitLaunch', () => {
     expect(calls).toEqual(['createApp', 'validate'])
   })
 
+  test('approval for another repository owner at the same revision never executes; correcting it reuses the draft', async () => {
+    const { deps, calls, saved } = server({ validate: [approval({ repositoryNamespace: 'other-owner' })] })
+    const refused = await fail(submitLaunch(request, {}, deps))
+    expect(refused.message).toBe(text.destination.mismatchTitle)
+    expect(refused.progress.draft?.id).toBe(wireDraft.id)
+    expect(saved.every((progress) => !progress.lifecycle)).toBe(true)
+    expect(calls).toEqual(['createApp', 'validate'])
+    const app = await submitLaunch(request, refused.progress, deps)
+    expect(app.id).toBe(wireDraft.id)
+    expect(calls).toEqual(['createApp', 'validate', 'me', 'validate', 'execute', 'updateApp', 'bindApp'])
+  })
+
   test('a destination that moved between validation and execute ends the attempt without a resend; the next 作る binds the new one', async () => {
     const moved = resolvedDestinationOf({ revision: 'rd-builtin-2', registryNamespace: 'registry.appthrust.test/commerce' })
-    const { deps, calls, bodies, keys } = server({ execute: [() => platformError(409, 'conflict', 'changed', { reason: 'DestinationChanged' })] }, groupDraft)
+    const { deps, calls, bodies, keys } = server({
+      validate: [approval(), approval({ destinationRevision: moved.revision })],
+      execute: [() => platformError(409, 'conflict', 'changed', { reason: 'DestinationChanged' })],
+    }, groupDraft)
     const failure = await fail(submitLaunch(groupRequest, {}, deps))
     expect(failure.destination).toBe('changed')
     expect(failure.progress.lifecycle).toBeUndefined()
     calls.length = 0
     deps.destination = moved
     await submitLaunch(groupRequest, failure.progress, deps)
-    expect(calls).toEqual(['validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['me', 'validate', 'execute', 'updateApp', 'bindApp'])
     expect(field(field(bodies.validate?.[1], 'source'), 'destinationRevision')).toBe('rd-builtin-2')
     expect(keys.execute?.[1]).not.toBe(keys.execute?.[0] ?? '')
   })
@@ -361,7 +388,7 @@ describe('submitLaunch', () => {
     calls.length = 0
     const app = await submitLaunch(request, recorded, deps)
     expect(app.stackId).toBe(NAME)
-    expect(calls).toEqual(['resume', 'bindApp'])
+    expect(calls).toEqual(['me', 'resume', 'bindApp'])
   })
 
   test('another URL name after a launch was sent never splits the app', async () => {
@@ -411,7 +438,7 @@ describe('a launch whose Console draft create has no readable answer', () => {
     calls.length = 0
     const app = await submitLaunch(launchRequest, chosen, deps)
     expect(app.id).toBe(sameName.id)
-    expect(calls).toEqual(['validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['me', 'validate', 'execute', 'updateApp', 'bindApp'])
   })
 
   test('a reload while the draft create is unanswered comes back held: the restored page sends no write at all', async () => {
@@ -499,6 +526,21 @@ describe('a launch whose Console draft create has no readable answer', () => {
 })
 
 describe('a blocked launch goes on only by the user', () => {
+  test('a newly required department stops personal re-entry but not readback or cancellation', async () => {
+    const { deps, calls } = server({
+      execute: [() => json(result('blocked'), 202)], read: [() => json(result('blocked'))],
+      me: [() => json({ ...me, requireDepartment: true })],
+    })
+    const blocked = await fail(submitLaunch(request, {}, deps))
+    calls.length = 0
+    const reloaded = await readLaunch('pj', blocked.progress, deps.lifecycle)
+    const refused = await fail(submitLaunch(request, reloaded, deps))
+    expect(refused.message).toBe(text.personal.groupRequired)
+    expect(refused.progress.lifecycle).toEqual(blocked.progress.lifecycle)
+    expect(await cancelLaunch('pj', refused.progress, deps)).toEqual({})
+    expect(calls).toEqual(['read', 'me', 'cancel', 'removeApp'])
+  })
+
   test('blocked → reload reads it → the user continues: one resume; blocked again stops at once; the next continue binds', async () => {
     const id = 'a-reentry1'
     const blocked = () => json(result('blocked'), 202)
@@ -518,13 +560,13 @@ describe('a blocked launch goes on only by the user', () => {
     calls.length = 0
     const still = await fail(submitLaunch(request, reloaded, deps))
     expect(still.lifecycle).toBe('blocked')
-    expect(calls).toEqual(['resume'])
+    expect(calls).toEqual(['me', 'resume'])
     expect(hasCreatedAppAccess(id)).toBe(false)
 
     // The cause is gone and the user continues again: one resume (a new key), then the bind.
     calls.length = 0
     const app = await submitLaunch(request, still.progress, deps)
-    expect(calls).toEqual(['resume', 'bindApp'])
+    expect(calls).toEqual(['me', 'resume', 'bindApp'])
     expect(keys.resume?.[1]).not.toBe(keys.resume?.[0] ?? '')
     expect(app.stackId).toBe(NAME)
     expect(hasCreatedAppAccess(id)).toBe(true)

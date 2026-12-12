@@ -38,7 +38,7 @@ import {
   type SubmitPhase,
 } from './submit'
 
-export type LifecycleCalls = Pick<LifecycleApi, 'validate' | 'execute' | 'read' | 'resume' | 'cancel'>
+export type LifecycleCalls = Pick<LifecycleApi, 'consoleRequiresDepartment' | 'validate' | 'execute' | 'read' | 'resume' | 'cancel'>
 
 export interface LaunchDeps {
   api: Pick<CreateApi, 'createApp' | 'updateApp' | 'bindApp' | 'removeApp' | 'app'>
@@ -203,14 +203,26 @@ export async function submitLaunch(request: CreateRequest, resume: CreateProgres
     keep(launch)
     const draft = progress.draft
 
+    // Console checks a new draft at create and again at bind. Re-entry can reuse an old draft without either
+    // check, so read today's Console policy before doing more Platform work. Never send it as part of the plan.
+    if (!creating && launch?.stage !== 'ready') {
+      const required = await deps.lifecycle.consoleRequiresDepartment(request.projectId)
+      if (required && !draft.group) throw new Error(text.personal.groupRequired)
+    }
+
     let resend = true
     // Whether the stage in hand was answered during this attempt (not kept from an earlier one, or read after a reload).
     let answered = false
     if (!launch) {
-      if (!deps.destination) throw new Error(text.destinationUnavailable)
-      const plan = buildLaunchPlan(appName, deps.catalog, deps.destination, deps.domain)
+      const destination = deps.destination
+      if (!destination) throw new Error(text.destinationUnavailable)
+      const plan = buildLaunchPlan(appName, deps.catalog, destination, deps.domain)
       enter('checking')
-      const { fingerprint } = await deps.lifecycle.validate(request.projectId, plan)
+      const { fingerprint, conditions } = await deps.lifecycle.validate(request.projectId, plan)
+      // The plan binds the revision, but only the wizard knows which repository owner the user saw.
+      if (conditions.repositoryNamespace !== destination.repositoryNamespace || conditions.destinationRevision !== destination.revision) {
+        throw new Error(text.destination.mismatchTitle)
+      }
       // Kept before the first send: a reload or a lost answer resends exactly this under this key.
       launch = { appName, plan, fingerprint, clientRequestId: crypto.randomUUID(), key: crypto.randomUUID(), sentAt: new Date().toISOString() }
       keep(launch)
