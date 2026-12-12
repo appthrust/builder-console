@@ -53,19 +53,27 @@ func newHarness(t *testing.T) *harness {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		role := "Viewer"
-		if r.Header.Get("Authorization") == "Bearer "+token("admin") {
-			role = "Admin"
-		} else if r.Header.Get("Authorization") == "Bearer "+token("editor") {
-			role = "Editor"
-		}
 		switch r.URL.Path {
 		case "/api/v1/projects/pj-test/access":
 			if status := int(h.projectStatus.Load()); status != 0 {
 				w.WriteHeader(status)
 				return
 			}
-			httpx.WriteJSON(w, 200, map[string]any{"member": true, "roles": []string{role}, "actions": []string{}})
+			// Built-in roles keep the older Platform shape, without application.create.
+			member, roles, actions := true, []string{"Viewer"}, []string{}
+			switch r.Header.Get("Authorization") {
+			case "Bearer " + token("admin"):
+				roles = []string{"Admin"}
+			case "Bearer " + token("editor"):
+				roles = []string{"Editor"}
+			case "Bearer " + token("builder"):
+				roles, actions = []string{"builder"}, []string{"project.read", "application.create"}
+			case "Bearer " + token("reader"):
+				roles, actions = []string{"reader"}, []string{"project.read"}
+			case "Bearer " + token("nonmember"):
+				member, roles = false, []string{}
+			}
+			httpx.WriteJSON(w, 200, map[string]any{"member": member, "roles": roles, "actions": actions})
 		case "/api/v1/projects/pj-test/source-connections":
 			httpx.WriteJSON(w, 200, map[string]any{"data": []any{map[string]string{"id": "pending", "status": "incomplete"}, map[string]string{"id": "github", "status": "ready"}}})
 		case "/api/v1/registry-connections":
