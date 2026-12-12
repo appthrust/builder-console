@@ -462,6 +462,8 @@ func TestLauncherAuthenticationAndCurrentAppInstallationBypassesProxy(t *testing
 		switch r.URL.Path {
 		case "/api/v1/projects/pj-test":
 			_, _ = w.Write([]byte(`{"id":"pj-test","name":"開発チーム"}`))
+		case "/api/v1/projects/pj-test/home":
+			http.NotFound(w, r) // Platforms without Home still serve the launcher.
 		case "/api/v1/projects/pj-test/app-installations":
 			_, _ = w.Write([]byte(`{"data":[{"id":"builder-console","definitionId":"builder-console","phase":"Ready","url":"https://console.example.test","display":{"icon":"layout-dashboard"}}],"meta":{"total":1}}`))
 		case "/api/v1/application-stack-definitions":
