@@ -14,7 +14,7 @@ export function matchesDirectoryEntrySearch(entry: DirectoryEntry, query: string
 
 function matchesSearch(app: SearchableApp, path: string, query: string): boolean {
   const words = query.normalize('NFKC').toLocaleLowerCase('ja').trim().split(/\s+/).filter(Boolean)
-  const searchable = [app.displayName, app.description, path, app.group.name, app.group.path, ...app.tags,
+  const searchable = [app.displayName, app.description, path, app.group?.name ?? '', app.group?.path ?? '', ...app.tags,
     ...app.capabilities, ...app.owners.flatMap((owner) => (isUnknownPerson(owner) ? [] : [owner.displayName, owner.email]))]
     .join('\n').normalize('NFKC').toLocaleLowerCase('ja')
   return words.every((word) => searchable.includes(word))

@@ -27,7 +27,7 @@ import { text } from './copy'
 export const ownerNames = (app: BusinessApp) =>
   app.owners.length > 0 ? app.owners.map(personName).join(text.list.ownerSeparator) : copy.appList.noOwner
 
-const appHref = (app: BusinessApp) => paths.app(app.group.path, app.slug)
+const appHref = (app: BusinessApp) => paths.app(app.path)
 
 const actionLink = 'inline-flex min-h-10 items-center text-xs font-medium text-accent-strong underline md:min-h-8'
 
@@ -202,13 +202,14 @@ export function AppTable({
       }),
       ...(showGroup
         ? [
-            column.accessor((app) => app.group.name, {
+            column.accessor((app) => app.group?.name ?? copy.app.noGroup, {
               id: 'group',
               header: labels.group,
-              sortingFn: (a, b) => a.original.group.path.localeCompare(b.original.group.path),
+              // Apps without a group sort after every group.
+              sortingFn: (a, b) => (a.original.group ? 0 : 1) - (b.original.group ? 0 : 1) || (a.original.group?.path ?? '').localeCompare(b.original.group?.path ?? ''),
               cell: ({ row }) => (
-                <span className="block max-w-40 truncate text-stone-600" title={row.original.group.path}>
-                  {row.original.group.name}
+                <span className="block max-w-40 truncate text-stone-600" title={row.original.group?.path}>
+                  {row.original.group?.name ?? copy.app.noGroup}
                 </span>
               ),
             }),

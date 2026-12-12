@@ -736,11 +736,47 @@ describe('creation needs a membership of the target group (like the server)', ()
     }
     // The target is judged before the other required field, as on the server.
     expect(await call('POST', '/api/console/apps', { displayName: '', slug: 'target', groupId: 'g-missing' })).toMatchObject(refused)
-    const required = { status: 400, body: { error: 'invalid_request', message: 'displayName and groupId are required' } }
-    expect(await call('POST', '/api/console/apps', { displayName: 'Target', slug: 'target' })).toMatchObject(required)
-    expect(await call('POST', '/api/console/apps', { displayName: 'Target', slug: 'target', groupId: null })).toMatchObject(required)
+    const required = { status: 400, body: { error: 'invalid_request', message: 'displayName is required' } }
     expect(await call('POST', '/api/console/apps', { displayName: ' ', slug: 'target', groupId: 'g-team-a' })).toMatchObject(required)
     expect((await call('POST', '/api/console/apps', { displayName: 'Target', slug: 'target', groupId: 'g-team-a' })).status).toBe(201)
+  })
+
+  test('no target is 自分だけ: private, no proposals, no group, at its reserved address; a required group refuses it', async () => {
+    const created = await call('POST', '/api/console/apps', { displayName: 'Mine', slug: 'mine-only' })
+    expect(created.status).toBe(201)
+    expect(created.body).toMatchObject({ path: `-/personal/${created.body.id}`, share: { scope: 'private', groupIds: [], extraPersonIds: [] }, contribution: { scope: 'off' } })
+    expect(created.body.group).toBeUndefined()
+    expect(created.body.managementGroupId).toBeUndefined()
+    expect((await call('GET', `/api/console/resolve?path=${encodeURIComponent(`/-/personal/${created.body.id}`)}`)).body)
+      .toEqual({ kind: 'app', id: created.body.id, currentPath: `-/personal/${created.body.id}` })
+    // Group proposals need a managing group, which it never gets.
+    expect((await call('PATCH', `/api/console/apps/${created.body.id}`, { contribution: { scope: 'group' } })).status).toBe(400)
+    // A group the caller belongs to can be assigned; the address and the managing group stay.
+    const assigned = await call('PATCH', `/api/console/apps/${created.body.id}`, { groupId: 'g-team-a' })
+    expect(assigned.body).toMatchObject({ path: `-/personal/${created.body.id}`, group: { id: 'g-team-a' } })
+    expect(assigned.body.managementGroupId).toBeUndefined()
+
+    // Its audience is chosen later: a create without a group that asks for one is refused, never narrowed silently.
+    for (const share of [
+      { scope: 'company', groupIds: [], extraPersonIds: [] },
+      { scope: 'public', groupIds: [], extraPersonIds: [] },
+      { scope: 'group', groupIds: ['g-team-a'], extraPersonIds: [] },
+      { scope: 'private', groupIds: [], extraPersonIds: ['p-suzuki'] },
+    ]) {
+      expect((await call('POST', '/api/console/apps', { displayName: 'Mine', slug: 'mine-wide', share })).status).toBe(400)
+    }
+
+    await call('POST', '/api/console/__mock/require-department', { required: true })
+    expect((await call('GET', '/api/console/me')).body.requireDepartment).toBe(true)
+    expect(await call('POST', '/api/console/apps', { displayName: 'Mine', slug: 'mine-required' }))
+      .toMatchObject({ status: 400, body: { error: 'department_required' } })
+  })
+
+  test('moving an app needs a membership of the new group; repeating the current group is not a move', async () => {
+    const app = (await call('POST', '/api/console/apps', { displayName: 'Move check', slug: 'move-check', groupId: 'g-team-a' })).body as { id: string }
+    expect(await call('PATCH', `/api/console/apps/${app.id}`, { groupId: 'g-soumu' }))
+      .toMatchObject({ status: 400, body: { message: 'groupId must be one of your directory groups' } })
+    expect((await call('PATCH', `/api/console/apps/${app.id}`, { groupId: 'g-team-a', description: 'same group' })).status).toBe(200)
   })
 
   test('a session create replayed with its key after the caller left the group is not found, like the server', async () => {
@@ -787,14 +823,6 @@ describe('creation needs a membership of the target group (like the server)', ()
       const app = await unbound('admin-no-group')
       await as('p-yamada', 'Admin')
       await call('POST', '/api/console/__mock/leave-groups', {})
-      expect(await bind(app)).toEqual(refused)
-    })
-
-    test('an owner who moved the unbound record into a group they do not belong to cannot complete it there', async () => {
-      await as('p-yamada', 'Editor')
-      const app = await unbound('moved-away')
-      // Moving is the separate PATCH policy (unchanged): the owner may move it anywhere.
-      expect((await call('PATCH', `/api/console/apps/${app.id}`, { groupId: 'g-soumu' })).status).toBe(200)
       expect(await bind(app)).toEqual(refused)
     })
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "Builder Console built-in app API",
     "version": "1.0.0",
-    "description": "Viewer-authorized app catalog and Console role-based views. App permissions are derived for the caller. Contribution defaults to group; only maintainers can change it. The inbox contains pending access requests and unseen feedback from other people on maintained apps, with zero counts omitted, ordered by kind (accessRequest, feedback) then latest activity descending. Same-origin Platform data, logs, rollback and improvement creation also enforce Console authority."
+    "description": "Viewer-authorized app catalog and Console role-based views. App permissions are derived for the caller. Personal entries default to private sharing and contributions off. Group entries default to group sharing and contributions. Changing department does not transfer maintenance rights. The inbox contains pending access requests and unseen feedback from other people on maintained apps, with zero counts omitted, ordered by kind (accessRequest, feedback) then latest activity descending. Same-origin Platform data, logs, rollback and improvement creation also enforce Console authority."
   },
   "x-appthrust-definition": "builder-console",
   "servers": [
@@ -56,7 +56,7 @@
     "/apps/by-path/{path}": {
       "get": {
         "operationId": "getAppByPath",
-        "summary": "Get a visible app by group path and slug",
+        "summary": "Get a visible app by its canonical path",
         "parameters": [{"name": "path", "in": "path", "required": true, "schema": {"type": "string"}}],
         "responses": {
           "200": {"description": "App with caller permissions", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/App"}}}}
@@ -160,10 +160,27 @@
           }
         }
       },
+      "delete": {
+        "operationId": "deleteApp",
+        "summary": "Remove the Console registration of an app maintained by the caller",
+        "description": "This request does not delete Platform resources. A linked draft can be discarded only after its creation operation is cancelled. A bound lifecycle app requires the caller's completed retirement receipt for the same Project, Application and Stack. Detaching the Stack is not retirement. Unlinked drafts and legacy group registrations require no receipt.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "retirementOperationId", "in": "query", "required": false, "description": "Required only for bound lifecycle apps. Supply one applicationLifecycle.retire operation at stage deleted.", "schema": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"}}
+        ],
+        "responses": {
+          "204": {"description": "Console registration removed"},
+          "400": {"description": "Invalid or inapplicable retirementOperationId", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "Caller cannot maintain this app", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "No accessible Console registration", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "Required proof missing, inaccessible, incomplete, or for another operation or target", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "The Platform could not verify the receipt", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
       "patch": {
         "operationId": "updateApp",
         "summary": "Update an app maintained by the caller",
-        "description": "All fields, including contribution.scope and sharing, require maintain authority. Contribution uses the existing PATCH transaction semantics; no additional ETag or idempotency preconditions.",
+        "description": "All edits require maintain authority. Changing department also requires current membership in the destination. A creator who still owns the unbound draft can link its lifecycleOperationId once, in a separate PATCH.",
         "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
         "requestBody": {
           "required": true,
@@ -188,7 +205,7 @@
       "ContributionPolicy": {
         "type": "object",
         "required": ["scope"],
-        "properties": {"scope": {"type": "string", "enum": ["off", "group", "company"], "default": "group"}}
+        "properties": {"scope": {"type": "string", "enum": ["off", "group", "company"]}}
       },
       "Permissions": {
         "type": "object",
@@ -211,6 +228,7 @@
           "guide": {"type": "string", "maxLength": 4000},
           "capabilities": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 60}},
           "groupId": {"type": "string"},
+          "lifecycleOperationId": {"type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", "description": "A creation operation visible to its verified requester in this Project."},
           "slug": {"type": "string"},
           "ownerIds": {"type": "array", "minItems": 1, "items": {"type": "string"}},
           "share": {"$ref": "#/components/schemas/SharePolicy"},
@@ -224,6 +242,7 @@
           "person": {"$ref": "#/components/schemas/Person"},
           "isConsoleAdmin": {"type": "boolean"},
           "canCreateApps": {"type": "boolean"},
+          "requireDepartment": {"type": "boolean", "description": "A department is optional only when this value is explicitly false."},
           "effectiveGroupIds": {"type": "array", "items": {"type": "string"}},
           "managedGroupIds": {"type": "array", "items": {"type": "string"}},
           "projectId": {"type": "string"},
@@ -272,7 +291,7 @@
       },
       "DirectoryEntry": {
         "type": "object",
-        "required": ["id", "path", "displayName", "description", "icon", "tags", "capabilities", "screenshots", "group", "owners", "appName", "stackId", "createdAt", "updatedAt", "canOpen", "contribution", "permissions"],
+        "required": ["id", "path", "displayName", "description", "icon", "tags", "capabilities", "screenshots", "owners", "appName", "stackId", "createdAt", "updatedAt", "canOpen", "contribution", "permissions"],
         "properties": {
           "id": {"type": "string"},
           "path": {"type": "string"},
@@ -414,7 +433,7 @@
           "guide",
           "capabilities",
           "screenshots",
-          "group",
+          "path",
           "owners",
           "stackId",
           "appName",
@@ -463,6 +482,16 @@
               "$ref": "#/components/schemas/Screenshot"
             }
           },
+          "path": {
+            "type": "string",
+            "description": "Relative Console address. Personal addresses are -/personal/{id} and survive department and slug changes. Empty when a group address can no longer be resolved."
+          },
+          "managementGroupId": {
+            "type": "string",
+            "description": "Directory group with Console management rights. Independent of the current department and omitted for personal entries."
+          },
+          "lifecycleOperationId": {"type": "string", "description": "Creation progress reference, not a grant."},
+          "applicationId": {"type": "string", "description": "Application linked at binding, not a grant."},
           "group": {
             "$ref": "#/components/schemas/AppGroup"
           },

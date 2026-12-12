@@ -7,7 +7,8 @@ import { personReader, personRefReader } from './person'
 
 export const screenshotReader: z.ZodType<Screenshot> = wire.screenshot.strip()
 const shareReader = wire.share.strip().extend({ scope: openEnum(wire.shareScopes) })
-const appGroupReader = wire.appGroup
+// Absent = no department (an app born personal); there is no placeholder group.
+const appGroupReader = wire.appGroup.optional()
 const contributionReader: z.ZodType<Contribution> = wire.contribution.strip().extend({ scope: openEnum(wire.contributionScopes) })
 // The caller's grants fail closed without failing the app: a set that is absent,
 // null, partial or not the five known booleans reads as no grant at all (never a

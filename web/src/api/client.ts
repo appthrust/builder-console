@@ -9,23 +9,27 @@ import { platformApiRouter } from '@appthrust/api-schema/platform-api-router'
 import { createORPCClient } from '@orpc/client'
 import type { ContractRouterClient } from '@orpc/contract'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
+import { lifecycleRouter } from './contracts/platform/lifecycle-router'
 import { assertSessionActive, checkSessionResponse } from './session-expiry'
+
+// The published contract always wins; the beta extension only adds missing procedures.
+const router = { ...lifecycleRouter, ...platformApiRouter }
 
 /** Per-call context: the caller's idempotency key, and an observer of the HTTP status (the gateway checks success statuses). */
 export type PlatformClientContext = { idempotencyKey?: string; onResponseStatus?: (status: number) => void }
-export type PlatformApiClient = ContractRouterClient<typeof platformApiRouter, PlatformClientContext>
+export type PlatformApiClient = ContractRouterClient<typeof router, PlatformClientContext>
 
 const READ_TIMEOUT_MS = 8_000
 
 type FetchImpl = (request: Request) => Promise<Response>
 
 /** Session latch, Idempotency-Key for writes, read timeout and manual redirects around `fetchImpl`. */
-export function createPlatformFetch(fetchImpl: FetchImpl): FetchImpl {
-  return async (request) => {
+export function createPlatformFetch(fetchImpl: FetchImpl) {
+  return async (request: Request, autoKey = true) => {
     assertSessionActive()
     const headers = new Headers(request.headers)
     const read = request.method === 'GET' || request.method === 'HEAD'
-    if (!read && !headers.has('Idempotency-Key')) {
+    if (autoKey && !read && !headers.has('Idempotency-Key')) {
       headers.set('Idempotency-Key', crypto.randomUUID())
     }
     const signal = read
@@ -46,10 +50,12 @@ export function createPlatformTransport(options: { fetch?: FetchImpl; origin?: (
   const send = options.fetch ? createPlatformFetch(options.fetch) : defaultFetch
   // Contract paths already start with `/api/v1`, so the base is the bare origin
   // (an `/api` suffix would produce `/api/api/v1/...`).
-  const link = new OpenAPILink<PlatformClientContext>(platformApiRouter, {
+  const link = new OpenAPILink<PlatformClientContext>(router, {
     url: options.origin ?? (() => window.location.origin),
     headers: ({ context }) => context.idempotencyKey ? { 'Idempotency-Key': context.idempotencyKey } : {},
-    fetch: (request) => send(request),
+    // Lifecycle writes require a caller-held key in their detailed inputs;
+    // their read-only POST previews must not acquire a fresh key either.
+    fetch: (request, _init, _options, path) => send(request, !Object.hasOwn(lifecycleRouter, path[0])),
     clientInterceptors: [
       async ({ next, context }) => {
         const response = await next()

@@ -92,7 +92,34 @@ export async function submitCreateWizard(page: Page, source: 'repository' | 'ima
   return { draft, repository, stack, bind }
 }
 
-export async function waitForAppPage(page: Page, app: { displayName: string; slug: string; groupPath: string }) {
-  await expect(page).toHaveURL((url) => url.pathname === `/${app.groupPath}/${app.slug}`)
+/**
+ * A new ひな形 is launched through Platform's application lifecycle: one click sends the Console draft, the plan's
+ * validation, the keyed execute, the draft's link to its operation and the bind, in that order. Arm every observer first.
+ */
+export async function submitLaunchWizard(page: Page) {
+  const lifecycle = `/api/v1/projects/${seed.projectId}/application-lifecycle`
+  let draft: CapturedWrite | undefined
+  let validation: CapturedWrite | undefined
+  let execute: CapturedWrite | undefined
+  let link: CapturedWrite | undefined
+  const bind = await captureWrite(page, 'POST', /^\/api\/console\/apps\/[^/]+\/bind$/, async () => {
+    link = await captureWrite(page, 'PATCH', /^\/api\/console\/apps\/[^/]+$/, async () => {
+      execute = await captureWrite(page, 'POST', `${lifecycle}/executions`, async () => {
+        validation = await captureWrite(page, 'POST', `${lifecycle}/validations`, async () => {
+          draft = await captureWrite(page, 'POST', '/api/console/apps', async () => {
+            await page.getByRole('button', { name: '作る', exact: true }).click()
+          })
+        })
+      })
+    })
+  })
+  if (!draft || !validation || !execute || !link) throw new Error('Launch did not capture the draft, validation, execute and link writes')
+  return { draft, validation, execute, link, bind }
+}
+
+/** The app page at its group path and slug, or at its canonical `path` (an app without a group: `-/personal/<id>`). */
+export async function waitForAppPage(page: Page, app: { displayName: string } & ({ slug: string; groupPath: string } | { path: string })) {
+  const pathname = 'path' in app ? `/${app.path}` : `/${app.groupPath}/${app.slug}`
+  await expect(page).toHaveURL((url) => url.pathname === pathname)
   await expect(page.getByRole('heading', { name: app.displayName, level: 1, exact: true })).toBeVisible()
 }

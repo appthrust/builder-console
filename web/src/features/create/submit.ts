@@ -18,14 +18,18 @@
 //   app/mutations.ts `deleteAppResources` deletes the stack's source repository
 //   record however the wizard learned it (follow-up APT-1080: durable provenance on
 //   the Console app record, or ownership enforced by Platform).
+// - A newly started ひな形 (in a group or 自分だけ) goes through Platform's
+//   application lifecycle instead (launch.ts, `usesLifecycle`); everything above
+//   stays for the other entries and for ひな形 attempts already under way here.
 import { ORPCError } from '@orpc/client'
 import { isResponseContractError } from '../../api/boundary'
 import { isConsoleError } from '../../api/console'
 import type { CreateApi } from '../../api/create'
+import type { LifecyclePlan, LifecycleResult } from '../../api/lifecycle'
 import { destinationRejection, platformErrorEnvelope, type DestinationRejection } from '../../api/platform-error'
 import { knownValue } from '../../model/contracts/build'
 import type { ResolvedRepositoryDestination, ShareChoice, SourceConnection, SourceRepository, SourceRepositoryRequest, StackRequest, StackValidation } from '../../model/contracts/catalog'
-import type { BusinessApp } from '../../model/contracts/console'
+import { isPersonalBorn, type BusinessApp } from '../../model/contracts/console'
 import {
   buildCreateStackRequest,
   buildExistingSourceRepositoryRequest,
@@ -50,6 +54,7 @@ export interface AppDetails {
   displayName: string
   description: string
   tags: string[]
+  /** The owner group; '' = 自分だけ (sent without `groupId`). */
   groupId: string
   /** "URL になる名前": console slug and platform application name. */
   urlName: string
@@ -66,6 +71,50 @@ export type SubmitPhase =
   | 'checking'
   | 'platform'
   | 'bind'
+  // The lifecycle launch's own stages (launch.ts): Platform waits, then the Application, stack and access are made.
+  | 'waiting'
+  | 'application'
+  | 'stack'
+  | 'access'
+  | 'cancelling'
+
+export type LifecycleStage = LifecycleResult['stage']
+
+/**
+ * A ひな形 launch (launch.ts). Before the first send it keeps the validated plan, its fingerprint, the request id
+ * and the Idempotency-Key: until an answer names the operation, every attempt resends exactly that request under that
+ * key, and Platform answers the same operation. Once named, the operation id is the only reference (never a name).
+ */
+export interface LifecycleAttempt {
+  /** The Platform application name the plan makes; a later attempt under another URL name is refused. */
+  appName: string
+  plan?: LifecyclePlan
+  fingerprint?: string
+  clientRequestId?: string
+  /** The execute's Idempotency-Key. */
+  key?: string
+  /** This browser's clock when the execute was first sent (shown, never judged). */
+  sentAt?: string
+  operationId?: string
+  /** The Console draft records `operationId` (write-once). */
+  linked?: boolean
+  /** The latest stage an answer or read said. */
+  stage?: LifecycleStage
+  applicationId?: string
+  sourceRepositoryId?: string
+  stackId?: string
+  /** A resume or cancel sent and not answered: resent under its own key before anything else. */
+  continuation?: { action: 'resume' | 'cancel'; key: string }
+  /** The user asked to cancel: nothing resumes creation any more; only `/cancel` goes on until Platform says cancelled. */
+  cancelRequested?: boolean
+  /** The Console bind was sent: a later attempt reads the draft back before binding again. */
+  bindSent?: boolean
+  /**
+   * Platform refused the resend of an execute whose first answer was lost. The first send may still succeed, so its
+   * request and key are kept: only they are ever sent again (the user's next try, e.g. once a permission is restored).
+   */
+  held?: boolean
+}
 
 /**
  * How the console learned a retained resource id. `created`: a readable success answer to this attempt's own keyed
@@ -136,6 +185,45 @@ export interface CreateProgress {
    * Dropped when that attempt ends (answered, refused, accepted or given up), never carried into a later one.
    */
   notMine?: RejectedCandidate[]
+  /** The ひな形 launch through Platform's application lifecycle (launch.ts). */
+  lifecycle?: LifecycleAttempt
+  /**
+   * A launch's Console draft create got no readable answer (unreadable, no answer, a 5xx): a draft may exist. Nothing
+   * creates another, nor is one picked by its name; only the user choosing one of their own drafts ends it.
+   */
+  draftUnknown?: boolean
+}
+
+/**
+ * Whether this attempt goes through Platform's application lifecycle (launch.ts): one already started (kept here or
+ * recorded on the Console draft), or a ひな形 (in a group or 自分だけ) with nothing made yet on the older path. A ひな形
+ * attempt already under way on that path (a repository, stack, unsettled create or readback hit, kept by a session
+ * from before) finishes there; the other entries always use it.
+ */
+export function usesLifecycle(request: Pick<CreateRequest, 'path'>, progress: CreateProgress): boolean {
+  if (progress.lifecycle || progress.draftUnknown || progress.draft?.lifecycleOperationId) return true
+  const legacy = progress.sourceRepositoryId || progress.stackId || progress.attempts || progress.unsettled || progress.candidate || progress.notMine || progress.draft?.stackId
+  return request.path.kind === 'template' && !legacy
+}
+
+/**
+ * Why a lifecycle launch stopped without a failure of its own: `unknown` = the execute's answer was lost (the next
+ * attempt resends it under its key); `held` = that resend was refused (the next try resends it again, never another
+ * request); `waiting` = Platform is still preparing;
+ * `blocked` = Platform cannot go on; `cancelling` / `cancelled` = the user (here or elsewhere) asked to cancel;
+ * `draft` = the Console draft's create may have happened (`CreateProgress.draftUnknown`); `storage` = this browser could
+ * not save the progress a write needs to be safe to repeat, so nothing was sent.
+ */
+export type LifecycleHoldKind = 'unknown' | 'held' | 'waiting' | 'blocked' | 'cancelling' | 'cancelled' | 'draft' | 'storage'
+
+export class LifecycleHold extends Error {
+  readonly kind: LifecycleHoldKind
+
+  constructor(kind: LifecycleHoldKind, cause?: unknown) {
+    super(kind, cause === undefined ? undefined : { cause })
+    this.name = 'LifecycleHold'
+    this.kind = kind
+  }
 }
 
 /** What a source repository is made for: the URL name and the entry (with its template or picked repository). */
@@ -221,11 +309,26 @@ export class CreateFailed extends Error {
   readonly data: { message: string } | undefined
   /** Failing validation sections, in source → runtime → publish order; empty when not a validation answer. */
   readonly issues: readonly ValidationIssue[]
+  /** A lifecycle launch that stopped in a state its own notice explains (`progress.lifecycle`). */
+  readonly lifecycle?: LifecycleHoldKind
 
   constructor(cause: unknown, progress: CreateProgress, forbidden: boolean) {
     super(cause instanceof Error ? cause.message : String(cause), { cause })
     this.name = 'CreateFailed'
     this.forbidden = forbidden
+    if (cause instanceof LifecycleHold) {
+      // The lifecycle notice says what happened; the server's own words, when it answered, are shown with it.
+      this.lifecycle = cause.kind
+      this.unconfirmed = false
+      this.transient = false
+      this.retryable = false
+      this.nameTaken = false
+      this.progress = progress
+      const detail = cause.cause instanceof ORPCError ? platformErrorEnvelope(cause.cause)?.message : undefined
+      this.data = detail ? { message: detail } : undefined
+      this.issues = []
+      return
+    }
     this.unconfirmed = isResponseContractError(cause)
     this.destination = destinationRejection(cause)
     // Every Platform API 409 carries code `conflict`; the delivery-root
@@ -297,12 +400,13 @@ export async function ensureDraft(request: AppDetails, progress: CreateProgress,
     displayName: request.displayName,
     description: request.description,
     tags: request.tags,
-    groupId: request.groupId,
+    // No group named = 自分だけ; a named one is checked against the caller's memberships by the server.
+    ...(request.groupId ? { groupId: request.groupId } : {}),
     slug: request.urlName,
     share: request.share,
   }
   if (!progress.draft) return api.createApp(input)
-  if (progress.draft.slug !== request.urlName || progress.draft.group.id !== request.groupId ||
+  if (progress.draft.slug !== request.urlName || (progress.draft.group?.id ?? '') !== request.groupId ||
       progress.draft.displayName !== input.displayName || progress.draft.description !== input.description ||
       JSON.stringify(progress.draft.tags) !== JSON.stringify(input.tags) || !sameShare(progress.draft.share, input.share)) {
     return api.updateApp(progress.draft.id, input)
@@ -315,10 +419,10 @@ export async function ensureDraft(request: AppDetails, progress: CreateProgress,
  * orphan); every other failure keeps what was made and every create whose outcome is unknown. An unreadable answer
  * marks its phase unconfirmed.
  */
-async function failed(error: unknown, progress: CreateProgress, phase: SubmitPhase, api: CreateCalls): Promise<never> {
+export async function failed(error: unknown, progress: CreateProgress, phase: SubmitPhase, api: Pick<CreateApi, 'removeApp'>): Promise<never> {
   // A destination the Project cannot use (NotVisible answers 403) is not the caller's permission.
   const forbidden = error instanceof ORPCError && error.status === 403 && destinationRejection(error) === undefined
-  const platformTouched = Boolean(progress.sourceRepositoryId || progress.stackId || progress.attempts)
+  const platformTouched = Boolean(progress.sourceRepositoryId || progress.stackId || progress.attempts || progress.lifecycle)
   if (forbidden && progress.draft && !platformTouched) {
     await api.removeApp(progress.draft.id).catch(() => undefined)
     throw new CreateFailed(error, {}, true)
@@ -335,7 +439,7 @@ async function failed(error: unknown, progress: CreateProgress, phase: SubmitPha
  * write, :1206-1215) and an unreadable 2xx may have been applied. This holds for the first send of a key only: a
  * resend's refusal says nothing about the first send (`CreateProgress.unsettled`).
  */
-function refused(error: unknown): boolean {
+export function refused(error: unknown): boolean {
   return error instanceof ORPCError && error.status >= 400 && error.status < 500 && platformErrorEnvelope(error)?.code !== 'idempotency_conflict'
 }
 
@@ -345,7 +449,7 @@ function refused(error: unknown): boolean {
  * processed nor records the key before the write (handler/application_source_repository.go:375-380, 1101-1141,
  * 1206-1215), so a resend can be judged as new while the first one is (or was) applied.
  */
-function refusedResend(error: unknown): boolean {
+export function refusedResend(error: unknown): boolean {
   return error instanceof ORPCError && error.status >= 400 && error.status < 500 && error.status !== 401
 }
 
@@ -467,6 +571,8 @@ export async function submitCreate(
   resume: CreateProgress,
   deps: CreateDeps
 ): Promise<BusinessApp> {
+  // Never a fallback: this path's creates are not the lifecycle's, so a launch is not finished (or started) here.
+  if (usesLifecycle(request, resume)) throw new Error('A new ひな形 attempt is launched through the application lifecycle')
   const progress: CreateProgress = { ...resume }
   const appName = request.urlName
   let phase: SubmitPhase = 'draft'
@@ -658,8 +764,11 @@ export async function confirmCreate(
   const appName = request.urlName
   if (progress.draft) {
     progress.draft = await deps.api.app(progress.draft.id)
-  } else if (phase === 'draft') {
-    progress.draft = (await deps.api.myApps()).find((app) => app.slug === appName && app.group.id === request.groupId && !app.stackId)
+  } else if (phase === 'draft' && request.groupId) {
+    // A slug names a group app's address. An app without a group is known by its id only (two of them may share a
+    // slug), so a lost answer for one is never adopted by name.
+    // One born without a group keeps its reserved address after a group is assigned: it is never this group's slug.
+    progress.draft = (await deps.api.myApps()).find((app) => app.slug === appName && app.group?.id === request.groupId && !isPersonalBorn(app) && !app.stackId)
   }
   const draft = progress.draft
   if (draft?.stackId && draft.appName === appName && (!progress.stackId || progress.stackId === draft.stackId)) {

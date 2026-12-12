@@ -32,7 +32,7 @@ func (s appEntrySource) Entries(ctx context.Context, principal launcher.Principa
 		if err != nil {
 			return err
 		}
-		directoryApps, err := state.tx.DirectoryApps("", query.Q, "")
+		directoryApps, err := state.tx.DirectoryApps(state.actor, "", query.Q, "")
 		if err != nil {
 			return err
 		}
@@ -68,15 +68,17 @@ func (s appEntrySource) Entries(ctx context.Context, principal launcher.Principa
 func (s appEntrySource) entry(state *request, app domain.App, publicURL string, restricted bool) launcherentries.Entry {
 	entry := launcherentries.Entry{
 		ID: app.ID, Name: app.DisplayName, Description: app.Description, Icon: app.Icon,
-		Tags: app.Tags, Group: &launcherentries.GroupRef{ID: app.Group.ID, Name: app.Group.Name, Path: app.Group.Path},
-		Relation: launcherentries.Project, State: launcherentries.Preparing,
+		Tags: app.Tags, Relation: launcherentries.Project, State: launcherentries.Preparing,
+	}
+	if app.Group.ID != "" {
+		entry.Group = &launcherentries.GroupRef{ID: app.Group.ID, Name: app.Group.Name, Path: app.Group.Path}
 	}
 	if entry.Tags == nil {
 		entry.Tags = []string{}
 	}
 	if app.OwnedBy(state.person.ID) {
 		entry.Relation = launcherentries.Owner
-	} else if slices.Contains(state.effectiveGroupIDs, app.Group.ID) {
+	} else if app.Group.ID != "" && slices.Contains(state.effectiveGroupIDs, app.Group.ID) {
 		entry.Relation = launcherentries.Group
 	}
 	if restricted {
@@ -84,8 +86,8 @@ func (s appEntrySource) entry(state *request, app domain.App, publicURL string, 
 	} else if publicURL != "" {
 		entry.State, entry.URL = launcherentries.Ready, publicURL
 	}
-	if s.api.publicURL != "" {
-		entry.DetailURL = s.api.publicURL + "/" + app.Path()
+	if s.api.publicURL != "" && app.CanonicalPath != "" {
+		entry.DetailURL = s.api.publicURL + "/" + app.CanonicalPath
 	}
 	return entry
 }

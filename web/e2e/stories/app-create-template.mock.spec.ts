@@ -4,7 +4,7 @@ import {
   openCreateWizard,
   pickBusinessTemplate,
   pickShareScope,
-  submitCreateWizard,
+  submitLaunchWizard,
   waitForAppPage,
 } from '../support/create-wizard'
 
@@ -40,7 +40,13 @@ test.describe('App create from a business template @create', () => {
     await expect(page.getByText(`acme/${slug}`, { exact: true })).toBeVisible()
     await expect(page.getByText(`ghcr.io/acme/${slug}`, { exact: true })).toBeVisible()
 
-    const writes = await submitCreateWizard(page, 'repository')
+    // The older path's creates never happen: the lifecycle makes the repository and the stack.
+    const legacyCreates: string[] = []
+    page.on('request', (sent) => {
+      const path = new URL(sent.url()).pathname
+      if (sent.method() === 'POST' && /\/application-(source-repositories|stacks)$/.test(path)) legacyCreates.push(path)
+    })
+    const writes = await submitLaunchWizard(page)
     const draft = writes.draft.body
     if (!draft || typeof draft !== 'object' || !('displayName' in draft) || !('groupId' in draft) || !('share' in draft)) {
       throw new Error('Console create did not send app details and sharing')
@@ -54,36 +60,41 @@ test.describe('App create from a business template @create', () => {
       share: { scope: 'group', groupIds: [group.id], extraPersonIds: [] },
     })
 
-    const repository = writes.repository?.body
-    if (!repository || typeof repository !== 'object' || !('template' in repository) || !('destinationRevision' in repository) || !('destination' in repository)) {
-      throw new Error('Template create did not send its template, destination and destination revision')
+    const plan = writes.validation.body
+    if (!plan || typeof plan !== 'object' || !('source' in plan) || !('stack' in plan)) {
+      throw new Error('Launch did not validate a plan with its source and stack')
     }
     // Only the template, the name and the revision shown: Platform picks the connection, registry and image path.
-    expect(repository).toEqual({
+    expect(plan.source).toEqual({
       template: { repository: 'appthrust/template-biz-inventory', ref: 'main' },
       destination: { repositoryName: slug, visibility: 'private' },
       destinationRevision: destination.revision,
       build: { mode: 'observed-image', ref: 'main' },
     })
-
-    const stack = writes.stack.body
-    if (!stack || typeof stack !== 'object' || !('source' in stack) || !('application' in stack)) {
-      throw new Error('Stack create did not send its application and source')
-    }
-    expect(stack).toMatchObject({
+    // The stack takes the repository the operation makes; the app is published behind sign-in until its group access
+    // applies. The plan names no group: who sees the app stays the Console's choice.
+    expect(plan.stack).toMatchObject({
       templateId: 'biz-inventory-postgres',
       definitionRef: { name: 'web-postgres', version: 'v1' },
       application: { name: slug },
       branch: { id: 'production', role: 'production', createIfMissing: true },
-      source: { kind: 'application-source-repository', sourceRepositoryId: `${slug}-src` },
-      publish: { enabled: true, customDomain: 'commerce.appthrust.test', hostnamePattern: 'wildcard', subdomain: slug },
+      source: { kind: 'application-source-repository' },
+      publish: { enabled: true, customDomain: 'commerce.appthrust.test', hostnamePattern: 'wildcard', subdomain: slug, access: { mode: 'Authenticated' } },
     })
+    expect(JSON.stringify(plan)).not.toContain(group.id)
+    expect(plan).toMatchObject({ authorizer: 'builder-console' })
+    // The execute carries exactly the validated plan under a key; the draft records the operation it answered.
+    expect(writes.execute.body).toMatchObject({ plan })
+    expect(writes.execute.request.headers()['idempotency-key']).toMatch(/\S/)
+    expect(writes.link.body).toEqual({ lifecycleOperationId: expect.stringMatching(/^alc-[a-z0-9]+$/) })
 
     const bind = writes.bind.body
     if (!bind || typeof bind !== 'object' || !('stackId' in bind) || !('appName' in bind)) {
       throw new Error('Console bind did not send its stack and application name')
     }
-    expect(bind).toEqual({ stackId: slug, appName: slug })
+    // Exactly the stack and the Application the operation made.
+    expect(bind).toEqual({ stackId: slug, appName: slug, applicationId: slug })
+    expect(legacyCreates).toEqual([])
 
     const app = { displayName, slug, groupPath: group.path }
     await waitForAppPage(page, app)

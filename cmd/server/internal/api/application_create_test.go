@@ -91,9 +91,10 @@ func TestApplicationCreatorToolEditLinkRequiresVisibility(t *testing.T) {
 	}))
 	defer tools.Close()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, 200, map[string]any{"links": []any{map[string]any{
-			"definitionId": "tool-builder", "state": link.StateReady, "internalUrl": tools.URL, "publicUrl": "https://tools.test/",
-		}}})
+		httpx.WriteJSON(w, 200, map[string]any{"links": []any{
+			map[string]any{"definitionId": "tool-builder", "state": link.StateReady, "internalUrl": tools.URL, "publicUrl": "https://tools.test/"},
+			map[string]any{"definitionId": "directory", "state": link.StateReady, "internalUrl": h.directory.server.URL, "publicUrl": "https://directory.example.test"},
+		}})
 	}))
 	defer upstream.Close()
 	a := h.server.Config.Handler.(*API)

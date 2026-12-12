@@ -23,24 +23,23 @@ export type InboxItem = {
 /** Most urgent first (ux-design §6.3). */
 export const INBOX_ORDER: readonly InboxKind[] = ['problem', 'proposal', 'accessRequest', 'feedback', 'draft']
 
-export const appRef = (app: Pick<BusinessApp, 'id' | 'slug' | 'displayName' | 'icon' | 'group'>): InboxApp => ({
+export const appRef = (app: Pick<BusinessApp, 'id' | 'path' | 'displayName' | 'icon'>): InboxApp => ({
   id: app.id,
-  path: `${app.group.path}/${app.slug}`,
+  path: app.path,
   displayName: app.displayName,
   icon: app.icon,
 })
 
-/** App page of a `<group-path>/<slug>` path. */
+/** App page of an app's canonical path (`sales/east/mitsumori`, `-/personal/<id>`); no path = home. */
 export function appPathHref(path: string): string {
-  const slash = path.lastIndexOf('/')
-  return slash < 0 ? paths.home : paths.app(path.slice(0, slash), path.slice(slash + 1))
+  return path ? paths.app(path) : paths.home
 }
 
 /** The anchor of the maintainer's 「利用者の声」 panel on the app page (DS-3 VoicesPanel). */
 export const VOICES_ANCHOR = 'voices'
 
 export function problemRows(apps: readonly { app: BusinessApp; note: string }[]): InboxItem[] {
-  return apps.map(({ app, note }) => ({ kind: 'problem', app: appRef(app), count: 1, href: paths.app(app.group.path, app.slug), note }))
+  return apps.map(({ app, note }) => ({ kind: 'problem', app: appRef(app), count: 1, href: paths.app(app.path), note }))
 }
 
 /**

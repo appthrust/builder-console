@@ -14,6 +14,7 @@ const person = { id: 'p-1', subject: 'sub-1', pending: false, email: 'yamada@exa
 const me = {
   person, isConsoleAdmin: false, canCreateApps: true, effectiveGroupIds: ['g-1'], managedGroupIds: [], projectId: 'commerce',
   directoryPublicURL: 'https://directory.example.test', migration: { pending: false, people: 0, groups: 0, memberships: 0 }, view: 'user' as ConsoleView,
+  requireDepartment: false,
 }
 const group = {
   id: 'g-1', parentId: null, name: '営業', slug: 'sales', path: 'sales', description: '', about: '', aboutUpdatedBy: person,
@@ -31,6 +32,17 @@ test('me: missing roles or group lists are failures, never an empty grant', () =
     { name: 'caller without subject', variant: 'null', path: '/person/subject', wire: { ...me, person: { ...person, subject: null } }, expect: { accept: false } },
     { name: 'caller cannot be an unknown person', variant: 'unknown', path: '/person', wire: { ...me, person: { id: 'p-1', displayName: '', unknown: true } }, expect: { accept: false } },
     { name: 'unknown field dropped', variant: 'unknown', path: '/', wire: { ...me, roles: [SECRET] }, expect: { accept: true, value: me } },
+  ])
+})
+
+test('me: a department is optional only when the server says so', () => {
+  const olderServer: Record<string, unknown> = { ...me }
+  delete olderServer.requireDepartment
+  assertWireContractCases(meContract, [
+    { name: 'older server keeps the requirement', variant: 'absent', path: '/requireDepartment', wire: olderServer, expect: { accept: true, check: (value) => expect(value.requireDepartment).toBe(true) } },
+    { name: 'department optional', variant: 'present', path: '/requireDepartment', wire: me, expect: { accept: true, check: (value) => expect(value.requireDepartment).toBe(false) } },
+    { name: 'department required', variant: 'present', path: '/requireDepartment', wire: { ...me, requireDepartment: true }, expect: { accept: true, check: (value) => expect(value.requireDepartment).toBe(true) } },
+    { name: 'not a boolean', variant: 'unknown', path: '/requireDepartment', wire: { ...me, requireDepartment: 'no' }, expect: { accept: false, issues: [{ path: '/requireDepartment', code: 'invalid_type' }] } },
   ])
 })
 

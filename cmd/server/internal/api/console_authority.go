@@ -20,12 +20,8 @@ import (
 	"github.com/appthrust/builder-console/cmd/server/internal/domain"
 )
 
-type consoleStackReader interface {
-	ConsoleStack(context.Context, string, string) (buildsession.ConsoleStack, error)
-}
-
-func (a *API) ConfigureConsoleAuthority(stacks consoleStackReader) {
-	a.authorityStacks = stacks
+func (a *API) ConfigureConsoleAuthority(platform *buildsession.Client) {
+	a.authorityPlatform = platform
 }
 
 type authorityRoute struct {
@@ -56,8 +52,7 @@ func consoleRoute(method, path, projectID string) authorityRoute {
 			(parts[2] == "sql" || parts[2] == "script" || parts[2] == "temporary-credentials")
 		data = data || (len(parts) == 6 && parts[2] == "tables" && parts[5] == "rows" && (read || method == http.MethodPost))
 		data = data || (len(parts) == 7 && parts[2] == "tables" && parts[5] == "rows" && (method == http.MethodPatch || method == http.MethodDelete))
-		data = data || (parts[2] == "changes" && (
-			(len(parts) == 3 && (read || method == http.MethodPost)) ||
+		data = data || (parts[2] == "changes" && ((len(parts) == 3 && (read || method == http.MethodPost)) ||
 			(len(parts) == 4 && ((read && (parts[3] == "ledger" || parts[3] == "sources" || parts[3] == "source-paths")) ||
 				(method == http.MethodPost && (parts[3] == "from-dev-workspace" || parts[3] == "source-preview")))) ||
 			(len(parts) == 5 && method == http.MethodPost &&
@@ -192,12 +187,12 @@ func (a *API) authorizePlatformResource(ctx context.Context, s *request, route a
 	if s.actor.IsConsoleAdmin {
 		return nil
 	}
-	if a.authorityStacks == nil {
+	if a.authorityPlatform == nil {
 		return upstreamError()
 	}
 	apps, cached := s.authorityApps[route]
 	if !cached {
-		candidates, err := s.tx.DirectoryApps("", "", "")
+		candidates, err := s.tx.BoundApps()
 		if err != nil {
 			return err
 		}
@@ -236,7 +231,7 @@ func (a *API) authorityStack(ctx context.Context, s *request, id string) (builds
 	if stack, ok := s.authorityStackCache[id]; ok {
 		return stack, nil
 	}
-	stack, err := a.authorityStacks.ConsoleStack(ctx, s.bearer, id)
+	stack, err := a.authorityPlatform.ConsoleStack(ctx, s.bearer, id)
 	if err != nil {
 		var failure *buildsession.Failure
 		if !errors.As(err, &failure) || failure.Status != http.StatusNotFound {

@@ -21,7 +21,9 @@ export function PublishStep({ app, publishId, publishPreferences, onPublished, o
   // A saved scope this console does not know is not offered back: the form starts from the narrowest audience.
   const scope = publishPreferences?.shareScope ?? knownScope(app.share.scope) ?? 'private'
   const [name, setName] = useState(publishPreferences?.name ?? app.displayName)
-  const form = useCreateForm(app.group.id, { ...initialValues(app.group.id), scope, shareGroupIds: app.share.groupIds.length ? [...app.share.groupIds] : null })
+  // No group (an app born 自分だけ): a group share names each group, none is implied.
+  const groupId = app.group?.id ?? ''
+  const form = useCreateForm(groupId, { ...initialValues(groupId), scope, shareGroupIds: app.share.groupIds.length ? [...app.share.groupIds] : null })
   const values = useStore(form.store, (state) => state.values)
   const [confirmName, setConfirmName] = useState('')
   const share = { scope: values.scope, groupIds: values.scope === 'group' ? effectiveShareGroupIds(values) : [], extraPersonIds: [...app.share.extraPersonIds] }

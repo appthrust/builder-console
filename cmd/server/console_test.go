@@ -22,6 +22,19 @@ import (
 	"github.com/appthrust/builder-console/cmd/server/internal/store"
 )
 
+func TestInvalidDepartmentPolicyFailsStartup(t *testing.T) {
+	for _, value := range []string{"", "0", "yes", "False", " false"} {
+		t.Setenv("BUILDER_CONSOLE_REQUIRE_DEPARTMENT", value)
+		handler, cleanup, err := consoleHandler("http://127.0.0.1:1", "pj-test")
+		if cleanup != nil {
+			cleanup()
+		}
+		if handler != nil || err == nil || !strings.Contains(err.Error(), "BUILDER_CONSOLE_REQUIRE_DEPARTMENT") {
+			t.Fatalf("invalid department policy %q did not fail startup: %v", value, err)
+		}
+	}
+}
+
 func TestInvalidIdentityCAEnvFailsStartup(t *testing.T) {
 	t.Setenv("PLATFORM_OIDC_ISSUER", "https://issuer.example.test")
 	t.Setenv("PLATFORM_OIDC_ISSUER_CA_PEM", "invalid PEM")

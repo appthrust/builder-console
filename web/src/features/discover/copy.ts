@@ -49,6 +49,7 @@ export const textJa = {
   entry: {
     wantToUse: '使いたい',
     restricted: (name: string) => `このアプリは ${name} の人向けに公開されています。使いたいときは「使いたい」から申請できます。`,
+    restrictedPersonal: 'このアプリは、担当者が選んだ人だけに公開されています。使いたいときは「使いたい」から申請できます。',
     requestUnavailable: '申請先を確認できません。担当者に聞いてみてください。',
   },
   store: {

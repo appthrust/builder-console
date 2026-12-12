@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { appQuery, meQuery } from '../../../api/queries/console'
+import { appQuery, groupsQuery, meQuery } from '../../../api/queries/console'
 import { queryClient as appQueryClient } from '../../../api/queries/shared'
 import { createConsoleMockFetch, resetMocks, type ConsoleMockFetch } from '../../../api/testing/console-mock-fetch'
 import { copy } from '../../../copy'
@@ -58,6 +58,7 @@ async function settle(rounds = 12) {
 async function render(override?: (app: BusinessApp) => BusinessApp) {
   client = new QueryClient({ defaultOptions: { queries: { ...appQueryClient.getDefaultOptions().queries, retryDelay: 0, refetchInterval: false, refetchOnWindowFocus: false } } })
   await client.fetchQuery(meQuery)
+  await client.fetchQuery(groupsQuery)
   const app = await client.fetchQuery(appQuery(APP))
   if (override) client.setQueryData(appQuery(APP).queryKey, override(app))
   function Live() {
@@ -98,7 +99,9 @@ test('the switch shows the rule; turning it off and saving PATCHes off and the r
   expect(section().textContent).toContain(text.settings.contributionSwitch)
   expect(section().textContent).toContain(text.settings.contributionHelp)
   const rule = section().querySelector('[data-testid="contribution-rule"]')!
-  expect(rule.textContent).toContain(text.settings.contributionWhoGroup(app.group.name))
+  // Proposals go to the group the app was made in (its managing group), named from the Directory.
+  expect(app.managementGroupId).toBe(app.group!.id)
+  expect(rule.textContent).toContain(text.settings.contributionWhoGroup(app.group!.name))
   expect(rule.textContent).toContain(text.settings.contributionReviewer)
   expect(saveButton().disabled).toBe(true)
 
@@ -126,6 +129,15 @@ test('an app open to the company stays company while on, with the company rule',
   expect(toggle().getAttribute('aria-checked')).toBe('true')
   expect(section().querySelector('[data-testid="contribution-rule"]')!.textContent).toContain(text.settings.contributionWhoCompany)
   expect(saveButton().disabled).toBe(true)
+})
+
+test('an app born without a department never offers group proposals, also once a department is assigned', async () => {
+  await render((app) => ({ ...app, path: '-/personal/a-keihi', managementGroupId: undefined, contribution: { scope: { kind: 'known', value: 'off' } } }))
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  expect(toggle().disabled).toBe(true)
+  expect(section().textContent).toContain(text.settings.contributionNoGroup)
+  expect(saveButton().disabled).toBe(true)
+  expect(patches()).toEqual([])
 })
 
 test('an unknown scope is named as such and offers no switch or save', async () => {

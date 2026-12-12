@@ -47,7 +47,7 @@ test('the in-memory Console API emits canonical wires for every supported SPA op
     await call(contracts.resolve, '/sales/east/team-a/mitsumori')
     await call(contracts.apps, {})
     await call(contracts.app, 'a-mitsumori')
-    await call(contracts.appByPath, { groupPath: 'sales/east/team-a', slug: 'mitsumori' })
+    await call(contracts.appByPath, 'sales/east/team-a/mitsumori')
     await call(contracts.directoryApps, {})
     await call(contracts.directoryEntry, 'a-mitsumori')
     for (const state of ['list', 'empty', 'pending', 'unavailable', 'absent']) {
@@ -60,6 +60,11 @@ test('the in-memory Console API emits canonical wires for every supported SPA op
     const app = await call(contracts.createApp, { displayName: 'Wire parity', groupId: 'g-team-a', slug: 'wire-parity', share: { scope: 'private', groupIds: [], extraPersonIds: [] } })
     await call(contracts.updateApp, { appId: app.id, input: { description: 'Updated' } })
     await call(contracts.updateApp, { appId: app.id, input: { contribution: { scope: 'off' } } })
+    // An app without a group: its wire leaves `group` out and is found again at its reserved address.
+    const personal = await call(contracts.createApp, { displayName: 'Personal parity', slug: 'personal-parity', share: { scope: 'private', groupIds: [], extraPersonIds: [] } })
+    expect(personal.group).toBeUndefined()
+    expect((await call(contracts.appByPath, personal.path)).id).toBe(personal.id)
+    expect(await call(contracts.resolve, `/${personal.path}`)).toEqual({ kind: 'supported', value: { kind: 'app', id: personal.id, currentPath: personal.path } })
     await call(contracts.bindApp, { appId: app.id, stackId: 'wire-parity-stack', appName: app.appName! })
     await call(contracts.comments, app.id)
     const comment = await call(contracts.postComment, { appId: app.id, body: 'Wire comment' })

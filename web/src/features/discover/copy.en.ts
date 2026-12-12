@@ -45,6 +45,7 @@ export const textEn: typeof textJa = {
   entry: {
     wantToUse: 'Request access',
     restricted: (name: string) => `This app is shared with people in ${name}. Choose “Request access” if you would like to use it.`,
+    restrictedPersonal: 'This app is shared only with people its owners chose. Choose “Request access” if you would like to use it.',
     requestUnavailable: 'We could not find where to send your request. Ask the owner for help.',
   },
   store: {

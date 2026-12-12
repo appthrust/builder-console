@@ -29,11 +29,21 @@ export const contribution = z.strictObject({ scope: z.enum(contributionScopes) }
 export const permissions = z.strictObject({ use: z.boolean(), comment: z.boolean(), propose: z.boolean(), maintain: z.boolean(), data: z.boolean() })
 export const app = z.strictObject({
   id, slug: text, displayName: text, description: text, icon: text, tags: total(text), guide: text,
-  capabilities: total(text), screenshots: total(screenshot), group: appGroup.strict(), owners: total(personRef),
+  capabilities: total(text), screenshots: total(screenshot), owners: total(personRef),
+  // Canonical relative path ("sales/team-a/mitsumori", or "-/personal/<id>" for an app born without a
+  // department, kept after a department is assigned). No group = no department; never a synthetic group.
+  path: text, group: observed(appGroup.strict()),
+  // The Directory group whose managers keep managing the app: set where it was born, never moved with the
+  // department. Absent for an app born personal (and from older servers); rights are never inferred from `group`.
+  managementGroupId: observed(id),
+  // The Platform lifecycle operation that creates this app, and the Application it settled on; absent until known.
+  lifecycleOperationId: observed(id), applicationId: observed(id),
   stackId: text.nullable(), appName: text.nullable(), share, createdBy: personRef, createdAt: text, updatedAt: text,
   contribution, permissions: observed(permissions),
 })
-export const directoryEntry = app.omit({ slug: true, guide: true, share: true, createdBy: true }).extend({ path: text, canOpen: z.boolean() })
+export const directoryEntry = app.omit({
+  slug: true, guide: true, share: true, createdBy: true, managementGroupId: true, lifecycleOperationId: true, applicationId: true,
+}).extend({ canOpen: z.boolean() })
 export const group = z.object({
   id, parentId: id.nullable(), name: text, slug: text, path: text, description: text, about: text,
   aboutUpdatedBy: person.nullable(), aboutUpdatedAt: text.nullable(), subgroupCount: count, memberCount: count, createdAt: text, updatedAt: text,
@@ -52,6 +62,8 @@ export const me = z.strictObject({
   isConsoleAdmin: z.boolean(), canCreateApps: z.boolean(), projectId: id,
   platformUnavailable: observed(z.boolean()), notMember: observed(z.boolean()), teamSlug: observed(text),
   directoryPublicURL: text, migration: migrationCounts.extend({ pending: z.boolean() }), view: z.enum(views),
+  /** Whether a new app needs a department; an older server that does not say keeps requiring one. */
+  requireDepartment: observed(z.boolean()),
 })
 export const config = z.strictObject({ projectId: text.max(63).regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/), dashboardUrl: observed(text), newAppConversation: z.boolean() })
 export const comment = z.strictObject({ id, appId: id, author: personRef, body: text, createdAt: text })

@@ -40,7 +40,8 @@ export function ShareDialog({ app, me, canEdit, publishId, url, access, open, on
   // A share scope this console does not know is shown as such; nothing that writes the share is offered.
   const share = knownShare(app.share)
   const [scope, setScope] = useState<ShareScope | undefined>(share?.scope)
-  const [groupIds, setGroupIds] = useState(app.share.groupIds.length ? [...app.share.groupIds] : [app.group.id])
+  // An app without a department suggests no group: the owner picks each one.
+  const [groupIds, setGroupIds] = useState(app.share.groupIds.length ? [...app.share.groupIds] : app.group ? [app.group.id] : [])
   const [confirm, setConfirm] = useState<KnownShare>()
   const [invitationEmail, setInvitationEmail] = useState('')
   const requestKey = useRef('')

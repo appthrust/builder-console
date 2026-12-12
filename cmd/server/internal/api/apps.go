@@ -3,10 +3,10 @@ package api
 import (
 	"database/sql"
 	"errors"
-	"github.com/appthrust/appserver-go/appserver/httpx"
 	"slices"
 	"strings"
 
+	"github.com/appthrust/appserver-go/appserver/httpx"
 	"github.com/appthrust/builder-console/cmd/server/internal/domain"
 	"github.com/google/uuid"
 )
@@ -30,7 +30,7 @@ func (a *API) apps(s *request) (any, int, error) {
 		groupPath = g.Path
 	}
 	if scope == "directory" {
-		apps, err := s.tx.DirectoryApps(groupPath, query.Get("q"), query.Get("ownerId"))
+		apps, err := s.tx.DirectoryApps(s.actor, groupPath, query.Get("q"), query.Get("ownerId"))
 		if err != nil {
 			return nil, 0, err
 		}
@@ -54,6 +54,9 @@ type appList[T any] struct {
 
 func (s *request) appForCaller(app domain.App) domain.App {
 	app.Permissions = domain.Capabilities(s.actor, app)
+	if s.person.ID != app.CreatedBy.ID || !app.OwnedBy(s.person.ID) {
+		app.LifecycleOperationID = ""
+	}
 	return app
 }
 
@@ -73,7 +76,7 @@ func (s *request) boundApp() (domain.App, error) {
 	if err != nil {
 		return app, err
 	}
-	if !app.Bound() {
+	if !s.actor.DirectoryVisible(app) {
 		return app, httpx.NotFound()
 	}
 	return app, nil
@@ -104,17 +107,18 @@ func (a *API) appByPath(s *request) (any, int, error) {
 }
 
 type appInput struct {
-	DisplayName  *string             `json:"displayName"`
-	Description  *string             `json:"description"`
-	Icon         *string             `json:"icon"`
-	Tags         *[]string           `json:"tags"`
-	Guide        *string             `json:"guide"`
-	Capabilities *[]string           `json:"capabilities"`
-	GroupID      *string             `json:"groupId"`
-	Slug         *string             `json:"slug"`
-	Share        *domain.SharePolicy `json:"share"`
-	Contribution *domain.ContributionPolicy `json:"contribution"`
-	OwnerIDs     *[]string           `json:"ownerIds"`
+	DisplayName          *string                    `json:"displayName"`
+	Description          *string                    `json:"description"`
+	Icon                 *string                    `json:"icon"`
+	Tags                 *[]string                  `json:"tags"`
+	Guide                *string                    `json:"guide"`
+	Capabilities         *[]string                  `json:"capabilities"`
+	GroupID              *string                    `json:"groupId"`
+	Slug                 *string                    `json:"slug"`
+	Share                *domain.SharePolicy        `json:"share"`
+	Contribution         *domain.ContributionPolicy `json:"contribution"`
+	OwnerIDs             *[]string                  `json:"ownerIds"`
+	LifecycleOperationID *string                    `json:"lifecycleOperationId"`
 }
 
 func (s *request) applyApp(input appInput, app *domain.App, creating bool) error {
@@ -148,22 +152,26 @@ func (s *request) applyApp(input appInput, app *domain.App, creating bool) error
 	if input.Slug != nil {
 		app.Slug = *input.Slug
 	}
-	if input.GroupID != nil {
+	if input.GroupID != nil && (*input.GroupID == "" || *input.GroupID != app.Group.ID) {
 		group, err := s.findGroup(*input.GroupID)
-		// Creation requires the same fresh effective membership as build sessions.
-		// PATCH keeps directory-wide destinations for existing app editors.
-		if err != nil || (creating && !slices.Contains(s.effectiveGroupIDs, group.ID)) {
+		if err != nil || group.ID == "" || group.Path == "" || !slices.Contains(s.effectiveGroupIDs, group.ID) {
 			return httpx.Invalid("groupId must be one of your directory groups")
 		}
 		app.Group = domain.AppGroup{ID: group.ID, Name: group.Name, Path: group.Path}
 	}
-	if app.DisplayName == "" || app.Group.ID == "" {
-		return httpx.Invalid("displayName and groupId are required")
+	if app.DisplayName == "" {
+		return httpx.Invalid("displayName is required")
+	}
+	if creating {
+		app.SetCreationDefaults()
 	}
 	if input.Share != nil {
 		app.Share = *input.Share
 	}
 	if input.Contribution != nil {
+		if input.Contribution.Scope == "group" && app.Personal() {
+			return httpx.Invalid("Group contributions require a management group")
+		}
 		switch input.Contribution.Scope {
 		case "off", "group", "company":
 			app.Contribution = *input.Contribution
@@ -192,31 +200,23 @@ func (s *request) applyApp(input appInput, app *domain.App, creating bool) error
 	default:
 		return httpx.Invalid("share.scope must be private, group, company, or public")
 	}
-	for _, id := range app.Share.GroupIDs {
-		if _, err := s.findGroup(id); err != nil {
-			return httpx.Invalid("groupId must be one of your directory groups")
+	if input.Share != nil {
+		for _, id := range app.Share.GroupIDs {
+			if _, err := s.findGroup(id); err != nil || id == "" {
+				return httpx.Invalid("groupId must be one of your directory groups")
+			}
 		}
-	}
-	for _, id := range app.Share.ExtraPersonIDs {
-		if _, err := s.personByID(id); err != nil {
-			return err
+		for _, id := range app.Share.ExtraPersonIDs {
+			if _, err := s.personByID(id); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func (s *request) checkAppPath(app domain.App) error {
-	if !domain.ValidSlug(app.Slug) {
-		return httpx.Invalid("slug must be a valid, non-reserved label of at most 63 characters")
-	}
-	available, err := s.tx.PathAvailable(app.Path(), "app", app.ID)
-	if err != nil {
-		return err
-	}
-	if !available {
-		return httpx.Fail(409, "slug_taken", "This path is already in use")
-	}
-	return nil
+func departmentRequired() error {
+	return httpx.Fail(400, "department_required", "This Project requires a department")
 }
 
 func (a *API) createApp(s *request) (any, int, error) {
@@ -230,10 +230,13 @@ func (a *API) createApp(s *request) (any, int, error) {
 	if input.OwnerIDs != nil {
 		return nil, 0, httpx.Invalid("ownerIds can only be changed after creation")
 	}
-	app := domain.App{ID: uuid.NewString(), CreatedBy: s.person, Share: domain.SharePolicy{Scope: "group"}, Contribution: domain.ContributionPolicy{Scope: "group"}}
-	if input.GroupID != nil {
-		app.Share.GroupIDs = []string{*input.GroupID}
+	if input.LifecycleOperationID != nil {
+		return nil, 0, httpx.Invalid("lifecycleOperationId can only be linked to an existing draft")
 	}
+	if input.GroupID == nil && a.requireDepartment {
+		return nil, 0, departmentRequired()
+	}
+	app := domain.App{ID: uuid.NewString(), CreatedBy: s.person}
 	if err := s.applyApp(input, &app, true); err != nil {
 		return nil, 0, err
 	}
@@ -252,9 +255,6 @@ func (a *API) createApp(s *request) (any, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
-	}
-	if err := s.checkAppPath(app); err != nil {
-		return nil, 0, err
 	}
 	name, err := s.tx.SuggestAppName(base)
 	if err != nil {
@@ -293,15 +293,20 @@ func (a *API) patchApp(s *request) (any, int, error) {
 	if err := decode(s, &input); err != nil {
 		return nil, 0, err
 	}
+	if input.LifecycleOperationID != nil {
+		id := *input.LifecycleOperationID
+		input.LifecycleOperationID = nil
+		if input != (appInput{}) {
+			return nil, 0, httpx.Invalid("Link the creation operation separately from app edits")
+		}
+		return a.linkLifecycleOperation(s, app, id)
+	}
 	updated := app
 	if err := s.applyApp(input, &updated, false); err != nil {
 		return nil, 0, err
 	}
 	if updated.Share.Scope == "public" && app.Share.Scope != "public" && !s.actor.IsConsoleAdmin {
 		return nil, 0, httpx.Forbidden()
-	}
-	if err := s.checkAppPath(updated); err != nil {
-		return nil, 0, err
 	}
 	ownerIDs := make([]string, 0, len(app.Owners))
 	for _, owner := range app.Owners {
@@ -340,23 +345,30 @@ func (a *API) bindApp(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	var input struct {
-		StackID string `json:"stackId"`
-		AppName string `json:"appName"`
-	}
+	var input bindInput
 	if err := decode(s, &input); err != nil {
 		return nil, 0, err
 	}
 	if !domain.ValidSlug(input.StackID) || !domain.ValidSlug(input.AppName) {
 		return nil, 0, httpx.Invalid("stackId and appName must be valid DNS labels")
 	}
-	// First binding completes creation in the record's current group, even if
-	// an owner moved the unbound record there using the separate PATCH policy.
-	// Already-bound records retain the store's existing conflict response.
-	if !app.Bound() && !slices.Contains(s.effectiveGroupIDs, app.Group.ID) {
-		return nil, 0, httpx.Invalid("groupId must be one of your directory groups")
+	var applicationID string
+	if !app.Bound() {
+		if app.Group.ID == "" && a.requireDepartment {
+			return nil, 0, departmentRequired()
+		}
+		if app.Group.ID != "" && (app.Group.Path == "" || !slices.Contains(s.effectiveGroupIDs, app.Group.ID)) {
+			return nil, 0, httpx.Invalid("groupId must be one of your directory groups")
+		}
+		if app.Personal() && !s.actor.CanCreateApps {
+			return nil, 0, httpx.Forbidden()
+		}
+		applicationID, err = a.verifiedBinding(s, app, input)
+		if err != nil {
+			return nil, 0, err
+		}
 	}
-	if err := s.tx.Bind(app, input.StackID, input.AppName); err != nil {
+	if err := s.tx.Bind(app, input.StackID, input.AppName, applicationID); err != nil {
 		return nil, 0, err
 	}
 	app, err = s.tx.App(app.ID)
@@ -366,6 +378,9 @@ func (a *API) bindApp(s *request) (any, int, error) {
 func (a *API) deleteApp(s *request) (any, int, error) {
 	app, err := s.editableApp()
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := a.verifyRemoval(s, app); err != nil {
 		return nil, 0, err
 	}
 	return nil, 204, s.tx.DeleteApp(app.ID)
@@ -382,22 +397,19 @@ func (a *API) resolve(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, group := range s.groups {
-		if group.Path == path {
-			return resolution{Kind: "group", ID: group.ID, CurrentPath: "/" + group.Path}, 200, nil
+	personal := strings.HasPrefix(path, domain.PersonalAppPathPrefix)
+	if !personal {
+		for _, group := range s.groups {
+			if group.Path == path {
+				return resolution{Kind: "group", ID: group.ID, CurrentPath: "/" + group.Path}, 200, nil
+			}
 		}
 	}
 	app, err := s.tx.AppByPath(path)
 	if err == nil {
-		if !s.actor.Visible(app) {
-			if app.Bound() {
-				return resolution{Kind: "entry", ID: app.ID, CurrentPath: "/" + app.Path()}, 200, nil
-			}
-			return nil, 0, httpx.NotFound()
-		}
-		return resolution{Kind: "app", ID: app.ID, CurrentPath: "/" + app.Path()}, 200, nil
+		return s.resolveApp(app)
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if personal || !errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, err
 	}
 	kind, id, err := s.tx.LookupRedirect(path)
@@ -412,11 +424,19 @@ func (a *API) resolve(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if !s.actor.Visible(app) {
-		if app.Bound() {
-			return resolution{Kind: "entry", ID: app.ID, CurrentPath: "/" + app.Path()}, 200, nil
-		}
+	return s.resolveApp(app)
+}
+
+func (s *request) resolveApp(app domain.App) (any, int, error) {
+	if app.CanonicalPath == "" {
 		return nil, 0, httpx.NotFound()
 	}
-	return resolution{Kind: "app", ID: id, CurrentPath: "/" + app.Path()}, 200, nil
+	kind := "app"
+	if !s.actor.Visible(app) {
+		if !s.actor.DirectoryVisible(app) {
+			return nil, 0, httpx.NotFound()
+		}
+		kind = "entry"
+	}
+	return resolution{Kind: kind, ID: app.ID, CurrentPath: "/" + app.CanonicalPath}, 200, nil
 }

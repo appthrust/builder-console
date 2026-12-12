@@ -97,6 +97,72 @@ export const textJa = {
     confirm: '最新の状態を確認する',
     stillUnknown: 'まだ最新の状態を確認できません。少し待ってから、もう一度確認してください。',
   },
+  /**
+   * The 自分だけ ひな形 launch through Platform's application lifecycle (launch.ts). Creation being accepted and finished
+   * is one thing; the first build and the URL becoming reachable follow on the app page.
+   */
+  launch: {
+    phase: {
+      waiting: '基盤の準備を待っています…',
+      application: 'アプリを登録し、あなたを管理者にしています…',
+      source: '置き場を用意しています…',
+      stack: 'アプリを組み立てています…',
+      access: 'サインインした人だけが開けるようにしています…',
+      cancelling: '作成を取り消しています…',
+    },
+    hint: '作成が終わるとアプリの画面に移ります。最初のビルドと URL の準備は、そのあとアプリの画面で進みます。',
+    /** Each stage as the notices name it. */
+    stage: {
+      pending: '基盤の準備待ち', application: 'アプリの登録', source: '置き場の用意', stack: 'アプリの組み立て', access: '開ける人の設定',
+      ready: '作成済み（アプリの画面への登録待ち）', blocked: '停止中', cancelling: '取り消し中', cancelled: '取り消し済み', deleting: '削除中', deleted: '削除済み',
+    },
+    checking: '作成の状態を確認しています…',
+    readFailed: '最新の状態を確認できませんでした。表示は前回確認したときのものです。',
+    stageNow: (stage: string) => `いまの段階: ${stage}`,
+    unknown: {
+      title: '作成の依頼の結果が分かりません',
+      body: '依頼は基盤に届いているかもしれません。「続きから作る」を押すと、同じ依頼をもう一度送って確かめます。二重に作られることはありません。',
+    },
+    held: {
+      title: '前回の作成の依頼を確かめられません',
+      body: '同じ依頼をもう一度送りましたが、基盤に断られました。前回の依頼でアプリが作られている、または後から作られる可能性があるため、新しい依頼は送りません。権限など断られた原因が解消してから「続きから作る」を押すと、前回と同じ依頼をもう一度送って確かめます。',
+    },
+    running: { title: '作成の途中です', body: '「続きから作る」を押すと、ここから続けます。作成を取り消すこともできます。' },
+    waiting: { title: '基盤の準備を待っています', body: '準備に時間がかかっています。少し待ってから「続きから作る」を押してください。作成を取り消すこともできます。' },
+    blocked: { title: '作成が止まりました', body: '基盤で作成を続けられなくなりました。原因が解消してから「続きから作る」で再開するか、作成を取り消してください。' },
+    ready: { title: 'アプリはできています', body: 'アプリの画面に登録するところで止まりました。「続きから作る」で、登録だけを続けます。' },
+    cancel: '作成を取り消す',
+    cancelConfirm: 'この作成で作ったものを片付けて、作成をやめます。元には戻せません。',
+    cancelYes: '取り消す',
+    cancelNo: '取り消さない',
+    cancelling: { title: '作成を取り消しています', body: '取り消しはまだ終わっていません。「取り消しを続ける」で最後まで進めます。', continue: '取り消しを続ける' },
+    cancelBlocked: { title: '取り消しを終えられませんでした', body: 'この作成で作ったものの一部を確かめられないため、取り消しが止まっています。プロジェクトの管理者に相談してください。' },
+    cancelled: { title: '作成を取り消しました', body: 'この作成で作ったものは片付けました。「作る」を押すと、新しく作り始めます。' },
+    cancelledElsewhere: {
+      title: 'この作成は取り消されています',
+      body: 'ほかの画面で取り消されました。「最初から作り直す」を押すと、この画面の内容で新しく作り始められます。',
+      restart: '最初から作り直す',
+    },
+    otherOperation: 'この作りかけのアプリは、別の作成の操作につながっています。',
+    boundElsewhere: 'アプリの画面への登録が、作成したものと一致しませんでした。もう一度試しても続くときは、管理者に相談してください。',
+    /** This browser could not save the creation's progress, so nothing was sent (a reload could otherwise repeat it). */
+    storage: {
+      title: 'このブラウザに作成の途中経過を保存できません',
+      body: '途中で画面を読み込み直しても二重に作らないよう、途中経過を保存できるまで何も送っていません。プライベートブラウズをやめるか、このサイトのデータの保存を許可し、ほかのタブを閉じて空きを作ってから、もう一度押してください。',
+    },
+    /** The Console draft's create got no readable answer: it may exist, so none is made again or picked by its name. */
+    draftUnknown: {
+      title: 'アプリの登録の結果が分かりません',
+      body: 'アプリが登録されている可能性があるため、ここから新しく登録することはしません。下の一覧から、このアプリとして登録されたものを選んで続けてください。見つからないときは、少し待ってから一覧を読み直してください。',
+      listLabel: 'あなたの作りかけのアプリ',
+      choose: 'このアプリで続ける',
+      createdAt: (at: string) => `登録日時: ${at}`,
+      loading: '作りかけのアプリを読み込んでいます…',
+      loadFailed: '作りかけのアプリを読み込めませんでした。',
+      none: '選べる作りかけのアプリはまだありません。',
+      reload: '一覧を読み直す',
+    },
+  },
   loadingDraft: '作成途中のアプリを読み込んでいます…',
   pageTitle: (step: number) => `新しいアプリ (${step}/4)`,
   unsavedChanges: '入力した内容は保存されていません。この画面を離れますか？',
@@ -108,6 +174,18 @@ export const textJa = {
   keptGroup: {
     title: 'このアプリの作成は続けられません',
     body: (group: string) => `作りかけのアプリは「${group}」に属していますが、あなたはもう「${group}」に所属していません。続けるには、管理者にあなたを「${group}」に追加してもらってから、このページを開き直してください。`,
+  },
+  /** 自分だけ: a ひな形 app without an owning group, where the Project does not require one. */
+  personal: {
+    option: '自分だけ（所属グループなし）',
+    hint: '所属グループを決めずに作ります。最初は自分だけに公開し、改善の提案は受け付けません。所属グループは後から設定で決められ、URL は変わりません。',
+    summary: (name: string, share: string) => `「${name}」を所属グループなしで作り、${share}します。`,
+    groupName: '所属グループなし',
+    shareLater: '所属グループなしで作るアプリは、自分だけに公開して作ります。見せる人は、作ったあとにアプリの設定で選べます。',
+    /** Another entry, for a caller who belongs to no group: only a ひな形 can be made without one. */
+    templateOnly: '所属しているグループがないため、この方法では作れません。ひな形からなら、自分だけのアプリとして作れます。',
+    /** The server answered that this Project now requires a group. */
+    groupRequired: 'このプロジェクトでは、アプリに所属グループが必要になりました。所属グループを選んでから、もう一度試してください。',
   },
   noBusinessTemplates: '業務用テンプレートはまだありません。AI と作るか、作ったコードから作れます。',
   fromImage: 'コンテナイメージから',

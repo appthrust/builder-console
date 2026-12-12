@@ -29,8 +29,12 @@ export function parseResourcePath(splat: string): ResourcePath | null {
     return null
   }
   const [first] = segments
-  if (!first || Object.hasOwn(RESERVED_FIRST_SEGMENTS, first)) return null
-  const dash = segments.indexOf('-')
+  // `-/personal/<app id>` is the one resource inside the reserved `-` namespace: an app born without a department.
+  const head = first === '-' && segments[1] === 'personal' && segments[2] && segments[2] !== '-' ? 3 : 1
+  if (!first || (head === 1 && Object.hasOwn(RESERVED_FIRST_SEGMENTS, first))) return null
+  const dash = segments.indexOf('-', head)
+  // Nothing nests under a personal app but its `/-/` sub-page.
+  if (head === 3 && (dash === -1 ? segments.length !== 3 : dash !== 3)) return null
   if (dash === -1) return { path: segments.join('/'), sub: null }
   // `/-/` must be followed by exactly one sub-page segment.
   if (segments.length !== dash + 2) return null

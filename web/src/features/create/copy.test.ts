@@ -5,7 +5,7 @@ import { preserveLanguage } from '../../../test/language'
 import { setLanguage } from '../../shell/language'
 import { text, textJa } from './copy'
 import { textEn } from './copy.en'
-import { detailsSchema, firstError, shareSchema } from './form'
+import { detailsSchema, firstError, ownerGroupError, shareGroupsError } from './form'
 import { businessTemplateById, businessTemplates, joinBusinessTemplates } from './templates'
 
 let restoreLanguage: () => void
@@ -78,15 +78,15 @@ describe('create language switching', () => {
       setLanguage(language)
       const results = [
         [detailsSchema.shape.displayName.safeParse(' '), copy.create.details.nameRequired],
-        [detailsSchema.shape.groupId.safeParse(''), copy.create.details.groupNone],
         [detailsSchema.shape.repository.safeParse(undefined), copy.create.existing.required],
-        [shareSchema.shape.shareGroupIds.safeParse([]), copy.create.share.groupRequired],
       ] as const
       for (const [result, message] of results) {
         expect(result.success).toBe(false)
         if (!result.success) expect(firstError(result.error.issues)).toBe(message)
       }
-      expect(shareSchema.shape.shareGroupIds.safeParse(null).success).toBe(true)
+      expect(ownerGroupError('', false)).toBe(copy.create.details.groupNone)
+      expect(shareGroupsError({ scope: 'group', shareGroupIds: [], groupId: 'sales' })).toBe(copy.create.share.groupRequired)
+      expect(shareGroupsError({ scope: 'group', shareGroupIds: null, groupId: 'sales' })).toBeUndefined()
     }
   })
 })

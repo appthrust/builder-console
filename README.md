@@ -5,19 +5,35 @@ business applications. The Go server serves the React SPA, the console API, and 
 same-origin Platform API proxy. Directory owns people, groups, and memberships;
 Builder Console keeps app metadata, access requests, comments, and sharing policy.
 
-Creating an app requires membership of the target group. Every creation entry
-(AI, templates, existing code, image, Excel) offers only the caller's effective
-groups: direct memberships plus groups inherited from them by descendants, not
-ancestors. `POST /api/console/apps`, the first `POST /api/console/apps/{id}/bind`
-of an unbound record, and `POST /api/console/v1/build-sessions` check fresh
-Directory membership and reject any other group, with no Console-admin
-exception. Moving an existing app to another group
-(`PATCH /api/console/apps/{id}`) is a separate rule and does not require
-membership of the destination.
+A Project member with `application.create` can start a private template app
+without a department unless `BUILDER_CONSOLE_REQUIRE_DEPARTMENT=true`.
+Personal apps start with sharing restricted to the owner and contributions
+off. Their address is `/-/personal/{id}` and stays the same when a department
+is assigned. Choosing a department does not grant its managers application
+administration or change the sharing audience.
+
+Selecting a group at creation, first binding, building, or reassignment
+requires current Directory membership, including inherited membership in
+descendants, not ancestors. There is no Console-admin exception. AI, existing
+code, image and Excel entry points still require a group.
+
+Template creation requires a Platform version serving the Application
+lifecycle API. The Console saves the operation ID on the draft, resumes that
+operation after an interruption and binds only the confirmed Application and
+Stack. A draft name alone cannot prove that a creation succeeded. A waiting
+operation is not a build or URL readiness confirmation.
+
+Cancel unfinished creations before discarding their drafts. For a bound
+lifecycle app, review the removal and retention plan before confirming
+retirement. Removing the Console record requires a completed retirement
+receipt (`retirementOperationId` on DELETE); it never deletes external code.
+Older registrations keep their original deletion workflow. Do not roll an
+installation back to a version that requires group IDs while personal records
+or pending lifecycle operations remain.
 
 ## Repository
 
-- `cmd/server/`: Go server and tests, using `github.com/appthrust/appserver-go v0.2.0`.
+- `cmd/server/`: Go server and tests, using `github.com/appthrust/appserver-go` as pinned in `go.mod`.
 - `web/`: Vite/React SPA, unit tests, in-memory development APIs, and Playwright stories.
 - `catalog/entry.yaml`: ApplicationStackDefinition, including the Directory dependency,
   PostgreSQL connection, identity access settings, probes, and existing version floors.

@@ -140,6 +140,31 @@ func TestAuthzMatrix(t *testing.T) {
 	check(200)
 }
 
+func TestPersonalAuthzDoesNotDisclosePrivateApp(t *testing.T) {
+	h := newHarness(t)
+	server := h.server.Config.Handler.(*API)
+	server.publicURL = testConsolePublicURL
+	app := call[domain.App](h, "builder", "POST", "/apps", map[string]string{"displayName": "Desk"}, 201)
+	endpoint := "/apps/" + app.ID
+	platform := newCreationEvidence(h, *app.AppName)
+	call[httpx.Error](h, "builder", "GET", "/authz/"+*app.AppName, nil, 403)
+	call[domain.App](h, "builder", "PATCH", endpoint, platform.link(), 200)
+	call[httpx.Error](h, "builder", "GET", "/authz/"+*app.AppName, nil, 403)
+	call[domain.App](h, "builder", "POST", endpoint+"/bind", platform.binding(), 200)
+	for _, actor := range []string{"builder", "admin", "reader"} {
+		request := httptest.NewRequest(http.MethodGet, "/authz/"+*app.AppName, nil)
+		request.Header.Set("Authorization", "Bearer "+token(actor))
+		w := httptest.NewRecorder()
+		server.ServeHTTP(w, request)
+		if actor == "builder" {
+			require.Equal(t, http.StatusOK, w.Code)
+		} else {
+			require.Equal(t, http.StatusFound, w.Code)
+			require.Equal(t, testConsolePublicURL+domain.RequestAccessPath+*app.AppName+"?reason=unknown_app", w.Header().Get("Location"))
+		}
+	}
+}
+
 func TestAuthzIdentityUnavailable(t *testing.T) {
 	issuer := testutil.NewOIDCIssuer(t)
 	issuer.Available.Store(false)

@@ -52,8 +52,12 @@ export function IntroLayout({ subject, banner, propose, proposeStatus, primary, 
             <div className="min-w-0">
               <h1 className="text-xl font-semibold tracking-tight break-words text-stone-900 sm:text-2xl">{subject.displayName}</h1>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-stone-500">
-                <HrefLink href={paths.group(subject.group.path)} className="inline-flex min-h-8 items-center hover:text-accent-strong hover:underline">{text.intro.ofGroup(subject.group.name)}</HrefLink>
-                <span aria-hidden className="hidden sm:inline">・</span>
+                {subject.group ? (
+                  <>
+                    <HrefLink href={paths.group(subject.group.path)} className="inline-flex min-h-8 items-center hover:text-accent-strong hover:underline">{text.intro.ofGroup(subject.group.name)}</HrefLink>
+                    <span aria-hidden className="hidden sm:inline">・</span>
+                  </>
+                ) : null}
                 <span className="inline-flex min-w-0 items-center gap-1.5">{text.intro.owner} <OwnerLinks owners={subject.owners} /></span>
               </p>
             </div>

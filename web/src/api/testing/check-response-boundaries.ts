@@ -61,7 +61,8 @@ function parse(file: string, text: string): ts.SourceFile {
 /** The rules a module breaks for its importers by re-exporting raw modules or the wire package (barrels, aliases). */
 function reexportRules(files: ReadonlyMap<string, string>, file: string, seen = new Set<string>()): Set<Rule> {
   const rules = new Set<Rule>()
-  if (/^api\/contracts\/console\/schema(?:\/|$)/.test(moduleId(file))) rules.add('wire-schema-import')
+  const id = moduleId(file)
+  if (/^api\/contracts\/console\/schema(?:\/|$)/.test(id) || id === 'api/contracts/platform/lifecycle-router') rules.add('wire-schema-import')
   if (seen.has(file)) return rules
   seen.add(file)
   const text = files.get(file)

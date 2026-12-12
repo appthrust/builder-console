@@ -106,7 +106,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
     return {
       id,
       label: lockedTitle ? <span className="inline-flex items-center gap-1.5"><Lock aria-label={lockedTitle} className="size-3.5" />{copy.app.tabs[id]}</span> : copy.app.tabs[id],
-      href: paths.app(app.group.path, app.slug, id),
+      href: paths.app(app.path, id),
     }
   })
 
@@ -181,7 +181,7 @@ function AppHeader({
 }) {
 
   const updatedAt = relativeTime(lastUpdate(app, view))
-  const settingsHref = paths.app(app.group.path, app.slug, 'settings')
+  const settingsHref = paths.app(app.path, 'settings')
   // AI improvement needs a live binding and never competes with an unfinished build session.
   const improvable = canEdit && !(view.build && view.build.phase !== 'done')
   const proposals = useQuery({ ...proposalsOptions(projectId, { applicationId: view.stack?.applicationId, phase: 'Proposed' }), enabled: canEdit && !!view.stack?.applicationId })
@@ -204,7 +204,9 @@ function AppHeader({
           ) : null}
           <ul className="mt-2 flex flex-col gap-0.5 text-xs text-stone-500 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2" data-testid="app-meta">
             <li className="inline-flex items-center gap-1">
-              <HrefLink href={paths.group(app.group.path)} className="inline-flex min-h-8 items-center text-stone-600 hover:text-accent-strong hover:underline">{app.group.name}</HrefLink>
+              {app.group
+                ? <HrefLink href={paths.group(app.group.path)} className="inline-flex min-h-8 items-center text-stone-600 hover:text-accent-strong hover:underline">{app.group.name}</HrefLink>
+                : <span className="inline-flex min-h-8 items-center text-stone-600">{copy.app.noGroup}</span>}
             </li>
             <li className="inline-flex items-center gap-1 sm:before:mr-1 sm:before:content-['・']">
               <span data-testid="header-access-status">{sharing}</span>

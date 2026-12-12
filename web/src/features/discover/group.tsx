@@ -91,7 +91,7 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
   const apps = useQuery(appsQuery({ scope: 'all', groupId: group.id }))
   const lookup = useAppViews(me.projectId)
   // The list covers the whole subtree, so each subgroup's count is the apps at or below its path.
-  const countIn = (child: Group) => apps.data?.filter((app) => app.group.path === child.path || app.group.path.startsWith(`${child.path}/`)).length
+  const countIn = (child: Group) => apps.data?.filter((app) => app.group !== undefined && (app.group.path === child.path || app.group.path.startsWith(`${child.path}/`))).length
   return (
     <div className="space-y-6">
       {subgroups.length > 0 ? (

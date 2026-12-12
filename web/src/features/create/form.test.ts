@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { copy } from '../../copy'
-import { detailsSchema, firstError, initialValues, startSchema, stepFields, suggestedUrlName } from './form'
+import { detailsSchema, firstError, initialValues, ownerChoiceAllowed, shareGroupsError, startSchema, stepFields, suggestedUrlName } from './form'
 
 describe('create validation', () => {
   test.each([
@@ -32,6 +32,25 @@ describe('create validation', () => {
     const result = startSchema.safeParse({ imageRef: ' ' })
     expect(result.success).toBe(false)
     if (!result.success) expect(firstError(result.error.issues)).toBe(copy.create.advanced.imageRequired)
+  })
+
+  test('自分だけ is a ひな形-only choice where the Project allows it; a named group needs a membership', () => {
+    const members = new Set(['sales'])
+    const optional = { requireDepartment: false, memberGroupIds: members }
+    expect(ownerChoiceAllowed('', 'template', optional)).toBe(true)
+    for (const entry of ['existing', 'image', undefined] as const) expect(ownerChoiceAllowed('', entry, optional)).toBe(false)
+    expect(ownerChoiceAllowed('', 'template', { requireDepartment: true, memberGroupIds: members })).toBe(false)
+    expect(ownerChoiceAllowed('sales', 'template', optional)).toBe(true)
+    // A deep link or a kept value naming another group is never a choice, wherever 自分だけ is allowed.
+    expect(ownerChoiceAllowed('soumu', 'template', optional)).toBe(false)
+  })
+
+  test('without an owner group the app starts private and a group share must name its groups', () => {
+    expect(initialValues('').scope).toBe('private')
+    expect(initialValues('sales').scope).toBe('group')
+    expect(shareGroupsError({ scope: 'group', shareGroupIds: null, groupId: '' })).toBe(copy.create.share.groupRequired)
+    expect(shareGroupsError({ scope: 'group', shareGroupIds: ['sales'], groupId: '' })).toBeUndefined()
+    expect(shareGroupsError({ scope: 'private', shareGroupIds: null, groupId: '' })).toBeUndefined()
   })
 
   test('a kanji-only name on a business template suggests the template word; other entries keep app-<hex>', () => {

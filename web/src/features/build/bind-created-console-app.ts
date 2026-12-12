@@ -1,6 +1,6 @@
 import { ConsoleApiError, isConsoleError } from '../../api/console'
 import type { CreateApi } from '../../api/create'
-import type { BusinessApp } from '../../model/contracts/console'
+import { isPersonalBorn, type BusinessApp } from '../../model/contracts/console'
 import { bindCreatedApp, ensureDraft, type AppDetails } from '../create/submit'
 import { text } from './copy'
 
@@ -47,7 +47,8 @@ export async function bindCreatedConsoleApp(
     if (!previous && isConsoleError(error, 'not_found') && error.status === 404) throw new ConsoleAppCreationError(error)
     if (!isConsoleError(error, 'slug_taken')) throw error
     const current = await deps.api.myApps()
-    kept = current.find((app) => app.slug === request.urlName && app.group.id === request.groupId)
+    // A group app's slug only: one born without a group keeps its reserved address, also once assigned to this group.
+    kept = current.find((app) => app.slug === request.urlName && app.group?.id === request.groupId && !isPersonalBorn(app))
     if (!kept || (kept.stackId && kept.stackId !== resume.stackId)) throw error
   }
   deps.onCreatedAppId(kept.id)

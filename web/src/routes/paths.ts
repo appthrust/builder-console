@@ -36,10 +36,10 @@ export const paths = {
   proposal: (id: string) => `/-/proposals/${encodeURIComponent(id)}`,
   proposals: (applicationId?: string) => withSearch('/-/proposals', { applicationId }),
   group: (path: string, tab: GroupTab = 'front') => `/${encodePath(path)}${tab === 'front' ? '' : `/-/${tab}`}`,
-  app: (groupPath: string, slug: string, tab: AppTab = 'overview') =>
-    `/${encodePath(groupPath)}/${encodeURIComponent(slug)}${tab === 'overview' ? '' : `/-/${tab}`}`,
-  appData: (groupPath: string, slug: string, { table, q, row }: AppDataSearch = {}) =>
-    withSearch(`/${encodePath(groupPath)}/${encodeURIComponent(slug)}/-/data`, { table, q, row }),
+  /** An app page from the app's canonical path (`BusinessApp.path`, `DirectoryEntry.path`), never rebuilt from its group. */
+  app: (appPath: string, tab: AppTab = 'overview') => `/${encodePath(appPath)}${tab === 'overview' ? '' : `/-/${tab}`}`,
+  appData: (appPath: string, { table, q, row }: AppDataSearch = {}) =>
+    withSearch(`/${encodePath(appPath)}/-/data`, { table, q, row }),
   appById: (appId: string) => `/-/apps/${encodeURIComponent(appId)}`,
   /** A maker's page: who they are and the apps they own. */
   person: (personId: string) => `/-/people/${encodeURIComponent(personId)}`,

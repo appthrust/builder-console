@@ -40,7 +40,13 @@ func TestAppLifecycleWithDirectoryGroups(t *testing.T) {
 	call[httpx.Error](h, "editor", "POST", "/apps", map[string]string{"displayName": "Collision", "groupId": root.ID, "slug": child.Slug}, 409)
 	me := call[meResponse](h, "editor", "GET", "/me", nil, 200)
 	require.NotContains(t, me.EffectiveGroupIDs, destination.ID)
+	call[httpx.Error](h, "editor", "PATCH", "/apps/"+app.ID, map[string]any{"groupId": destination.ID}, 400)
+	h.setMember(destination.ID, h.directory.person("editor").ID, "member")
+	h.setMember(destination.ID, h.directory.person("viewer").ID, "manager")
 	moved := call[domain.App](h, "editor", "PATCH", "/apps/"+app.ID, map[string]any{"groupId": destination.ID, "slug": "estimates", "share": domain.SharePolicy{Scope: "company"}}, 200)
+	require.Equal(t, child.ID, moved.ManagementGroupID)
+	call[httpx.Error](h, "viewer", "PATCH", "/apps/"+app.ID, map[string]string{"description": "take over"}, 403)
+	call[domain.App](h, "manager", "PATCH", "/apps/"+app.ID, map[string]string{"groupId": destination.ID, "description": "kept authority"}, 200)
 	require.Equal(t, "quote-live", *moved.AppName)
 	require.Equal(t, "operations", moved.Group.Path)
 	resolved := call[resolution](h, "viewer", "GET", "/resolve?path="+app.Path(), nil, 200)
@@ -150,7 +156,7 @@ func TestCreateAppRequiresEffectiveGroupMembership(t *testing.T) {
 	}
 }
 
-func TestCreateAppRequiresGroup(t *testing.T) {
+func TestCreateAppRequiresGroupWhenConfigured(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		input map[string]any
@@ -160,11 +166,20 @@ func TestCreateAppRequiresGroup(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
+			h.server.Config.Handler.(*API).ConfigureDepartmentPolicy(true)
+			me := call[meResponse](h, "builder", "GET", "/me", nil, 200)
+			require.True(t, me.RequireDepartment)
+			require.True(t, me.CanCreateApps)
+			require.Empty(t, me.EffectiveGroupIDs)
+			failure := call[httpx.Error](h, "builder", "POST", "/apps", tc.input, 400)
+			require.Equal(t, "department_required", failure.Code)
 			group := createTestGroup(h, "sales", nil)
 			h.setMember(group.ID, h.directory.person("editor").ID, "member")
-			failure := call[httpx.Error](h, "editor", "POST", "/apps", tc.input, 400)
-			require.Equal(t, "invalid_request", failure.Code)
-			require.Equal(t, "displayName and groupId are required", failure.Message)
+			failure = call[httpx.Error](h, "editor", "POST", "/apps", tc.input, 400)
+			require.Equal(t, "department_required", failure.Code)
+			tc.input["groupId"] = group.ID
+			created := call[domain.App](h, "editor", "POST", "/apps", tc.input, 201)
+			require.Equal(t, group.ID, created.Group.ID)
 		})
 	}
 }
@@ -211,7 +226,7 @@ func TestBindAppRequiresFreshEffectiveGroupMembership(t *testing.T) {
 		{name: "member first bind", subject: "editor", status: 200},
 		{name: "revoked owner", subject: "editor", revoke: true, status: 400},
 		{name: "admin without groups", subject: "admin", status: 400},
-		{name: "moved to non-member group", subject: "editor", move: true, status: 400},
+		{name: "destination membership revoked after move", subject: "editor", move: true, status: 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -227,8 +242,12 @@ func TestBindAppRequiresFreshEffectiveGroupMembership(t *testing.T) {
 				h.directory.mu.Unlock()
 			}
 			if tc.move {
+				h.setMember(destination.ID, h.directory.person("editor").ID, "member")
 				app = call[domain.App](h, "editor", "PATCH", "/apps/"+app.ID, map[string]any{"groupId": destination.ID}, 200)
 				require.Equal(t, destination.ID, app.Group.ID)
+				h.directory.mu.Lock()
+				h.directory.memberships = h.directory.memberships[:1]
+				h.directory.mu.Unlock()
 			}
 			require.False(t, app.Bound())
 			input := map[string]string{"stackId": "stack-quote", "appName": "quote-live"}

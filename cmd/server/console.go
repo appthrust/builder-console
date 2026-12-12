@@ -38,6 +38,10 @@ func (c *consoleAPI) CurrentAPI() *api.API {
 }
 
 func consoleHandler(upstreamURL, projectID string) (*consoleAPI, func(), error) {
+	department, present := os.LookupEnv("BUILDER_CONSOLE_REQUIRE_DEPARTMENT")
+	if present && department != "true" && department != "false" {
+		return nil, nil, errors.New("BUILDER_CONSOLE_REQUIRE_DEPARTMENT must be true or false")
+	}
 	auth, err := identity.New(identity.FromEnv("BUILDER_CONSOLE"))
 	if err != nil {
 		return nil, nil, err
@@ -102,6 +106,7 @@ func consoleHandler(upstreamURL, projectID string) (*consoleAPI, func(), error) 
 			return nil, err
 		}
 		connected := api.New(database, auth, upstream, links, publicURL)
+		connected.ConfigureDepartmentPolicy(department == "true")
 		connected.ConfigureBuildSessions(conversations, installationID)
 		connected.ConfigureConsoleAuthority(conversationPlatform)
 		console.current.Store(connected)

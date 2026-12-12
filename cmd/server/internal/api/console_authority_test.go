@@ -2,12 +2,11 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/appthrust/appserver-go/appserver/httpx"
@@ -62,10 +61,10 @@ func TestConsoleAuthorityProxy(t *testing.T) {
 }
 
 func TestConsoleAuthorityDecisions(t *testing.T) {
-	app := domain.App{Group: domain.AppGroup{ID: "sales"}, Owners: []domain.Person{{ID: "owner"}}, Share: domain.SharePolicy{Scope: "company"}, Contribution: domain.ContributionPolicy{Scope: "group"}}
+	app := domain.App{Group: domain.AppGroup{ID: "sales"}, ManagementGroupID: "sales", Owners: []domain.Person{{ID: "owner"}}, Share: domain.SharePolicy{Scope: "company"}, Contribution: domain.ContributionPolicy{Scope: "group"}}
 	for _, tc := range []struct {
 		name, required, person, scope, code string
-		create, member                    bool
+		create, member                      bool
 	}{
 		{"member proposes", "propose", "member", "group", "", true, true},
 		{"member cannot build", "propose", "member", "group", "forbidden", false, true},
@@ -179,19 +178,6 @@ func TestConsoleAuthorityUnavailable(t *testing.T) {
 	}
 }
 
-type fakeAuthorityStacks struct {
-	calls int
-	err   error
-}
-
-func (f *fakeAuthorityStacks) ConsoleStack(_ context.Context, bearer, id string) (buildsession.ConsoleStack, error) {
-	f.calls++
-	if bearer == "" {
-		return buildsession.ConsoleStack{}, errors.New("missing caller bearer")
-	}
-	return buildsession.ConsoleStack{ID: id, ApplicationID: "quotes", BranchID: "production", WebComponentID: "quotes-web", DatabaseComponentID: "quotes-db"}, f.err
-}
-
 func TestConsoleAuthorityResources(t *testing.T) {
 	h := newHarness(t)
 	group := createTestGroup(h, "sales", nil)
@@ -199,9 +185,23 @@ func TestConsoleAuthorityResources(t *testing.T) {
 	app := call[domain.App](h, "editor", "POST", "/apps", map[string]any{"displayName": "Quotes", "groupId": group.ID, "share": domain.SharePolicy{Scope: "company"}}, 201)
 	call[domain.App](h, "editor", "POST", "/apps/"+app.ID+"/bind", map[string]string{"stackId": "quotes", "appName": "quotes"}, 200)
 	a := h.server.Config.Handler.(*API)
-	stacks := &fakeAuthorityStacks{}
-	a.ConfigureConsoleAuthority(stacks)
-	for _, tc := range []struct{ person, method, path string; status int }{
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/projects/pj-test/application-stacks/quotes" || r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		httpx.WriteJSON(w, 200, buildsession.ConsoleStack{ID: "quotes", ApplicationID: "quotes", BranchID: "production", WebComponentID: "quotes-web", DatabaseComponentID: "quotes-db"})
+	}))
+	t.Cleanup(upstream.Close)
+	client, err := buildsession.NewClient(upstream.URL, "pj-test", nil)
+	require.NoError(t, err)
+	a.ConfigureConsoleAuthority(client)
+	for _, tc := range []struct {
+		person, method, path string
+		status               int
+	}{
 		{"viewer", "GET", "databases/quotes-db/tables/public/quotes/rows", 403},
 		{"editor", "GET", "databases/quotes-db/tables/public/quotes/rows", 204},
 		{"viewer", "GET", "components/quotes-web/logs", 403},
@@ -222,7 +222,7 @@ func TestConsoleAuthorityResources(t *testing.T) {
 			require.Equal(t, tc.status == 204, forwarded)
 		})
 	}
-	before := stacks.calls
+	before := calls.Load()
 	require.NoError(t, h.database.Do(t.Context(), false, func(tx *store.Tx) error {
 		s := &request{tx: tx, bearer: "Bearer caller", actor: domain.Actor{PersonID: app.Owners[0].ID}}
 		route := authorityRoute{required: "data", databaseID: "quotes-db"}
@@ -230,7 +230,7 @@ func TestConsoleAuthorityResources(t *testing.T) {
 		require.NoError(t, a.authorizePlatformResource(t.Context(), s, route))
 		return nil
 	}))
-	require.Equal(t, before+1, stacks.calls, "same target resolves once in a request")
+	require.Equal(t, before+1, calls.Load(), "same target resolves once in a request")
 }
 
 func TestConsoleAuthorityStackClient(t *testing.T) {

@@ -16,7 +16,7 @@ export function EntryPage({ entry }: { entry: DirectoryEntry }) {
       primary={entry.appName ? (
         <LinkButton tone="primary" href={paths.requestAccess(entry.appName, 'not_visible')} className={INTRO_PRIMARY}>{text.entry.wantToUse}</LinkButton>
       ) : <Button tone="primary" disabled title={text.entry.requestUnavailable} className={INTRO_PRIMARY}>{text.entry.wantToUse}</Button>}
-      state={<Notice>{text.entry.restricted(entry.group.name)}</Notice>}
+      state={<Notice>{entry.group ? text.entry.restricted(entry.group.name) : text.entry.restrictedPersonal}</Notice>}
       feedback={<FeedbackSection subject={entry} canDeleteAny={false} />}
     />
   )

@@ -79,6 +79,11 @@ export type Me = {
   migration: DirectoryMigration
   /** Unknown wire values read as `user`: an unrecognized view never widens the UI. */
   view: ConsoleView
+  /**
+   * A new app needs a department (管理部署). False only when the server says so: a server
+   * too old to say keeps the requirement, so the UI never offers a choice it would refuse.
+   */
+  requireDepartment: boolean
 }
 
 /** `GET /config` from cmd/server; `dashboardUrl` is the Dashboard's Team settings page (only an absolute http(s) URL is kept). */
@@ -116,7 +121,19 @@ export interface BusinessApp {
   guide: string
   capabilities: string[]
   screenshots: Screenshot[]
-  group: AppGroup
+  /** The app's canonical relative path (`paths.app`); one born without a department keeps `-/personal/<id>`. */
+  path: string
+  /** The department; absent when none is assigned (never a stand-in group). It grants nothing by itself. */
+  group?: AppGroup
+  /**
+   * The Directory group whose managers manage this app: where it was born, unchanged when the department
+   * changes. Absent for an app born without a department, and from servers that do not say.
+   */
+  managementGroupId?: string
+  /** The Platform lifecycle operation creating this app; absent when none was recorded. */
+  lifecycleOperationId?: string
+  /** The Platform Application this app is bound to, once known. */
+  applicationId?: string
   owners: PersonRef[]
   stackId: string | null
   appName: string | null
@@ -136,7 +153,8 @@ export interface DirectoryEntry {
   tags: string[]
   capabilities: string[]
   screenshots: Screenshot[]
-  group: AppGroup
+  /** The department; absent when none is assigned. */
+  group?: AppGroup
   owners: PersonRef[]
   stackId: string | null
   appName: string | null
@@ -248,6 +266,23 @@ export function subtreeIds(groups: Group[], groupId: string): Set<string> {
 export function pathPrefixes(path: string): string[] {
   const parts = path.split('/').filter(Boolean)
   return parts.map((_, index) => parts.slice(0, index + 1).join('/'))
+}
+
+/**
+ * Born without a department: its reserved `-/personal/<id>` path says so for good, also once a department is
+ * assigned. Such an app has no managing group, so it never takes group proposals.
+ */
+export function isPersonalBorn(app: Pick<BusinessApp, 'path'>): boolean {
+  return app.path.startsWith('-/personal/')
+}
+
+/**
+ * The managing group (`managementGroupId`) by its Directory name, else its exact id; undefined when the server
+ * names none. Never the app's department: moving the app does not move who manages it.
+ */
+export function managementGroupName(app: Pick<BusinessApp, 'managementGroupId'>, groups: readonly Pick<Group, 'id' | 'name'>[]): string | undefined {
+  if (!app.managementGroupId) return undefined
+  return groups.find((group) => group.id === app.managementGroupId)?.name ?? app.managementGroupId
 }
 
 /** Console admins and managers of the group (direct or inherited; `Me.managedGroupIds` already carries both). */

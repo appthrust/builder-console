@@ -25,19 +25,25 @@ import (
 )
 
 type API struct {
-	store            *store.Store
-	identity         *identity.Authenticator
-	platform         *platform.Client
-	directory        *directoryview.View
-	links            *link.Client
-	publicURL        string
-	mux              *http.ServeMux
-	appByPathHandler http.HandlerFunc
-	stackMu          sync.Mutex
-	stackURLs        map[string]cachedStackURLs
-	builds           *buildsession.Service
-	installationID   string
-	authorityStacks  consoleStackReader
+	store             *store.Store
+	identity          *identity.Authenticator
+	platform          *platform.Client
+	directory         *directoryview.View
+	links             *link.Client
+	publicURL         string
+	mux               *http.ServeMux
+	appByPathHandler  http.HandlerFunc
+	stackMu           sync.Mutex
+	stackURLs         map[string]cachedStackURLs
+	builds            *buildsession.Service
+	installationID    string
+	authorityPlatform *buildsession.Client
+	requireDepartment bool
+}
+
+// ConfigureDepartmentPolicy sets the installation's Project policy before serving.
+func (a *API) ConfigureDepartmentPolicy(required bool) {
+	a.requireDepartment = required
 }
 
 type request struct {
@@ -80,11 +86,11 @@ func New(database *store.Store, auth *identity.Authenticator, upstream *platform
 	a.route("GET /api/console/apps/{id}", false, true, a.app)
 	a.route("GET /api/console/apps/{id}/tools", false, true, a.appTools)
 	a.route("GET /api/console/apps/{id}/directory-entry", false, true, a.directoryEntry)
-	// Creation and binding resolve fresh Directory authority before the transaction.
+	// Resolve department membership and maintenance authority before the transaction.
 	a.mux.HandleFunc("POST /api/console/apps", a.routeHandlerMode(true, true, true, true, a.createApp))
-	a.route("PATCH /api/console/apps/{id}", true, true, a.patchApp)
+	a.mux.HandleFunc("PATCH /api/console/apps/{id}", a.routeHandlerMode(true, true, true, true, a.patchApp))
 	a.mux.HandleFunc("POST /api/console/apps/{id}/bind", a.routeHandlerMode(true, true, true, true, a.bindApp))
-	a.route("DELETE /api/console/apps/{id}", true, true, a.deleteApp)
+	a.mux.HandleFunc("DELETE /api/console/apps/{id}", a.routeHandlerMode(true, true, true, true, a.deleteApp))
 	a.route("GET /api/console/apps/{id}/comments", false, true, a.comments)
 	a.route("POST /api/console/apps/{id}/comments", true, true, a.createComment)
 	a.route("POST /api/console/apps/{id}/comments/seen", true, true, a.markCommentsSeen)
@@ -363,6 +369,9 @@ func normalizedPath(raw string) (string, error) {
 	path := strings.Trim(raw, "/")
 	if path == "" {
 		return "", httpx.NotFound()
+	}
+	if id, personal := strings.CutPrefix(path, domain.PersonalAppPathPrefix); personal && domain.ValidSlug(id) {
+		return path, nil
 	}
 	for _, segment := range strings.Split(path, "/") {
 		if !domain.ValidSlug(segment) {

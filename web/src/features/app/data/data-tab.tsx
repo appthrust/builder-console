@@ -36,11 +36,10 @@ export function DataTab({ projectId, app, view, canEdit, isAdmin }: {
   const catalog = useDatabaseCatalog(projectId, databaseId)
   const search: AppDataSearch = useSearch({ strict: false })
   const navigate = useNavigate()
-  const groupPath = app.group.path
-  const slug = app.slug
+  const appPath = app.path
   const go = useCallback(
-    (next: AppDataSearch, replace = false) => void navigate({ href: paths.appData(groupPath, slug, next), replace }),
-    [navigate, groupPath, slug]
+    (next: AppDataSearch, replace = false) => void navigate({ href: paths.appData(appPath, next), replace }),
+    [navigate, appPath]
   )
 
   if (!databaseId) return null
@@ -184,7 +183,7 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
                 setSort(next)
                 setPage({ q, offset: 0 })
               }}
-              rowHref={collection.primaryKey ? (row) => paths.appData(app.group.path, app.slug, { table: collection.id, q: q || undefined, row: row.key }) : undefined}
+              rowHref={collection.primaryKey ? (row) => paths.appData(app.path, { table: collection.id, q: q || undefined, row: row.key }) : undefined}
               emptyState={
                 q ? (
                   <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={() => setDraft('')}>{dataText.clearSearch}</Button>} />

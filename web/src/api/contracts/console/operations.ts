@@ -12,9 +12,10 @@ import { listCommentsContract, markCommentsSeenContract, postCommentContract, re
 export type AppListInput = { scope?: 'mine' | 'company' | 'all'; groupId?: string; q?: string }
 export type DirectoryAppsInput = { groupId?: string; q?: string; ownerId?: string }
 export type ShareInput = { scope: 'private' | 'group' | 'company' | 'public'; groupIds: string[]; extraPersonIds: string[] }
-export type CreateAppInput = { displayName: string; groupId: string; description?: string; icon?: string; tags?: string[]; slug?: string; share?: ShareInput }
+/** No `groupId` = an app without a department (自分だけ); a given one must be a group the caller belongs to. */
+export type CreateAppInput = { displayName: string; groupId?: string; description?: string; icon?: string; tags?: string[]; slug?: string; share?: ShareInput }
 export type ContributionInput = { scope: 'off' | 'group' | 'company' }
-export type UpdateAppInput = Partial<CreateAppInput> & { guide?: string; capabilities?: string[]; ownerIds?: string[]; contribution?: ContributionInput }
+export type UpdateAppInput = Partial<CreateAppInput> & { guide?: string; capabilities?: string[]; ownerIds?: string[]; contribution?: ContributionInput; lifecycleOperationId?: string }
 const appPath = (id: string) => `/api/console/apps/${encodeURIComponent(id)}`
 function query(params: Record<string, string | undefined>): string {
   const search = new URLSearchParams()
@@ -26,11 +27,23 @@ const items = <T extends z.ZodType>(reader: T) => z.object({ items: z.array(read
 
 export const appsContract = consoleContract({ ...operations.apps, reader: items(appReader), request: (input: AppListInput = {}) => ({ method: 'GET', path: `/api/console/apps${query({ scope: input.scope, group: input.groupId, q: input.q })}` }) })
 export const appContract = consoleContract({ ...operations.app, reader: appReader, request: (appId: string) => ({ method: 'GET', path: appPath(appId) }) })
-export const appByPathContract = consoleContract({ ...operations.appByPath, reader: appReader, request: ({ groupPath, slug }: { groupPath: string; slug: string }) => ({ method: 'GET', path: `/api/console/apps/by-path/${groupPath.split('/').filter(Boolean).map(encodeURIComponent).join('/')}/${encodeURIComponent(slug)}` }) })
+export const appByPathContract = consoleContract({ ...operations.appByPath, reader: appReader, request: (path: string) => ({ method: 'GET', path: `/api/console/apps/by-path/${path.split('/').filter(Boolean).map(encodeURIComponent).join('/')}` }) })
 export const createAppContract = consoleContract({ ...operations.createApp, reader: appReader, request: (body: CreateAppInput) => ({ method: 'POST', path: '/api/console/apps', body }) })
 export const updateAppContract = consoleContract({ ...operations.updateApp, reader: appReader, request: ({ appId, input }: { appId: string; input: UpdateAppInput }) => ({ method: 'PATCH', path: appPath(appId), body: input }) })
-export const bindAppContract = consoleContract({ ...operations.bindApp, reader: appReader, request: ({ appId, stackId, appName }: { appId: string; stackId: string; appName: string }) => ({ method: 'POST', path: `${appPath(appId)}/bind`, body: { stackId, appName } }) })
-export const removeAppContract = consoleEmptyContract({ ...operations.removeApp, request: (appId: string) => ({ method: 'DELETE', path: appPath(appId) }) })
+/** `applicationId`: the Platform Application the stack settled on, when known; it grants nothing. */
+export type BindAppInput = { stackId: string; appName: string; applicationId?: string }
+export const bindAppContract = consoleContract({ ...operations.bindApp, reader: appReader, request: ({ appId, ...body }: BindAppInput & { appId: string }) => ({ method: 'POST', path: `${appPath(appId)}/bind`, body }) })
+/**
+ * An app bound to its Platform Application goes only with the retirement that deleted it: the server reads that
+ * operation back (the caller's own, `deleted`, for this Application and Stack) before removing the record.
+ */
+export type RetiredAppInput = { appId: string; retirementOperationId: string }
+export const removeAppContract = consoleEmptyContract({
+  ...operations.removeApp,
+  request: (input: string | RetiredAppInput) => typeof input === 'string'
+    ? { method: 'DELETE', path: appPath(input) }
+    : { method: 'DELETE', path: `${appPath(input.appId)}${query({ retirementOperationId: input.retirementOperationId })}` },
+})
 export const directoryAppsContract = consoleContract({ ...operations.directoryApps, reader: items(entryReader), request: (input: DirectoryAppsInput = {}) => ({ method: 'GET', path: `/api/console/apps${query({ scope: 'directory', group: input.groupId, q: input.q, ownerId: input.ownerId })}` }) })
 export const directoryEntryContract = consoleContract({ ...operations.directoryEntry, reader: entryReader, request: (appId: string) => ({ method: 'GET', path: `${appPath(appId)}/directory-entry` }) })
 export const toolsContract = consoleContract({ ...operations.tools, reader: toolsReader, request: (appId: string) => ({ method: 'GET', path: `${appPath(appId)}/tools` }) })

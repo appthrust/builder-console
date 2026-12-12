@@ -31,8 +31,8 @@ export interface NameAvailability {
 
 export interface AvailabilityRequest {
   projectId: string
-  /** The owner group's path ("sales/east"). */
-  groupPath: string
+  /** The owner group's path ("sales/east"); undefined for 自分だけ, whose address (`-/personal/<id>`) no name can take. */
+  groupPath: string | undefined
   urlName: string
   entry: Exclude<CreateEntry, 'ai'> | undefined
   /** ひな形 only: what the repository request is built from. */
@@ -71,6 +71,7 @@ async function platformAppNames(request: AvailabilityRequest, deps: Availability
 
 /** 200 on exactly this path = taken (a redirect from an old path is not); 404 = free; anything else = unknown. */
 async function consolePathTaken(name: string, request: AvailabilityRequest, deps: AvailabilityDeps): Promise<Answer> {
+  if (request.groupPath === undefined) return false
   const path = `${request.groupPath}/${name}`.replace(/^\/+/, '')
   try {
     const resolved = await deps.api.resolve(`/${path}`)

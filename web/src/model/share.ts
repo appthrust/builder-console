@@ -58,7 +58,9 @@ export function shareSentence(
     return name ? [name] : []
   })
   if (names.length > 0) return copy.share.group(text.names.groups(names))
-  return ownerGroup ? copy.share.group(ownerGroup.name) : copy.share.company
+  if (ownerGroup) return copy.share.group(ownerGroup.name)
+  // Without an owner group nothing is implied: never read as wider than the groups still to be chosen.
+  return share.groupIds.length === 0 ? copy.share.groupUnnamed : copy.share.company
 }
 
 const SCOPE_RANK: Record<ShareScope, number> = { private: 0, group: 1, company: 2, public: 3 }

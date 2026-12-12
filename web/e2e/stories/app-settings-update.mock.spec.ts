@@ -17,7 +17,6 @@ test.describe('App settings update @app', () => {
     // Several saves with readback, a group move and two reloads: about 13 s locally, 28–30 s on
     // GitHub runners (27.9 s and 29.5 s passing, 31.6 s timed out on run 43359019553).
     test.setTimeout(60_000)
-    void mock
     const app = seed.apps.mitsumori
     const appPath = `/${app.groupPath}/${app.slug}`
     const settingsPath = `${appPath}/-/settings`
@@ -143,7 +142,15 @@ test.describe('App settings update @app', () => {
     await test.step('Move the app to another group and follow its new URL', async () => {
       const target = seed.groups.planning
       const placement = page.getByRole('region', { name: '所属グループと担当者', exact: true })
-      await placement.getByRole('combobox', { name: '所属グループ', exact: true }).click()
+      const department = placement.getByRole('combobox', { name: '所属グループ', exact: true })
+      // The owner isn't a member of Planning, even as a Console admin.
+      await department.click()
+      await expect(page.getByRole('option', { name: target.name, exact: true })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      // The Sales manager has effective membership in both departments.
+      await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
+      await page.reload()
+      await department.click()
       await page.getByRole('option', { name: target.name, exact: true }).click()
       const { body } = await captureWrite(page, 'PATCH', consolePath, () => placement.getByRole('button', { name: 'グループを移す', exact: true }).click())
       if (!body || typeof body !== 'object' || !('groupId' in body) || typeof body.groupId !== 'string') {
