@@ -35,6 +35,7 @@ const me = {
   person, projectId: 'pj', requireDepartment: false, isConsoleAdmin: false, canCreateApps: true, effectiveGroupIds: ['g1'], managedGroupIds: [],
   directoryPublicURL: 'https://directory.example.test', migration: { pending: false, people: 0, groups: 0, memberships: 0 }, view: 'maker',
 }
+const departmentRequired = () => json({ ...me, requireDepartment: true })
 const conditions = {
   templateId: 'biz-inventory-postgres', templateRef: 'main', repositoryNamespace: 'acme', repositoryName: NAME,
   destinationRevision: 'rd-ghcr-1', branchId: 'production', hostname: 'inventory.pj.appthrust.test',
@@ -160,7 +161,7 @@ describe('submitLaunch', () => {
     const app = await submitLaunch(request, {}, deps)
     expect(app.stackId).toBe(NAME)
     // None of the older path's creates: no repository or stack is made by this console.
-    expect(calls).toEqual(['createApp', 'validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'execute', 'updateApp', 'bindApp'])
     expect(bodies.createApp?.[0]).toEqual({ displayName: '在庫管理', description: '', tags: [], slug: NAME, share: { scope: 'private', groupIds: [], extraPersonIds: [] } })
     const plan = bodies.validate?.[0]
     expect(field(plan, 'source')).toEqual({
@@ -180,17 +181,45 @@ describe('submitLaunch', () => {
     expect(before?.clientRequestId).toBe(String(field(execute, 'clientRequestId')))
     expect(plan).toEqual(before?.plan)
     expect(before).not.toHaveProperty('conditions')
+    expect(JSON.stringify(saved)).not.toContain('requireDepartment')
     expect(bodies.updateApp?.[0]).toEqual({ lifecycleOperationId: OP })
     expect(bodies.bindApp?.[0]).toEqual({ stackId: NAME, appName: NAME, applicationId: NAME })
   })
 
-  test('a lost execute answer is resent exactly under its key; nothing is validated or made again, nor found by name', async () => {
-    const { deps, calls, bodies, keys } = server({ execute: [lost] })
+  test('a department required after draft creation stops the first launch; once optional again the same draft goes on', async () => {
+    const { deps, calls, saved } = server({ me: [departmentRequired] })
+    const refused = await fail(submitLaunch(request, {}, deps))
+    expect(refused.message).toBe(text.personal.groupRequired)
+    expect(refused.progress.draft?.id).toBe(wireDraft.id)
+    expect(saved.every((progress) => !progress.lifecycle)).toBe(true)
+    expect(calls).toEqual(['createApp', 'me'])
+
+    calls.length = 0
+    const app = await submitLaunch(request, refused.progress, deps)
+    expect(app.id).toBe(wireDraft.id)
+    expect(calls).toEqual(['me', 'validate', 'execute', 'updateApp', 'bindApp'])
+  })
+
+  test('a department named in the request but absent on the returned draft does not satisfy the policy', async () => {
+    const { deps, calls } = server({ me: [departmentRequired] })
+    const refused = await fail(submitLaunch(groupRequest, {}, deps))
+    expect(refused.message).toBe(text.personal.groupRequired)
+    expect(calls).toEqual(['createApp', 'me'])
+  })
+
+  test('a lost execute waits for Console policy to allow it again, then resends exactly under its key without revalidation', async () => {
+    const { deps, calls, bodies, keys } = server({ execute: [lost], me: [() => json(me), departmentRequired] })
     const failure = await fail(submitLaunch(request, {}, deps))
     expect(failure.lifecycle).toBe('unknown')
     expect(failure.progress.lifecycle?.operationId).toBeUndefined()
     calls.length = 0
-    const app = await submitLaunch(request, failure.progress, deps)
+    const refused = await fail(submitLaunch(request, failure.progress, deps))
+    expect(refused.message).toBe(text.personal.groupRequired)
+    expect(refused.progress.lifecycle).toEqual(failure.progress.lifecycle)
+    expect(calls).toEqual(['me'])
+
+    calls.length = 0
+    const app = await submitLaunch(request, refused.progress, deps)
     expect(app.stackId).toBe(NAME)
     expect(calls).toEqual(['me', 'execute', 'updateApp', 'bindApp'])
     expect(bodies.execute?.[1]).toEqual(bodies.execute?.[0])
@@ -242,7 +271,7 @@ describe('submitLaunch', () => {
     expect(held.progress.lifecycle).toMatchObject({ held: true, key: keys.execute?.[0] ?? '', plan: bodies.validate?.[0] })
     // Nothing is linked, read, resumed or removed on the error's word.
     expect(held.progress.lifecycle?.operationId).toBeUndefined()
-    expect(calls).toEqual(['createApp', 'validate', 'execute'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'execute'])
 
     // Signed in or permitted again: exactly that request under that key, then the operation Platform answers.
     calls.length = 0
@@ -253,11 +282,11 @@ describe('submitLaunch', () => {
     expect(bodies.updateApp?.[0]).toEqual({ lifecycleOperationId: OP })
   })
 
-  test('a group launch is the same protected launch: the group and its share live in the Console, and its access is queued at the bind', async () => {
-    const { deps, calls, bodies } = server({}, groupDraft)
+  test('a required group is satisfied by the draft: its share stays in the Console and access is queued at the bind', async () => {
+    const { deps, calls, bodies } = server({ me: [departmentRequired] }, groupDraft)
     const app = await submitLaunch(groupRequest, {}, deps)
     expect(app.group?.id).toBe('g1')
-    expect(calls).toEqual(['createApp', 'validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'execute', 'updateApp', 'bindApp'])
     expect(bodies.createApp?.[0]).toEqual({ displayName: '在庫管理', description: '', tags: [], groupId: 'g1', slug: NAME, share: groupShare })
     // Platform's plan names no group or audience: it is published behind sign-in until the group access applies.
     const plan = bodies.validate?.[0]
@@ -277,7 +306,7 @@ describe('submitLaunch', () => {
     const failure = await fail(submitLaunch(groupRequest, {}, deps))
     expect([failure.destination, failure.forbidden, failure.nameTaken, failure.data]).toEqual([kind, false, false, undefined])
     expect(failure.progress.lifecycle).toBeUndefined()
-    expect(calls).toEqual(['createApp', 'validate'])
+    expect(calls).toEqual(['createApp', 'me', 'validate'])
   })
 
   test('approval for another repository owner at the same revision never executes; correcting it reuses the draft', async () => {
@@ -286,10 +315,10 @@ describe('submitLaunch', () => {
     expect(refused.message).toBe(text.destination.mismatchTitle)
     expect(refused.progress.draft?.id).toBe(wireDraft.id)
     expect(saved.every((progress) => !progress.lifecycle)).toBe(true)
-    expect(calls).toEqual(['createApp', 'validate'])
+    expect(calls).toEqual(['createApp', 'me', 'validate'])
     const app = await submitLaunch(request, refused.progress, deps)
     expect(app.id).toBe(wireDraft.id)
-    expect(calls).toEqual(['createApp', 'validate', 'me', 'validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'me', 'validate', 'execute', 'updateApp', 'bindApp'])
   })
 
   test('a destination that moved between validation and execute ends the attempt without a resend; the next 作る binds the new one', async () => {
@@ -321,7 +350,7 @@ describe('submitLaunch', () => {
     const forbidden = server({ validate: [() => platformError(403, 'forbidden', 'application.create is required')] }, groupDraft)
     const refused = await fail(submitLaunch(groupRequest, {}, forbidden.deps))
     expect([refused.forbidden, refused.progress]).toEqual([true, {}])
-    expect(forbidden.calls).toEqual(['createApp', 'validate', 'removeApp'])
+    expect(forbidden.calls).toEqual(['createApp', 'me', 'validate', 'removeApp'])
 
     for (const [op, reason] of [['validate', 'NameTaken'], ['execute', 'PublishURLConflict']] as const) {
       const { deps, calls } = server({ [op]: [() => platformError(409, 'conflict', 'taken', { reason })] }, groupDraft)
@@ -360,7 +389,7 @@ describe('submitLaunch', () => {
     const blocked = await fail(submitLaunch(request, {}, deps))
     expect(blocked.lifecycle).toBe('blocked')
     // Nothing is resumed on its own, and nothing is bound or opened.
-    expect(calls).toEqual(['createApp', 'validate', 'execute', 'updateApp'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'execute', 'updateApp'])
     expect(hasCreatedAppAccess(blockedDraft.id)).toBe(false)
 
     const interrupted = await fail(cancelLaunch('pj', blocked.progress, deps))
@@ -521,7 +550,7 @@ describe('a launch whose Console draft create has no readable answer', () => {
     expect(refused.progress.draftUnknown).toBeUndefined()
     calls.length = 0
     await submitLaunch(request, refused.progress, deps)
-    expect(calls).toEqual(['createApp', 'validate', 'execute', 'updateApp', 'bindApp'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'execute', 'updateApp', 'bindApp'])
   })
 })
 
@@ -529,7 +558,7 @@ describe('a blocked launch goes on only by the user', () => {
   test('a newly required department stops personal re-entry but not readback or cancellation', async () => {
     const { deps, calls } = server({
       execute: [() => json(result('blocked'), 202)], read: [() => json(result('blocked'))],
-      me: [() => json({ ...me, requireDepartment: true })],
+      me: [() => json(me), departmentRequired],
     })
     const blocked = await fail(submitLaunch(request, {}, deps))
     calls.length = 0
@@ -548,7 +577,7 @@ describe('a blocked launch goes on only by the user', () => {
     const stopped = await fail(submitLaunch(request, {}, deps))
     expect(stopped.lifecycle).toBe('blocked')
     // A blocked answer is never retried on its own.
-    expect(calls).toEqual(['createApp', 'validate', 'execute', 'updateApp'])
+    expect(calls).toEqual(['createApp', 'me', 'validate', 'execute', 'updateApp'])
 
     // A reload only reads it.
     calls.length = 0

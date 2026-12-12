@@ -89,6 +89,20 @@ export function buildLaunchPlan(appName: string, catalog: CreateCatalog, destina
   }
 }
 
+/** Create and bind enforce the rule server-side. It can change after either a new or a reused draft was saved. */
+async function checkedDepartmentRequirement(projectId: string, draft: BusinessApp, lifecycle: LifecycleCalls): Promise<boolean> {
+  const requireDepartment = await lifecycle.consoleRequiresDepartment(projectId)
+  if (requireDepartment && !draft.group) throw new Error(text.personal.groupRequired)
+  return requireDepartment
+}
+
+/** Only this attempt sees both policies. Neither the combined conditions nor the Console rule travel with an execute. */
+async function validateLaunch(projectId: string, draft: BusinessApp, plan: LifecyclePlan, lifecycle: LifecycleCalls) {
+  const requireDepartment = await checkedDepartmentRequirement(projectId, draft, lifecycle)
+  const { fingerprint, conditions } = await lifecycle.validate(projectId, plan)
+  return Object.freeze({ fingerprint, conditions: Object.freeze({ ...conditions, requireDepartment }) })
+}
+
 const STAGE_PHASE: Partial<Record<LifecycleStage, SubmitPhase>> = {
   pending: 'waiting', application: 'application', source: 'source', stack: 'stack', access: 'access', ready: 'bind', cancelling: 'cancelling',
 }
@@ -203,13 +217,6 @@ export async function submitLaunch(request: CreateRequest, resume: CreateProgres
     keep(launch)
     const draft = progress.draft
 
-    // Console checks a new draft at create and again at bind. Re-entry can reuse an old draft without either
-    // check, so read today's Console policy before doing more Platform work. Never send it as part of the plan.
-    if (!creating && launch?.stage !== 'ready') {
-      const required = await deps.lifecycle.consoleRequiresDepartment(request.projectId)
-      if (required && !draft.group) throw new Error(text.personal.groupRequired)
-    }
-
     let resend = true
     // Whether the stage in hand was answered during this attempt (not kept from an earlier one, or read after a reload).
     let answered = false
@@ -218,7 +225,7 @@ export async function submitLaunch(request: CreateRequest, resume: CreateProgres
       if (!destination) throw new Error(text.destinationUnavailable)
       const plan = buildLaunchPlan(appName, deps.catalog, destination, deps.domain)
       enter('checking')
-      const { fingerprint, conditions } = await deps.lifecycle.validate(request.projectId, plan)
+      const { fingerprint, conditions } = await validateLaunch(request.projectId, draft, plan, deps.lifecycle)
       // The plan binds the revision, but only the wizard knows which repository owner the user saw.
       if (conditions.repositoryNamespace !== destination.repositoryNamespace || conditions.destinationRevision !== destination.revision) {
         throw new Error(text.destination.mismatchTitle)
@@ -231,6 +238,9 @@ export async function submitLaunch(request: CreateRequest, resume: CreateProgres
         throw new LifecycleHold('storage')
       }
       resend = false
+    } else if (launch.stage !== 'ready') {
+      // Re-entry checks today's rule without replacing the original plan, key or operation.
+      await checkedDepartmentRequirement(request.projectId, draft, deps.lifecycle)
     }
     if (!launch.operationId) {
       const { plan, fingerprint, clientRequestId, key } = launch
