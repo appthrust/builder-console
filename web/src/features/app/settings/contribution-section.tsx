@@ -1,6 +1,8 @@
 import { Switch } from 'radix-ui'
 import { useId, useState } from 'react'
-import { isUnknownPerson, type BusinessApp, type ContributionScope, type Person } from '../../../model/contracts/console'
+import { isPersonalBorn, isUnknownPerson, managementGroupName, type BusinessApp, type ContributionScope, type Person } from '../../../model/contracts/console'
+import { useQuery } from '@tanstack/react-query'
+import { groupsQuery } from '../../../api/queries/console'
 import { ActionError, Notice, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
 import { useAppReadBack, useUpdateContribution } from '../mutations'
@@ -34,6 +36,10 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
   useUnsavedChangesGuard(canEdit && dirty && !mutation.isPending, text.settings.unsaved(text.settings.sections.contribution))
   const switchId = useId()
   const owners = app.owners.filter((owner): owner is Person => !isUnknownPerson(owner)).map((owner) => owner.displayName)
+  // Group contribution goes to the managing group, which an app born without a department never has (also once
+  // one is assigned): its switch can only be turned off.
+  const noGroup = isPersonalBorn(app) && saved !== 'company'
+  const managing = managementGroupName(app, useQuery(groupsQuery).data ?? [])
   const disabled = !canEdit || !saved || mutation.isPending || confirmation.unconfirmed
 
   return (
@@ -51,7 +57,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
             id={switchId}
             checked={accepting}
             onCheckedChange={setAccepting}
-            disabled={disabled}
+            disabled={disabled || (noGroup && !accepting)}
             aria-describedby={`${switchId}-help`}
             className="relative mt-0.5 inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full bg-stone-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:bg-accent"
           >
@@ -62,7 +68,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
               {text.settings.contributionSwitch}
             </label>
             <p id={`${switchId}-help`} className="mt-1 text-sm text-stone-500">
-              {accepting ? text.settings.contributionHelp : text.settings.contributionOff}
+              {accepting ? text.settings.contributionHelp : noGroup ? text.settings.contributionNoGroup : text.settings.contributionOff}
             </p>
           </div>
         </div>
@@ -71,7 +77,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
             <div className="grid gap-1 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
               <dt className="text-stone-500">{text.settings.contributionWho}</dt>
               <dd className="break-words text-stone-900">
-                {next === 'company' ? text.settings.contributionWhoCompany : text.settings.contributionWhoGroup(app.group.name)}
+                {next === 'company' ? text.settings.contributionWhoCompany : managing ? text.settings.contributionWhoGroup(managing) : text.settings.contributionWhoManaging}
               </dd>
             </div>
             <div className="grid gap-1 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">

@@ -63,7 +63,7 @@ func (a *API) authz(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		app, err := tx.AppByAppName(appName)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !app.URLRegistered()) {
 			return domain.DenialError{Reason: domain.DenialUnknownApp, AppName: appName}
 		}
 		if err != nil {
@@ -78,6 +78,9 @@ func (a *API) authz(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if !domain.NewActor(person.ID, domain.Roles{}, effectiveGroups, groups).Visible(app) {
+			if app.Personal() {
+				return domain.DenialError{Reason: domain.DenialUnknownApp, AppName: appName}
+			}
 			return domain.DenialError{Reason: domain.DenialNotVisible, AppName: appName}
 		}
 		return nil

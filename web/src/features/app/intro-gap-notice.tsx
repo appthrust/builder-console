@@ -22,10 +22,10 @@ export function introGaps(app: IntroFields): IntroPart[] {
  * Where 「紹介を書く」 goes: the first gap's editor. The description is written in 設定; できること and つかいかた in
  * the つかいかた tab; pictures in the strip right below this notice on 概要.
  */
-export function introGapHref(app: Pick<BusinessApp, 'group' | 'slug'>, gaps: readonly IntroPart[]): string {
-  if (gaps.includes('description')) return `${paths.app(app.group.path, app.slug, 'settings')}#name`
-  if (gaps.includes('capabilities') || gaps.includes('guide')) return paths.app(app.group.path, app.slug, 'guide')
-  return `${paths.app(app.group.path, app.slug)}#screenshots`
+export function introGapHref(app: Pick<BusinessApp, 'path'>, gaps: readonly IntroPart[]): string {
+  if (gaps.includes('description')) return `${paths.app(app.path, 'settings')}#name`
+  if (gaps.includes('capabilities') || gaps.includes('guide')) return paths.app(app.path, 'guide')
+  return `${paths.app(app.path)}#screenshots`
 }
 
 const dismissKey = (appId: string) => `builder-console:intro-gap-dismissed:${appId}`
@@ -39,7 +39,7 @@ function readDismissed(appId: string): boolean {
  * 「紹介がまだ足りません」 (ux-design §6.7, WF-05 ③): names the empty parts of the introduction until all four are
  * filled. Closing it hides it for this app in this browser.
  */
-export function IntroGapNotice({ app }: { app: Pick<BusinessApp, 'id' | 'group' | 'slug'> & IntroFields }) {
+export function IntroGapNotice({ app }: { app: Pick<BusinessApp, 'id' | 'path'> & IntroFields }) {
   const [dismissed, setDismissed] = useState(() => readDismissed(app.id))
   const gaps = introGaps(app)
   if (dismissed || gaps.length === 0) return null

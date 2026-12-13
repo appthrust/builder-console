@@ -12,6 +12,7 @@ import (
 type meResponse struct {
 	Person domain.Person `json:"person"`
 	domain.Roles
+	RequireDepartment   bool                  `json:"requireDepartment"`
 	EffectiveGroupIDs   []string              `json:"effectiveGroupIds"`
 	ManagedGroupIDs     []string              `json:"managedGroupIds"`
 	ProjectID           string                `json:"projectId"`
@@ -20,7 +21,7 @@ type meResponse struct {
 	TeamSlug            string                `json:"teamSlug,omitempty"`
 	DirectoryPublicURL  string                `json:"directoryPublicURL"`
 	Migration           store.MigrationStatus `json:"migration"`
-	View               string                `json:"view"`
+	View                string                `json:"view"`
 }
 
 func (a *API) me(s *request) (any, int, error) {
@@ -52,7 +53,12 @@ func (a *API) me(s *request) (any, int, error) {
 	if resolveErr != nil {
 		return nil, 0, resolveErr
 	}
-	return meResponse{Person: s.person, Roles: domain.Roles(s.access.Roles), EffectiveGroupIDs: effective, ManagedGroupIDs: managed, ProjectID: a.platform.ProjectID, PlatformUnavailable: s.platformUnavailable, NotMember: s.access.NotMember, DirectoryPublicURL: binding.PublicURL, Migration: migration, View: view}, 200, err
+	return meResponse{
+		Person: s.person, Roles: domain.Roles(s.access.Roles), RequireDepartment: a.requireDepartment,
+		EffectiveGroupIDs: effective, ManagedGroupIDs: managed, ProjectID: a.platform.ProjectID,
+		PlatformUnavailable: s.platformUnavailable, NotMember: s.access.NotMember,
+		DirectoryPublicURL: binding.PublicURL, Migration: migration, View: view,
+	}, 200, err
 }
 func (a *API) migrateDirectory(s *request) (any, int, error) {
 	if !s.actor.IsConsoleAdmin {

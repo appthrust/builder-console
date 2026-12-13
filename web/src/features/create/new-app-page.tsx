@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { buildGroupTree, flattenGroupTree, type BusinessApp } from '../../model/contracts/console'
 import type { ShareChoice } from '../../model/contracts/catalog'
 import { createApi } from '../../api/create'
+import { lifecycleApi } from '../../api/lifecycle'
 import { useAdoptionValidation, useCreateCatalog, useCreateConnections, useCreationTools, useRepositoryDestination, useSourceRepositories } from '../../api/queries/catalog'
 import { copy } from '../../copy'
 import { aiPolicyExplanation } from '../../copy/ai-policy'
@@ -29,8 +30,9 @@ import { useShell } from '../../shell/use-shell'
 import { Button, Card, CardBody, focusHeading, LinkButton, LoadFailed, Notice, PageHeader, Stepper, useDocumentTitle, useUnsavedChangesGuard } from '../../ui'
 import { checkNameAvailability, suggestFreeUrlName, type AvailabilityRequest, type NameAvailability } from './availability'
 import { text } from './copy'
-import { effectiveShareGroupIds, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
-import { CandidateNotice, CreatingPanel, FailureNotice, FieldFailureNotice, StaleCatalogNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
+import { effectiveShareGroupIds, ownerChoiceAllowed, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
+import { CandidateNotice, CreatingPanel, DraftUnknownNotice, FailureNotice, FieldFailureNotice, LaunchCancelledNotice, LifecycleNotice, StaleCatalogNotice, StorageNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
+import { cancelLaunch, choosableDrafts, chooseDraft, finishCancelled, LAUNCH_PAUSE_MS, launchOf, readLaunch, submitLaunch } from './launch'
 import { beginBuild, resolveBuildGroup } from '../build/entry'
 import { text as buildText } from '../build/copy'
 import { newSessionEngine } from '../build/new-session-engine'
@@ -54,11 +56,38 @@ import {
   rejectedCandidate,
   sourceOrigin,
   submitCreate,
+  usesLifecycle,
   type CreatePath,
   type CreateProgress,
   type SourceBinding,
   type SubmitPhase,
 } from './submit'
+
+/** The pause between continuations while Platform prepares a launch. */
+function pauseLaunch(): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  setTimeout(resolve, LAUNCH_PAUSE_MS)
+  return promise
+}
+/**
+ * What this wizard's attempt made, for the name check. A launch's are its operation's (named by its id, never found
+ * by name): its stack, and its repository, made for the name it was planned with.
+ */
+function ownResources(progress: CreateProgress): Pick<CreateProgress, 'draft' | 'stackId' | 'sourceRepositoryOrigin'> {
+  const launch = launchOf(progress)
+  if (!launch?.operationId) return progress
+  return {
+    draft: progress.draft,
+    stackId: progress.stackId ?? launch.stackId,
+    sourceRepositoryOrigin: progress.sourceRepositoryOrigin ?? (launch.sourceRepositoryId ? { appName: launch.appName, kind: 'template' } : undefined),
+  }
+}
+
+/**
+ * A cancel confirmed by Platform removes the draft the wizard was resumed from, so the wizard reopens without it; the
+ * reopened wizard still says the creation was cancelled.
+ */
+let cancelledBeforeReopen = false
 
 interface RunState {
   step: Step
@@ -109,22 +138,29 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     const effective = new Set(me.effectiveGroupIds)
     return flattenGroupTree(buildGroupTree(groupRows.filter((group) => effective.has(group.id))))
   }, [groupRows, me.effectiveGroupIds])
-  const isMemberGroup = (groupId: string) => memberGroups.some((group) => group.id === groupId)
+  const memberGroupIds = useMemo(() => new Set(memberGroups.map((group) => group.id)), [memberGroups])
+  const isMemberGroup = (groupId: string) => memberGroupIds.has(groupId)
+  const ownerContext = { requireDepartment: me.requireDepartment, memberGroupIds }
   const requestedGroupId = groupRows.find((group) => group.path === defaultGroupPath)?.id
   const defaultGroupId =
     (requestedGroupId && isMemberGroup(requestedGroupId) ? requestedGroupId : undefined) ??
     aiGroupId ??
     memberGroups[0]?.id ??
     ''
-  // Without a membership nothing can be created from any entry: the same guidance as the AI build page.
-  const groupBlock = memberGroups.length === 0 ? buildText.page.noGroup.body : undefined
+  // Without a membership, a Project that requires a group allows nothing from any entry: the same guidance as the AI
+  // build page, before anything is sent. Where a group is optional only a ひな形 goes on, as 自分だけ (`ownerChoiceAllowed`).
+  const noMembership = memberGroups.length === 0
+  const groupBlock = noMembership && me.requireDepartment ? buildText.page.noGroup.body : undefined
+  const personalOnly = noMembership && !me.requireDepartment ? text.personal.templateOnly : undefined
   const [saved] = useState(() => {
     const stored = readCreateSession(search.resume)
     const restored = draft ? restoreCreateDraft(draft, stored) : stored
-    if (!restored || isMemberGroup(restored.values.groupId)) return restored
-    // An app this attempt already made stays in its group: going on never moves it (`keptGroup` below holds the attempt
-    // when that group is no longer the caller's). Only a form with nothing made yet takes the default membership.
-    return { ...restored, values: { ...restored.values, groupId: restored.progress.draft?.group.id ?? defaultGroupId } }
+    if (!restored || ownerChoiceAllowed(restored.values.groupId, restored.values.entry, ownerContext)) return restored
+    // An app this attempt already made stays where it is (in its group, or in none): going on never moves it
+    // (`keptGroup` below holds the attempt when that group is no longer the caller's). Only a form with nothing made
+    // yet takes the default membership.
+    const made = restored.progress.draft
+    return { ...restored, values: { ...restored.values, groupId: made ? made.group?.id ?? '' : defaultGroupId } }
   })
   const form = useCreateForm(defaultGroupId, saved?.values)
   // `?group=` can change while the wizard is open; follow it until the user picks a group.
@@ -132,22 +168,37 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     if (!saved && !form.getFieldMeta('groupId')?.isDirty) form.setFieldValue('groupId', defaultGroupId, { dontUpdateMeta: true })
   }, [form, defaultGroupId, saved])
   const values: CreateValues = useStore(form.store, (state) => state.values)
+  // 自分だけ starts private with no audience (also a restored answer): sharing it is a later choice in its settings.
+  useEffect(() => {
+    if (!values.groupId && values.scope !== 'private') form.setFieldValue('scope', 'private')
+  }, [form, values.groupId, values.scope])
 
   const initialStep = createSteps.indexOf(search.step ?? saved?.step ?? 'start') as Step
   const run = useCreateStore<RunState>({ step: initialStep, resume: saved?.progress ?? {} })
   const { step, phase, failure, checkingName, advancing, nameTaken, resume } = useSelector(run)
   // An app this attempt already made, in a group the caller no longer belongs to: the creation is not continued here,
   // and never moved to another group as part of it (moving an app is its settings' own action).
-  const keptGroup = resume.draft && !isMemberGroup(resume.draft.group.id) ? resume.draft.group : undefined
+  const keptGroup = resume.draft?.group && !isMemberGroup(resume.draft.group.id) ? resume.draft.group : undefined
   const entryBlock = groupBlock ?? (keptGroup ? text.keptGroup.body(keptGroup.name) : undefined)
+  // 自分だけ: a ひな形 where the Project allows it, never for an app this attempt already made in a group (a group is
+  // never taken away here). A named group is always one the caller belongs to, also from a `?group=` deep link.
+  const personalAllowed = ownerChoiceAllowed('', values.entry, ownerContext) && !resume.draft?.group
+  const ownerAllowed = values.groupId ? isMemberGroup(values.groupId) : personalAllowed
   const [startingBuild, setStartingBuild] = useState(false)
+  // The lifecycle launch kept for this attempt (or recorded on its draft): read on open, cancelled on request.
+  const launch = launchOf(resume)
+  const [launchRead, setLaunchRead] = useState<'reading' | 'failed'>()
+  const [cancellingLaunch, setCancellingLaunch] = useState(false)
+  const [launchCancelled, setLaunchCancelled] = useState(() => cancelledBeforeReopen)
+  useEffect(() => { cancelledBeforeReopen = false }, [])
   const [buildError, setBuildError] = useState<{ error: unknown }>()
   const [completed, setCompleted] = useState(false)
   const completedRef = useRef(false)
-  const persist = () => {
-    if (completedRef.current) return
+  /** Saves the wizard (false: the browser could not store it); a lifecycle launch sends nothing unless it is saved. */
+  const persist = (): boolean => {
+    if (completedRef.current) return true
     const current = run.state
-    saveCreateSession({
+    return saveCreateSession({
       version: 1, values: form.state.values, step: createSteps[current.step],
       seed: { template: search.template, intent: search.intent },
       progress: current.resume, phase: current.phase,
@@ -166,6 +217,20 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     if (!run.state.failure?.field) focusHeading('create-step-title')
   }, [search.step, saved, run])
   useEffect(() => { persist() }, [values, step])
+  // A launch reopened here (a reload, another device): its state is read, never advanced; going on is the user's choice.
+  useEffect(() => {
+    const opened = launchOf(run.state.resume)
+    if (!opened?.operationId) return
+    setLaunchRead('reading')
+    readLaunch(projectId, run.state.resume, lifecycleApi)
+      .then((read) => {
+        // An attempt the user started meanwhile owns the progress.
+        if (run.state.phase) return
+        patch({ resume: read })
+        setLaunchRead(undefined)
+      })
+      .catch(() => setLaunchRead('failed'))
+  }, [])
   useEffect(() => {
     if (!search.step) void navigate({ to: '/new', search: { ...search, step: createSteps[initialStep] }, replace: true })
   }, [])
@@ -183,11 +248,11 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   }, [])
 
   const ownerGroup = groupRows.find((group) => group.id === values.groupId)
-  const share: ShareChoice = {
-    scope: values.scope,
-    groupIds: values.scope === 'group' ? effectiveShareGroupIds(values) : [],
-    extraPersonIds: draft?.share.extraPersonIds ?? saved?.progress.draft?.share.extraPersonIds ?? [],
-  }
+  const extraPersonIds = draft?.share.extraPersonIds ?? saved?.progress.draft?.share.extraPersonIds ?? []
+  // 自分だけ is created private with no audience, whatever an earlier answer on this form said.
+  const share: ShareChoice = values.groupId
+    ? { scope: values.scope, groupIds: values.scope === 'group' ? effectiveShareGroupIds(values) : [], extraPersonIds }
+    : { scope: 'private', groupIds: [], extraPersonIds: resume.draft ? extraPersonIds : [] }
   const shareText = shareSentence(share, groupRows, ownerGroup ? { id: ownerGroup.id, path: ownerGroup.path, name: ownerGroup.name } : undefined)
 
   const templateRows = templates.data?.data ?? []
@@ -218,10 +283,10 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   }
   const imageMissing = missingFor('image')
   const blocked: EntryBlocks = {
-    existing: entryBlock ?? missingFor('existing') ?? (defaultCatalog ? undefined : copy.create.start.existingUnavailable),
+    existing: entryBlock ?? personalOnly ?? missingFor('existing') ?? (defaultCatalog ? undefined : copy.create.start.existingUnavailable),
     template: entryBlock ?? missingFor('template') ?? destinationNotice ?? (defaultCatalog ? undefined : copy.create.start.templateUnavailable),
     ai: aiPolicyExplanation(tools.data?.codexUnavailableReason, tools.data?.codexPolicy) ?? (!aiGroupId ? buildText.page.noGroup.body : entryBlock ?? missingFor('ai') ?? destinationNotice ?? (tools.data?.codexAvailable ? undefined : copy.create.start.aiUnavailable)),
-    image: entryBlock ?? (imageMissing
+    image: entryBlock ?? personalOnly ?? (imageMissing
       ? `${copy.create.advanced.unavailable}${imageMissing}`
       : imageCatalog
         ? undefined
@@ -276,7 +341,8 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   // or the create to resend exactly): it needs neither today's destination nor the adopting connection. The stack
   // request names only the repository id, the template and definition, and the domain (`buildCreateStackRequest`).
   // Only a new ひな形 or 作ったコードから source needs them.
-  const continuing = (values.entry === 'template' || values.entry === 'existing') && (kept !== undefined || stackStarted)
+  // A launch already sent goes on from its own request or operation (Platform keeps the plan).
+  const continuing = ((values.entry === 'template' || values.entry === 'existing') && (kept !== undefined || stackStarted)) || Boolean(launch?.key || launch?.operationId)
   const continueQueries = [templates, definitions, connections]
   const continueReady = canCreate && continueQueries.every((query) => query.data !== undefined && !query.isError) &&
     (values.entry !== 'template' || (Boolean(templateCatalog) && selectedTemplate !== undefined && templateUsableFor(selectedTemplate, 'github-template')))
@@ -380,12 +446,13 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     const current = form.state.values
     return {
       projectId,
-      groupPath: groupRows.find((group) => group.id === current.groupId)?.path ?? '',
+      // 自分だけ: the app's address is its reserved `-/personal/<id>`, so no group path can be taken.
+      groupPath: current.groupId ? groupRows.find((group) => group.id === current.groupId)?.path ?? '' : undefined,
       urlName,
       entry: current.entry,
       catalog: current.entry === 'template' ? templateCatalog : undefined,
       destination: current.entry === 'template' ? resolvedDestination : undefined,
-      own: run.state.resume,
+      own: ownResources(run.state.resume),
     }
   }
 
@@ -503,12 +570,12 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     }
   }
 
-  const finish = async (app: { id: string; group: { path: string }; slug: string }) => {
+  const finish = async (app: { id: string; path: string }) => {
     completedRef.current = true
     setCompleted(true)
     clearCreateSession(app.id)
     await queryClient.invalidateQueries()
-    await navigate({ href: paths.app(app.group.path, app.slug) })
+    await navigate({ href: paths.app(app.path) })
   }
 
   const buildRequest = useRef<{ intent: string } | undefined>(undefined)
@@ -541,6 +608,58 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     void startBuild(search.intent)
   }, [search.intent, catalogLoading, catalogFailed, tools.data, canCreate, aiGroupId])
 
+  /** A launch's progress, saved before each of its writes; false when this browser cannot store it. */
+  const saveLaunch = (resume: CreateProgress) => {
+    run.setState((current) => ({ ...current, resume }))
+    return persist()
+  }
+
+  /** Leaves a launch Platform says is cancelled: nothing of it is kept, and the next 作る starts anew. */
+  const leaveCancelled = (next: CreateProgress) => {
+    const draftId = run.state.resume.draft?.id
+    clearCreateSession(draftId)
+    patch({ resume: next, failure: undefined })
+    if (search.resume) {
+      cancelledBeforeReopen = true
+      void navigate({ to: '/new', search: { ...search, resume: undefined }, replace: true })
+    } else {
+      setLaunchCancelled(true)
+    }
+  }
+
+  /** 「作成を取り消す」 / 「取り消しを続ける」: `/cancel` until Platform answers cancelled; only then is anything cleared. */
+  const cancelCreate = async () => {
+    if (cancellingLaunch || run.state.phase) return
+    setCancellingLaunch(true)
+    patch({ failure: undefined })
+    try {
+      const next = await cancelLaunch(projectId, run.state.resume, {
+        api: createApi,
+        lifecycle: lifecycleApi,
+        onPhase: (next) => patch({ phase: next }),
+        onProgress: (resume) => patch({ resume }),
+        save: saveLaunch,
+        pause: pauseLaunch,
+      })
+      leaveCancelled(next)
+    } catch (error) {
+      const failed = error instanceof CreateFailed ? error : new CreateFailed(error, run.state.resume, false)
+      patch({ resume: failed.progress, failure: failed })
+    } finally {
+      setCancellingLaunch(false)
+      patch({ phase: undefined })
+    }
+  }
+  /** 「最初から作り直す」 after a cancel elsewhere: the cancelled launch's draft goes (best effort). */
+  const restartCancelled = async () => leaveCancelled(await finishCancelled(run.state.resume, createApi))
+  // A launch's draft create without a readable answer: the user's own drafts, for them to choose from (never by name).
+  const ownDrafts = useQuery({
+    queryKey: ['create', 'own-drafts'],
+    queryFn: () => createApi.myApps(),
+    enabled: resume.draftUnknown === true,
+    staleTime: 0,
+  })
+
   const createPath = (): CreatePath | undefined =>
     values.entry === 'template'
       ? { kind: 'template' }
@@ -560,17 +679,23 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
 
   const submitApp = () => {
     const path = createPath()
-    if (!path || !catalog || keptGroup || !isMemberGroup(values.groupId) || !domain || templateProblem || run.state.phase || run.state.resume.unconfirmed) return
+    if (!path || !catalog || keptGroup || !ownerAllowed || !domain || templateProblem || run.state.phase || run.state.resume.unconfirmed || cancellingLaunch) return
+    setLaunchCancelled(false)
+    setLaunchRead(undefined)
     void attempt(async () => {
-      const app = await submitCreate({ ...details, path }, run.state.resume, {
-        api: createApi,
+      const request = { ...details, path }
+      const progress = {
         catalog,
         domain,
         destination: resolvedDestination,
-        adoption: environment.adoption,
-        onPhase: (next) => patch({ phase: next }),
-        onProgress: (resume) => patch({ resume }),
-      })
+        onPhase: (next: SubmitPhase) => patch({ phase: next }),
+        onProgress: (resume: CreateProgress) => patch({ resume }),
+      }
+      // A 自分だけ ひな形 starts (and any started launch goes on) through Platform's application lifecycle, never the
+      // older path, whatever its answers.
+      const app = usesLifecycle(request, run.state.resume)
+        ? await submitLaunch(request, run.state.resume, { ...progress, api: createApi, lifecycle: lifecycleApi, pause: pauseLaunch, save: saveLaunch })
+        : await submitCreate(request, run.state.resume, { ...progress, api: createApi, adoption: environment.adoption })
       await finish(app)
     })
   }
@@ -627,14 +752,20 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     }
   }
 
-  const busy = phase !== undefined || startingBuild
+  const busy = phase !== undefined || startingBuild || cancellingLaunch
+  // A launch goes on only by the primary button (a held request is resent exactly, never replaced); one being cancelled
+  // or one cancelled elsewhere does not go on.
+  const launchStopped = launch !== undefined && (launch.cancelRequested === true || launch.continuation?.action === 'cancel' ||
+    launch.stage === 'cancelling' || launch.stage === 'cancelled')
+  const launchPath = values.entry === 'template' && usesLifecycle({ path: { kind: 'template' } }, resume)
   // A moved destination is a new confirmation of what is shown now, not a retry of the refused one. An unsettled create,
   // or a readback hit awaiting the user's choice, offers no retry at all (its notice holds the actions).
   const retrying = failure !== undefined && !failure.forbidden && failure.destination !== 'changed' && !resume.unsettled && !resume.candidate
   // After a destination answer the shown destination is re-read; nothing is sent until the new one is on screen.
   const destinationRereading = failure?.destination !== undefined && destinationRead.isFetching
   const keptHold = keptState === 'checking' || keptState === 'unknown'
-  const blockedSubmit = !canCreate || keptGroup !== undefined || !isMemberGroup(values.groupId) || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold
+  const blockedSubmit = !canCreate || keptGroup !== undefined || !ownerAllowed || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold ||
+    launchStopped || launchRead === 'reading' || resume.draftUnknown === true
   // The confirm step's own fixed notice when no destination is resolved; a blocked answer at submit says the same and is not repeated.
   // Going on from an earlier attempt does not need the destination resolved now.
   const destinationBlockedShown = step === 3 && values.entry === 'template' && destination !== undefined && !resolvedDestination && !continuing
@@ -643,7 +774,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       ? { label: copy.create.next, disabled: !entryReady(values.entry) }
       : step < 3
         ? { label: copy.create.next, disabled: false }
-        : { label: search.resume ? copy.create.confirm.resume : retrying ? copy.create.confirm.retry : copy.create.confirm.submit, disabled: !(continuing ? continueReady : entryReady(values.entry)) || !catalog || !domain || blockedSubmit }
+        : { label: search.resume || launch ? copy.create.confirm.resume : retrying ? copy.create.confirm.retry : copy.create.confirm.submit, disabled: !(continuing ? continueReady : entryReady(values.entry)) || !catalog || !domain || blockedSubmit }
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -714,6 +845,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 blocked={blocked}
                 destinationNotice={entryBlock ? undefined : destinationNotice}
                 groupNotice={entryBlock}
+                excelBlocked={noMembership}
                 setupLink={setupLink}
                 catalog={templateRows}
                 codexAvailable={tools.data?.codexAvailable === true}
@@ -732,6 +864,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 projectId={projectId}
                 sourceConnectionId={environment.adoption?.id}
                 groups={memberGroups}
+                personalAllowed={personalAllowed}
                 domain={domain}
                 nameTaken={nameTaken}
                 checkingName={checkingName === true}
@@ -741,14 +874,14 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 }}
               />
             ) : step === 2 ? (
-              <ShareStep form={form} groups={flatGroups} isConsoleAdmin={me.isConsoleAdmin} shareText={shareText} />
+              <ShareStep form={form} groups={flatGroups} isConsoleAdmin={me.isConsoleAdmin} shareText={shareText} personal={!values.groupId} />
             ) : step === 3 ? (
               <div className="space-y-6">
                 {staleCatalog}
                 <ConfirmStep
                   form={form}
                   url={url}
-                  groupName={ownerGroup?.name ?? ''}
+                  groupName={values.groupId ? ownerGroup?.name ?? '' : undefined}
                   shareText={shareText}
                   templateName={templateCatalog ? businessTemplateById(templateCatalog.template.id)?.name ?? templateCatalog.template.displayName : undefined}
                   sourceProblem={templateProblem}
@@ -762,7 +895,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                   adoptionImage={adoptionImage}
                 />
                 {phase !== undefined && values.entry ? (
-                  <CreatingPanel entry={values.entry} phase={phase} />
+                  <CreatingPanel entry={values.entry} phase={phase} launch={launchPath} />
                 ) : null}
               </div>
             ) : (
@@ -783,9 +916,33 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                   disabled={!catalog || !createPath()} onConfirm={() => void confirmLatest()} onGiveUp={giveUpUnsettled}
                   {...(rejectedCandidate(resume) ? { onReconsider: reconsider } : {})} />
               </div>
-            ) : failure && !failure.field && !(failure.destination === 'blocked' && destinationBlockedShown) ? (
+            ) : failure?.lifecycle === 'storage' && !busy ? (
+              <div id="create-failure" tabIndex={-1} className="mt-6 space-y-3 focus:outline-none">
+                <StorageNotice />
+                {/* A launch under way keeps its own actions (e.g. 「取り消しを続ける」) to retry once storage is back. */}
+                {launch ? (
+                  <LifecycleNotice launch={launch} waiting={false} reading={launchRead === 'reading'} readFailed={launchRead === 'failed'}
+                    cancelling={cancellingLaunch} onCancel={() => void cancelCreate()} onRestart={() => void restartCancelled()} />
+                ) : null}
+              </div>
+            ) : resume.draftUnknown && !busy ? (
+              <div id="create-failure" tabIndex={-1} className="mt-6 focus:outline-none">
+                <DraftUnknownNotice drafts={choosableDrafts(ownDrafts.data ?? [])} loading={ownDrafts.isFetching} failed={ownDrafts.isError}
+                  onReload={() => void ownDrafts.refetch()} onChoose={(chosen) => patch({ resume: chooseDraft(run.state.resume, chosen), failure: undefined })} />
+              </div>
+            ) : launch && !busy ? (
+              <div id="create-failure" tabIndex={-1} className="mt-6 focus:outline-none">
+                <LifecycleNotice launch={launch} failure={failure} waiting={failure?.lifecycle === 'waiting'} reading={launchRead === 'reading'}
+                  readFailed={launchRead === 'failed'} cancelling={cancellingLaunch} onCancel={() => void cancelCreate()}
+                  onRestart={() => void restartCancelled()} />
+              </div>
+            ) : failure && !failure.field && !failure.lifecycle && !(failure.destination === 'blocked' && destinationBlockedShown) ? (
               <div id="create-failure" tabIndex={-1} className="mt-6 focus:outline-none">
                 <FailureNotice failure={failure} />
+              </div>
+            ) : launchCancelled && !busy ? (
+              <div className="mt-6">
+                <LaunchCancelledNotice />
               </div>
             ) : null}
 

@@ -22,10 +22,11 @@ export function notFoundOn404(error: unknown): never {
   throw error
 }
 
+/** `groupPath` places the shell in the page's group; an app without a department has none. */
 export type ResourceMatch =
   | { kind: 'group'; id: string; groupPath: string; tab: GroupTab }
-  | { kind: 'app'; id: string; groupPath: string; tab: AppTab }
-  | { kind: 'entry'; id: string; groupPath: string }
+  | { kind: 'app'; id: string; groupPath: string | undefined; tab: AppTab }
+  | { kind: 'entry'; id: string; groupPath: string | undefined }
 
 export const resourceRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -58,12 +59,12 @@ export const resourceRoute = createRoute({
     }
     if (resolved.kind === 'entry') {
       const entry = await queryClient.ensureQueryData(directoryEntryQuery(resolved.id)).catch(notFoundOn404)
-      return { kind: 'entry', id: entry.id, groupPath: entry.group.path }
+      return { kind: 'entry', id: entry.id, groupPath: entry.group?.path }
     }
     const tab = parsed.sub === null ? 'overview' : Object.hasOwn(APP_TABS, parsed.sub) ? APP_TABS[parsed.sub] : null
     if (!tab) throw notFound()
     const app = await queryClient.ensureQueryData(appQuery(resolved.id)).catch(notFoundOn404)
-    return { kind: 'app', id: app.id, groupPath: app.group.path, tab }
+    return { kind: 'app', id: app.id, groupPath: app.group?.path, tab }
   },
   component: function ResourceRoute() {
     const match = resourceRoute.useLoaderData()

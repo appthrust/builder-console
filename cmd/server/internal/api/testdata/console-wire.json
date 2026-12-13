@@ -45,11 +45,13 @@
       "guide": "",
       "capabilities": [],
       "screenshots": [],
+      "path": "group/app",
       "group": {
         "id": "group",
         "path": "group",
         "name": "Group"
       },
+      "managementGroupId": "group",
       "owners": [
         {
           "id": "person",
@@ -72,8 +74,16 @@
         "groupIds": [],
         "extraPersonIds": []
       },
-      "contribution": {"scope": "group"},
-      "permissions": {"use": true, "comment": true, "propose": true, "maintain": true, "data": true},
+      "contribution": {
+        "scope": "group"
+      },
+      "permissions": {
+        "use": true,
+        "comment": true,
+        "propose": true,
+        "maintain": true,
+        "data": true
+      },
       "createdBy": {
         "id": "person",
         "email": "person@example.test",
@@ -101,11 +111,13 @@
           "guide": "",
           "capabilities": [],
           "screenshots": [],
+          "path": "group/app",
           "group": {
             "id": "group",
             "path": "group",
             "name": "Group"
           },
+          "managementGroupId": "group",
           "owners": [
             {
               "id": "person",
@@ -128,8 +140,16 @@
             "groupIds": [],
             "extraPersonIds": []
           },
-          "contribution": {"scope": "group"},
-          "permissions": {"use": true, "comment": true, "propose": true, "maintain": true, "data": true},
+          "contribution": {
+            "scope": "group"
+          },
+          "permissions": {
+            "use": true,
+            "comment": true,
+            "propose": true,
+            "maintain": true,
+            "data": true
+          },
           "createdBy": {
             "id": "person",
             "email": "person@example.test",
@@ -149,6 +169,110 @@
     "schema": "AppList",
     "body": {
       "items": []
+    }
+  },
+  {
+    "name": "personal-app",
+    "schema": "App",
+    "body": {
+      "id": "personal",
+      "slug": "app",
+      "displayName": "",
+      "description": "",
+      "icon": "",
+      "tags": [],
+      "guide": "",
+      "capabilities": [],
+      "screenshots": [],
+      "path": "-/personal/personal",
+      "owners": [
+        {
+          "id": "person",
+          "email": "person@example.test",
+          "displayName": "Person",
+          "avatarVersion": null,
+          "subject": "subject",
+          "pending": false
+        },
+        {
+          "id": "removed",
+          "displayName": "",
+          "unknown": true
+        }
+      ],
+      "stackId": "stack-personal",
+      "appName": "personal",
+      "lifecycleOperationId": "op-personal",
+      "applicationId": "personal",
+      "share": {
+        "scope": "private",
+        "groupIds": [],
+        "extraPersonIds": []
+      },
+      "contribution": {
+        "scope": "off"
+      },
+      "permissions": {
+        "use": true,
+        "comment": true,
+        "propose": true,
+        "maintain": true,
+        "data": true
+      },
+      "createdBy": {
+        "id": "person",
+        "email": "person@example.test",
+        "displayName": "Person",
+        "avatarVersion": null,
+        "subject": "subject",
+        "pending": false
+      },
+      "createdAt": "2026-11-01T00:00:00Z",
+      "updatedAt": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "name": "personal-directory-entry",
+    "schema": "DirectoryEntry",
+    "body": {
+      "id": "personal",
+      "path": "-/personal/personal",
+      "displayName": "",
+      "description": "",
+      "icon": "",
+      "tags": [],
+      "capabilities": [],
+      "screenshots": [],
+      "owners": [
+        {
+          "id": "person",
+          "email": "person@example.test",
+          "displayName": "Person",
+          "avatarVersion": null,
+          "subject": "subject",
+          "pending": false
+        },
+        {
+          "id": "removed",
+          "displayName": "",
+          "unknown": true
+        }
+      ],
+      "appName": "personal",
+      "stackId": "stack-personal",
+      "createdAt": "2026-11-01T00:00:00Z",
+      "updatedAt": "2026-11-01T00:00:00Z",
+      "canOpen": true,
+      "contribution": {
+        "scope": "off"
+      },
+      "permissions": {
+        "use": true,
+        "comment": true,
+        "propose": true,
+        "maintain": true,
+        "data": true
+      }
     }
   },
   {
@@ -188,8 +312,16 @@
       "createdAt": "2026-11-01T00:00:00Z",
       "updatedAt": "2026-11-01T00:00:00Z",
       "canOpen": false,
-      "contribution": {"scope": "group"},
-      "permissions": {"use": true, "comment": true, "propose": true, "maintain": true, "data": true}
+      "contribution": {
+        "scope": "group"
+      },
+      "permissions": {
+        "use": true,
+        "comment": true,
+        "propose": true,
+        "maintain": true,
+        "data": true
+      }
     }
   },
   {
@@ -215,8 +347,16 @@
       "createdAt": "0001-01-01T00:00:00Z",
       "updatedAt": "0001-01-01T00:00:00Z",
       "canOpen": false,
-      "contribution": {"scope": "group"},
-      "permissions": {"use": false, "comment": false, "propose": false, "maintain": false, "data": false}
+      "contribution": {
+        "scope": "group"
+      },
+      "permissions": {
+        "use": false,
+        "comment": false,
+        "propose": false,
+        "maintain": false,
+        "data": false
+      }
     }
   },
   {
@@ -258,8 +398,16 @@
           "createdAt": "2026-11-01T00:00:00Z",
           "updatedAt": "2026-11-01T00:00:00Z",
           "canOpen": false,
-          "contribution": {"scope": "group"},
-          "permissions": {"use": true, "comment": true, "propose": true, "maintain": true, "data": true}
+          "contribution": {
+            "scope": "group"
+          },
+          "permissions": {
+            "use": true,
+            "comment": true,
+            "propose": true,
+            "maintain": true,
+            "data": true
+          }
         }
       ]
     }
@@ -413,17 +561,18 @@
       },
       "isConsoleAdmin": false,
       "canCreateApps": false,
+      "requireDepartment": false,
       "effectiveGroupIds": [],
       "managedGroupIds": [],
       "projectId": "project",
-      "view": "maker",
       "directoryPublicURL": "",
       "migration": {
         "pending": false,
         "groups": 0,
         "memberships": 0,
         "people": 0
-      }
+      },
+      "view": "maker"
     }
   },
   {
@@ -440,10 +589,10 @@
       },
       "isConsoleAdmin": false,
       "canCreateApps": false,
+      "requireDepartment": true,
       "effectiveGroupIds": [],
       "managedGroupIds": [],
       "projectId": "project",
-      "view": "user",
       "platformUnavailable": true,
       "notMember": true,
       "teamSlug": "team",
@@ -453,7 +602,8 @@
         "groups": 0,
         "memberships": 0,
         "people": 0
-      }
+      },
+      "view": "user"
     }
   },
   {
@@ -461,8 +611,8 @@
     "schema": "Config",
     "body": {
       "dashboardUrl": "https://dashboard.example.test/dashboard/settings",
-      "projectId": "project",
-      "newAppConversation": false
+      "newAppConversation": false,
+      "projectId": "project"
     }
   },
   {
@@ -615,11 +765,13 @@
         "guide": "",
         "capabilities": [],
         "screenshots": [],
+        "path": "group/app",
         "group": {
           "id": "group",
           "path": "group",
           "name": "Group"
         },
+        "managementGroupId": "group",
         "owners": [
           {
             "id": "person",
@@ -642,8 +794,16 @@
           "groupIds": [],
           "extraPersonIds": []
         },
-        "contribution": {"scope": "group"},
-        "permissions": {"use": true, "comment": true, "propose": true, "maintain": true, "data": true},
+        "contribution": {
+          "scope": "group"
+        },
+        "permissions": {
+          "use": true,
+          "comment": true,
+          "propose": true,
+          "maintain": true,
+          "data": true
+        },
         "createdBy": {
           "id": "person",
           "email": "person@example.test",
@@ -705,12 +865,28 @@
   {
     "name": "inbox",
     "schema": "Inbox",
-    "body": {"items": [{"kind": "feedback", "app": {"id": "app", "path": "group/app", "displayName": "", "icon": ""}, "count": 2, "since": "2026-11-01T00:00:00Z"}]}
+    "body": {
+      "items": [
+        {
+          "kind": "feedback",
+          "app": {
+            "id": "app",
+            "path": "group/app",
+            "displayName": "",
+            "icon": ""
+          },
+          "count": 2,
+          "since": "2026-11-01T00:00:00Z"
+        }
+      ]
+    }
   },
   {
     "name": "empty-inbox",
     "schema": "Inbox",
-    "body": {"items": []}
+    "body": {
+      "items": []
+    }
   },
   {
     "name": "empty-tools",

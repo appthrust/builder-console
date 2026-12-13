@@ -48,7 +48,7 @@ export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; pro
             <span className="rounded-full bg-busy-soft px-2 py-0.5 text-xs font-medium text-busy-ink" data-testid="voices-new">{text.maintainer.voicesNew(newCount)}</span>
           ) : null}
           <HrefLink
-            href={`${paths.app(app.group.path, app.slug, 'guide')}#comments`}
+            href={`${paths.app(app.path, 'guide')}#comments`}
             className="ml-auto inline-flex min-h-10 items-center text-sm font-medium text-accent-strong underline-offset-2 hover:underline md:min-h-8"
           >
             {text.maintainer.voicesAll}

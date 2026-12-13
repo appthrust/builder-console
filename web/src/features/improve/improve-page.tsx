@@ -52,7 +52,7 @@ function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
   // The 作りかけ list (nav count, /-/drafts) follows this session's state word.
   const queryClient = useQueryClient()
   useEffect(() => { void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(me.projectId) }) }, [queryClient, me.projectId, state.phase])
-  const back = app ? { href: paths.app(app.group.path, app.slug), label: text.page.back(app.displayName) } : { href: paths.drafts(), label: buildText.header.back(text.page.drafts) }
+  const back = app ? { href: paths.app(app.path), label: text.page.back(app.displayName) } : { href: paths.drafts(), label: buildText.header.back(text.page.drafts) }
   const continueFixing = () => {
     setTab('conversation')
     requestAnimationFrame(() => composer.current?.focus())

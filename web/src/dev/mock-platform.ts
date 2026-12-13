@@ -86,6 +86,7 @@
 //   `__mock/advance`). The `__mock/data` mode `forbidden` makes the list answer 403 too.
 // - `POST /api/v1/__mock/access-forbidden {forbidden}` denies access PUTs without changing policy.
 //   Each accepted access write reports pending for one GET poll, then ready.
+// - `POST /api/v1/__mock/lifecycle` controls explicit creation/retirement re-entry (./mock-lifecycle.ts).
 // - `POST /api/v1/__mock/reset` returns {reset: true} and reseeds the entire mock,
 //   reapplying MOCK_ROLE (default Editor), MOCK_REGISTRY and MOCK_CODEX.
 import { createHash, randomBytes } from 'node:crypto'
@@ -149,7 +150,8 @@ import { buildCopy, textJa as buildTextJa } from '../model/build/copy'
 import { isFirstTurn, isKickoffReply, isPrepareTurn } from '../model/build/questions'
 import { dataModeFailure, findTable, resetDatabaseData, selectRows, state as dataState, type DataMode } from './mock-database-data'
 import { dataWriteRoutes } from './mock-database-rows'
-import { mockOwnerSubjects, mockProposalRefusal, mockSubject } from './mock-console'
+import { mockLifecycleRoutes, seedLifecycle } from './mock-lifecycle'
+import { mockLifecycleAccess, mockOwnerSubjects, mockProposalRefusal, mockSubject } from './mock-console'
 
 export const MOCK_PROJECT_ID = 'commerce'
 const TEAM_SLUG = 'commerce-team'
@@ -179,7 +181,7 @@ interface MockRelease {
   transitionId: string
 }
 
-interface MockStack {
+export interface MockStack {
   id: string
   appName: string
   templateId: string
@@ -355,9 +357,16 @@ function prepareNewRepository(body: CreateApplicationSourceRepositoryRequest): {
   return { sourceConnectionId: resolved.connectionId, imagePath, resolved }
 }
 
+// The wizard accepts a full DNS label. Leave room for child suffixes without
+// making long names with the same prefix collide.
+function childId(name: string, kind: 'src' | 'web' | 'db') {
+  const id = `${name}-${kind}`
+  return id.length <= 63 ? id : `${name.slice(0, 48)}-${createHash('sha256').update(name).digest('hex').slice(0, 10)}-${kind}`
+}
+
 function repositoryFor(appName: string, status: ApplicationSourceRepository['status'], imagePath = `ghcr.io/acme/${appName}`): ApplicationSourceRepository {
   return {
-    id: `${appName}-src`,
+    id: childId(appName, 'src'),
     projectId: MOCK_PROJECT_ID,
     sourceConnectionId: DESTINATION_CONNECTION,
     template: { repository: 'appthrust/template-nextjs', ref: 'main' },
@@ -369,6 +378,14 @@ function repositoryFor(appName: string, status: ApplicationSourceRepository['sta
     createdAt: stamp(),
     ...(status === 'ready' ? { repositoryUrl: `https://github.com/acme/${appName}`, defaultBranch: 'main' } : {}),
   }
+}
+
+function registerTemplateRepository(name: string, imagePath: string, template: CreateApplicationSourceRepositoryRequest['template']) {
+  const repository = repositoryFor(name, 'pending', imagePath)
+  if (template) repository.template = template
+  state.githubRepositoryNames.add(name)
+  state.repositories.set(repository.id, repository)
+  return repository
 }
 
 /** 作ったコードから: adoption starts with no Dockerfile at the repository root. */
@@ -468,13 +485,12 @@ function mockPlan(appName: string, publish = true): ApplicationDraftCreationPlan
 function deduplicatePlan(plan: ApplicationDraftCreationPlan): ApplicationDraftCreationPlan {
   const stack = plan.applicationStackRequest!
   const base = stack.application!.name
-  const taken = new Set([...state.stacks.values()].map((item) => item.appName))
-  if (!taken.has(base) && !publishProblem(stack.publish)) return plan
+  if (!applicationTaken(base) && !publishProblem(stack.publish)) return plan
   for (let n = 2; n <= 99; n++) {
     const suffix = `-${n}`
     const name = base.slice(0, 63 - suffix.length).replace(/-+$/, '') + suffix
     const request = { ...stack, application: { ...stack.application, name }, ...(stack.applicationName !== undefined ? { applicationName: name } : {}), ...(stack.publish ? { publish: { ...stack.publish, subdomain: name } } : {}) }
-    if (!taken.has(name) && !publishProblem(request.publish)) return { ...plan, applicationStackRequest: request }
+    if (!applicationTaken(name) && !publishProblem(request.publish)) return { ...plan, applicationStackRequest: request }
   }
   throw new Error('creation plan has no free URL name with suffixes 2 through 99')
 }
@@ -486,7 +502,7 @@ function renameDraftApplication(draft: ApplicationDraft, name: string): Response
   const stack = draft.creationPlan?.applicationStackRequest
   if (!stack) return error(412, 'failed_precondition', 'creationPlan.applicationStackRequest is required to rename the application')
   const publish = stack.publish?.enabled ? { ...stack.publish, subdomain: name } : stack.publish
-  if ([...state.stacks.values()].some((item) => item.appName === name) || publishProblem(publish)) {
+  if (applicationTaken(name) || publishProblem(publish)) {
     return error(409, 'conflict', 'application name or publish URL is already taken', { reason: 'NameTaken' })
   }
   stack.applicationName = name
@@ -882,7 +898,7 @@ function advanceDraft(draft: ApplicationDraft): boolean {
         : step.tool.endsWith('.validate') ? { ...step, status: 'done', finishedAt: now } : step)
       continue
     }
-    if (!plan || !stackRequest || !appName || state.stacks.has(appName)) {
+    if (!plan || !stackRequest || !appName || applicationTaken(appName)) {
       Object.assign(execution, { status: 'failed', finishedAt: now, error: `application '${appName ?? ''}' cannot be created` })
       continue
     }
@@ -931,9 +947,9 @@ function advanceDraft(draft: ApplicationDraft): boolean {
     execution.steps = execution.steps.map((step) => step.tool.startsWith('appthrust.applicationSourceRepository.')
       ? { ...step, status: reused ? 'skipped' : 'done', finishedAt: now }
       : step)
-    const injected = state.stackConflicts.findIndex((conflict) => !conflict.appName || conflict.appName === appName)
-    if (injected !== -1) {
-      const { message, reason } = state.stackConflicts.splice(injected, 1)[0]!
+    const injected = takeStackConflict(appName)
+    if (injected) {
+      const { message, reason } = injected
       // GitHub has finished while the later stack mutation fails.
       if (repository) Object.assign(repository, { status: 'ready', repositoryUrl: `https://github.com/acme/${repository.destination?.repositoryName ?? appName}`, defaultBranch: 'main' })
       Object.assign(execution, { status: 'failed', finishedAt: now, error: message })
@@ -1228,6 +1244,7 @@ function seedPlatform() {
     proposalApply: 'applied' as 'applied' | 'failed',
     access: new Map<string, { value: PublishAccess; pendingReads: number }>(),
     accessReplays: new Map<string, unknown>(),
+    lifecycle: seedLifecycle(),
     stacks: new Map<string, MockStack>(),
     repositories: new Map<string, ApplicationSourceRepository>(),
     drafts: new Map<string, ApplicationDraft>(),
@@ -1326,6 +1343,8 @@ export function advance(): number {
   }
   for (const stack of state.stacks.values()) {
     if (stack.broken || stack.stage === 3) continue
+    const root = state.lifecycle.apps.get(stack.appName)
+    if (root && (root.creation.result.stage !== 'ready' || root.retiring)) continue
     const repository = stack.sourceRepositoryId ? state.repositories.get(stack.sourceRepositoryId) : undefined
     if (repository?.existing && repository.status !== 'ready') {
       // The adopted repository's readiness moves first; the stack waits for it.
@@ -1371,8 +1390,8 @@ export function advance(): number {
 
 // ---------------------------------------------------------------- read models
 
-const webId = (stack: MockStack) => `${stack.appName}-web`
-const dbId = (stack: MockStack) => `${stack.appName}-db`
+const webId = (stack: MockStack) => childId(stack.appName, 'web')
+const dbId = (stack: MockStack) => childId(stack.appName, 'db')
 
 function toStack(stack: MockStack): ApplicationStack {
   return {
@@ -1389,7 +1408,7 @@ function toStack(stack: MockStack): ApplicationStack {
     ...(stack.sourceRepositoryId ? { sourceRepositoryRefName: stack.sourceRepositoryId } : {}),
     imageRef: stack.imageRef,
     state: stack.stage === 0 ? 'PROVISIONING' : 'ACTIVE',
-    ...(stack.stage > 0 ? { applicationId: stack.appName } : {}),
+    ...(stack.stage > 0 || state.lifecycle.apps.has(stack.appName) ? { applicationId: stack.appName } : {}),
     branchId: 'production',
     webComponentId: webId(stack),
     ...(stack.sourceRepositoryId ? { webRepositoryId: stack.sourceRepositoryId } : {}),
@@ -1398,24 +1417,36 @@ function toStack(stack: MockStack): ApplicationStack {
   }
 }
 
-function toApplication(stack: MockStack): Application {
+function toApplication(name: string, stack?: MockStack): Application {
+  const root = state.lifecycle.apps.get(name)
   return {
-    id: stack.appName,
+    id: name,
     projectId: MOCK_PROJECT_ID,
-    name: stack.appName,
+    name,
     defaultBranchId: 'production',
-    status: { phase: stack.broken ? 'degraded' : stack.stage === 3 ? 'healthy' : 'progressing', conditions: [] },
-    sourceKind: 'applicationStack',
-    sourceId: stack.id,
+    status: { phase: stack?.broken ? 'degraded' : stack?.stage === 3 ? 'healthy' : 'progressing', conditions: [] },
+    sourceKind: root ? 'application' : 'applicationStack',
+    sourceId: root ? name : stack?.id,
+    ...(root?.retiring ? { deleting: true } : {}),
     pendingSync: false,
   }
+}
+
+function applications(): Application[] {
+  const result: Application[] = []
+  for (const stack of state.stacks.values()) {
+    if (stack.stage > 0 && !state.lifecycle.apps.has(stack.appName)) result.push(toApplication(stack.appName, stack))
+  }
+  // An Application-first launch is visible before its Stack, and survives a detach.
+  for (const [name, root] of state.lifecycle.apps) result.push(toApplication(name, root.stack))
+  return result
 }
 
 function toPublish(stack: MockStack): Publish {
   const phase = stack.stage === 1 ? 'service_creating' : stack.stage === 2 ? 'dns_propagating' : 'succeeded'
   const policy = state.access.get(webId(stack))
   const access = policy ? { ...policy.value } : { mode: 'Public' as const }
-  if (policy && policy.pendingReads-- <= 0) delete access.pending
+  if (policy && access.pending && policy.pendingReads-- <= 0) delete access.pending
   return {
     id: webId(stack),
     projectId: MOCK_PROJECT_ID,
@@ -1572,6 +1603,14 @@ const registryConnections: RegistryConnection[] = [
 
 let state = seedPlatform()
 
+/** The Console's deletion guard can only inspect the caller's public receipt,
+ * including after the Application disappears. Never return the stored plan. */
+export function mockLifecycleReceipt(id: string) {
+  const receipt = state.lifecycle.receipts.get(id)
+  if (!receipt || !mockLifecycleAccess().member || receipt.subject !== mockSubject()) return undefined
+  return { subject: receipt.subject, result: receipt.result }
+}
+
 /** The creation tool registry includes the same availability reason as the mutation gates. */
 function creationTools(): ApplicationDraftCreationToolRegistryResponse {
   const tool = (name: ApplicationDraftCreationToolRegistryResponse['tools'][number]['tool'], stage: 'validate' | 'create' | 'observe') => ({
@@ -1658,9 +1697,11 @@ function turnMutation(draft: ApplicationDraft, turn: ApplicationDraftConversatio
 
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
+const applicationTaken = (name: string) => state.stacks.has(name) || state.lifecycle.apps.has(name)
+
 function nameProblem(name: string | undefined): string | undefined {
   if (!name || name.length > 63 || !DNS_LABEL.test(name)) return `'${name ?? ''}' is not a valid DNS label`
-  if (state.stacks.has(name)) return `application '${name}' already exists`
+  if (applicationTaken(name)) return `application '${name}' already exists`
   return undefined
 }
 
@@ -1687,6 +1728,18 @@ function publishProblem(publish: CreateApplicationStackRequest['publish'], ownSt
   return undefined
 }
 
+// A pending private launch cannot be replaced through the ordinary publish
+// routes. Subsequent changes use the Platform grant, not Console ownership.
+function publishRefusal(stack: MockStack): Response | undefined {
+  const root = state.lifecycle.apps.get(stack.appName)
+  if (!root) return
+  const access = mockLifecycleAccess()
+  if (!access.member || (!access.canManageProject && root.creation.subject !== mockSubject())) {
+    return error(403, 'forbidden', 'Application publication permission is required')
+  }
+  if (root.creation.result.stage !== 'ready' || root.retiring) return error(409, 'conflict', 'Application lifecycle in progress')
+}
+
 function publishHost(body: CreateApplicationStackRequest, name: string): string {
   const publish = body.publish
   if (!publish?.enabled) return ''
@@ -1696,12 +1749,46 @@ function publishHost(body: CreateApplicationStackRequest, name: string): string 
     : publish.customDomain
 }
 
+function takeStackConflict(name: string) {
+  const index = state.stackConflicts.findIndex((conflict) => !conflict.appName || conflict.appName === name)
+  return index === -1 ? undefined : state.stackConflicts.splice(index, 1)[0]
+}
+
+function registerStack(name: string, body: CreateApplicationStackRequest) {
+  const source = body.source
+  const repository = source.kind === 'application-source-repository' ? state.repositories.get(source.sourceRepositoryId) : undefined
+  const stack = newStack(name, {
+    templateId: body.templateId,
+    sourceKind: source.kind,
+    host: publishHost(body, name),
+    publishPath: body.publish?.path ?? '/',
+    ...(source.kind === 'application-source-repository'
+      ? {
+          sourceRepositoryId: source.sourceRepositoryId,
+          ...(repository ? { imageRef: `${repository.image.imagePath}:${repository.image.tagFilter ?? ''}` } : {}),
+        }
+      : { imageRef: 'imageRef' in source ? source.imageRef : '', sourceKind: 'sample-image' as const }),
+  })
+  state.stacks.set(stack.id, stack)
+  return stack
+}
+
+const lifecyclePlatform = {
+  projectId: MOCK_PROJECT_ID, domain: BASE_DOMAIN, definitions, state: () => state,
+  json, error, stamp, prepareNewRepository, rejected, githubRepositoryExists, nameProblem, publishProblem,
+  registerTemplateRepository, takeStackConflict, registerStack, childId, webId, dbId,
+}
+export type MockLifecyclePlatform = typeof lifecyclePlatform
+
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Response | Promise<Response>
 
 const P = '/api/v1/projects/([^/]+)'
 const APP_COMPONENT = `${P}/applications/([^/]+)/branches/([^/]+)/components/([^/]+)`
 
-const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
+export type MockRoute = [method: string, pattern: RegExp, handler: Handler]
+
+const routes: MockRoute[] = [
+  ...mockLifecycleRoutes(lifecyclePlatform),
   ['GET', new RegExp(`^${P}/releases$`), () => json(list([...state.stacks.values()].flatMap((stack) => stack.releases.map((item) => ({ ...toRelease(stack, item), projectId: MOCK_PROJECT_ID })))))],
   ['POST', new RegExp(`^${P}/dev-workspaces$`), async (m, request) => {
     if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot create workspaces')
@@ -2043,9 +2130,7 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
       const problem = nameProblem(name)
       if (problem || !name) return error(409, 'conflict', problem ?? 'invalid')
       if (state.githubRepositoryNames.has(name)) return githubRepositoryExists(name)
-      state.githubRepositoryNames.add(name)
-      const repository = repositoryFor(name, 'pending', prepared.imagePath)
-      state.repositories.set(repository.id, repository)
+      const repository = registerTemplateRepository(name, prepared.imagePath, body.template)
       return json(mutation('ApplicationSourceRepository', repository.id, repository), 202)
     },
   ],
@@ -2606,26 +2691,9 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
       const name = body?.application?.name
       const problem = !body ? 'invalid request' : nameProblem(name)
       if (problem || !body || !name) return error(409, 'conflict', problem ?? 'invalid')
-      const injected = state.stackConflicts.findIndex((conflict) => !conflict.appName || conflict.appName === name)
-      if (injected !== -1) {
-        const { message, reason } = state.stackConflicts.splice(injected, 1)[0]!
-        return error(409, 'conflict', message, reason ? { reason } : undefined)
-      }
-      const source = body.source
-      const repository = source.kind === 'application-source-repository' ? state.repositories.get(source.sourceRepositoryId) : undefined
-      const stack = newStack(name, {
-        templateId: body.templateId,
-        sourceKind: source.kind,
-        host: publishHost(body, name),
-        publishPath: body.publish?.path ?? '/',
-        ...(source.kind === 'application-source-repository'
-          ? {
-              sourceRepositoryId: source.sourceRepositoryId,
-              ...(repository ? { imageRef: `${repository.image.imagePath}:${repository.image.tagFilter ?? ''}` } : {}),
-            }
-          : { imageRef: 'imageRef' in source ? source.imageRef : '', sourceKind: 'sample-image' as const }),
-      })
-      state.stacks.set(stack.id, stack)
+      const injected = takeStackConflict(name)
+      if (injected) return error(409, 'conflict', injected.message, injected.reason ? { reason: injected.reason } : undefined)
+      const stack = registerStack(name, body)
       const resource = { ...toStack(stack), applicationId: name, branchId: 'production', branch: { applicationId: name, branchId: 'production', management: { source: 'applicationStack', mutableFields: [] }, state: 'pending' } }
       return json(mutation('ApplicationStack', stack.id, resource), 202)
     },
@@ -2640,6 +2708,7 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
       if (referencing.length > 0) {
         return error(409, 'conflict', 'source repository is referenced by an application stack', { reason: 'referenced_by_stack', stackIds: referencing })
       }
+      if ([...state.lifecycle.apps.values()].some((root) => root.source === repository)) return error(409, 'conflict', 'the Application owns this registration')
       // Like the platform, the GitHub repository itself stays (its name remains taken).
       state.repositories.delete(repository.id)
       return json(mutation('ApplicationSourceRepository', repository.id, repository), 202)
@@ -2651,6 +2720,7 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
     (m) => {
       const stack = state.stacks.get(m[2]!)
       if (!stack) return error(404, 'not_found', 'stack not found')
+      if (state.lifecycle.apps.has(stack.appName)) return error(409, 'conflict', 'use Application retirement or detach for this Stack')
       // Like the platform, the source repository binding stays until it is deleted on its own.
       state.stacks.delete(stack.id)
       return json(mutation('ApplicationStack', stack.id, { id: stack.id, deleted: true }), 202)
@@ -2659,7 +2729,7 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
   [
     'GET',
     new RegExp(`^${P}/applications$`),
-    () => json(list([...state.stacks.values()].filter((stack) => stack.stage > 0).map(toApplication))),
+    () => json(list(applications())),
   ],
   [
     'GET',
@@ -2674,6 +2744,8 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
       const body = await request.json() as { applicationId: string; branchId: string; componentId: string; destination: { type: string }; customDomain?: string; hostnamePattern?: 'wildcard' | 'apex'; subdomain?: string; idempotencyKey?: string }
       const stack = state.stacks.get(body.applicationId)
       if (!stack || body.branchId !== 'production' || body.componentId !== webId(stack)) return error(404, 'not_found', 'production web component not found')
+      const refusal = publishRefusal(stack)
+      if (refusal) return refusal
       const problem = publishProblem({ enabled: true, customDomain: body.customDomain, hostnamePattern: body.hostnamePattern, subdomain: body.subdomain }, stack.id)
       // Like the platform: another publish holding the URL is 409 publish_url_conflict.
       if (problem === PUBLISH_URL_TAKEN) return error(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' })
@@ -2691,6 +2763,8 @@ const routes: Array<[method: string, pattern: RegExp, handler: Handler]> = [
       if (state.accessForbidden || state.role === 'Viewer') return error(403, 'forbidden', 'Team Editor is required')
       const stack = [...state.stacks.values()].find((item) => webId(item) === m[2] && item.stage > 0)
       if (!stack) return error(404, 'not_found', 'publish not found')
+      const refusal = publishRefusal(stack)
+      if (refusal) return refusal
       const key = request.headers.get('Idempotency-Key')
       if (!key) return error(400, 'invalid_argument', 'Idempotency-Key is required')
       const replay = state.accessReplays.get(`${m[2]}:${key}`)

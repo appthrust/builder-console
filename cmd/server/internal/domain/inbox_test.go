@@ -9,7 +9,7 @@ func TestDeriveInbox(t *testing.T) {
 	at := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
 	actor := Actor{PersonID: "owner"}
 	apps := []App{
-		{ID: "first", Slug: "first", Group: AppGroup{Path: "sales"}, Owners: []Person{{ID: "owner"}}},
+		{ID: "first", Slug: "first", Group: AppGroup{ID: "sales", Path: "sales"}, ManagementGroupID: "sales", Owners: []Person{{ID: "owner"}}},
 		{ID: "second", Owners: []Person{{ID: "owner"}}},
 		{ID: "zero", Owners: []Person{{ID: "owner"}}},
 		{ID: "not-maintained"},
@@ -30,13 +30,16 @@ func TestDeriveInbox(t *testing.T) {
 	if len(items) != 4 {
 		t.Fatalf("items = %+v", items)
 	}
-	for i, want := range []struct{ kind, app string; count int }{{"accessRequest", "second", 1}, {"accessRequest", "first", 2}, {"feedback", "second", 1}, {"feedback", "first", 1}} {
+	for i, want := range []struct {
+		kind, app string
+		count     int
+	}{{"accessRequest", "second", 1}, {"accessRequest", "first", 2}, {"feedback", "second", 1}, {"feedback", "first", 1}} {
 		got := items[i]
 		if got.Kind != want.kind || got.App.ID != want.app || got.Count != want.count {
 			t.Fatalf("item %d = %+v, want %+v", i, got, want)
 		}
 	}
-	if items[1].App.Path != "sales/first" || !items[1].Since.Equal(at.Add(time.Minute)) || !items[3].Since.Equal(at.Add(time.Hour)) {
+	if items[0].App.Path != "-/personal/second" || items[1].App.Path != "sales/first" || !items[1].Since.Equal(at.Add(time.Minute)) || !items[3].Since.Equal(at.Add(time.Hour)) {
 		t.Fatalf("incorrect app path or latest activity: %+v", items)
 	}
 	if empty := DeriveInbox(actor, apps, nil); empty == nil || len(empty) != 0 {

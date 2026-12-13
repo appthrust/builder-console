@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { knownValue } from '../../model/contracts/build'
+import type { LifecyclePlan } from '../../api/lifecycle'
 import type { SourceRepositoryRequest, StackRequest } from '../../model/contracts/catalog'
 import type { BusinessApp } from '../../model/contracts/console'
 import { initialValues, type CreateValues } from './form'
@@ -18,7 +19,8 @@ export interface CreateSession {
   failure?: { message: string }
 }
 
-const phases = z.enum(['draft', 'source', 'checking', 'platform', 'bind'])
+const phases = z.enum(['draft', 'source', 'checking', 'platform', 'bind', 'waiting', 'application', 'stack', 'access', 'cancelling'])
+const stages = z.enum(['pending', 'application', 'source', 'stack', 'access', 'ready', 'blocked', 'cancelling', 'cancelled', 'deleting', 'deleted'])
 const origin = z.object({ appName: z.string(), kind: z.enum(['template', 'existing']), repository: z.string().optional(), templateId: z.string().optional() })
 const binding = z.object({ repository: z.string(), image: z.string().optional(), revision: z.string().optional(), connectionId: z.string().optional() })
 const provenance = z.enum(['created', 'found'])
@@ -67,6 +69,19 @@ const sessionSchema = z.object({
     candidate: candidate.optional(),
     // Hits the user said are not theirs, each for its resource kind and the attempt (key) it was rejected for.
     notMine: z.array(z.object({ key: z.string().optional(), candidate })).optional(),
+    // A launch's draft create without a readable answer stays held across reloads: no second create, no pick by name.
+    draftUnknown: z.boolean().optional(),
+    // A lifecycle launch: its exact request and key until an answer names the operation (a reload resends exactly
+    // that), then the operation it goes on with, and a continuation whose answer was lost (resent under its key).
+    lifecycle: z.object({
+      appName: z.string(),
+      plan: sentRequest<LifecyclePlan>().optional(), fingerprint: z.string().optional(), clientRequestId: z.string().optional(),
+      key: z.string().optional(), sentAt: z.string().optional(),
+      operationId: z.string().optional(), linked: z.boolean().optional(), stage: stages.optional(),
+      applicationId: z.string().optional(), sourceRepositoryId: z.string().optional(), stackId: z.string().optional(),
+      continuation: z.object({ action: z.enum(['resume', 'cancel']), key: z.string() }).optional(),
+      cancelRequested: z.boolean().optional(), held: z.boolean().optional(), bindSent: z.boolean().optional(),
+    }).optional(),
   }),
   phase: phases.optional(),
   failure: z.object({ message: z.string() }).optional(),
@@ -81,14 +96,21 @@ export function readCreateSession(draftId?: string, storage?: Pick<Storage, 'get
   } catch { return undefined }
 }
 
-export function saveCreateSession(session: CreateSession, storage?: Pick<Storage, 'setItem'>): void {
+/**
+ * Whether the session was saved. Storage is optional for most attempts (the in-memory one still owns its progress);
+ * a lifecycle launch sends a write only once what makes it safe to repeat is saved (launch.ts `save`).
+ */
+export function saveCreateSession(session: CreateSession, storage?: Pick<Storage, 'setItem'>): boolean {
   try {
     const target = storage ?? sessionStorage
     const raw = JSON.stringify(session)
     target.setItem(`builder-console:create:${session.progress.draft?.id ?? 'new'}`, raw)
     // Reloading /new without ?resume must recover the current attempt too.
     target.setItem('builder-console:create:new', raw)
-  } catch { /* Storage is optional; the in-memory attempt still owns its progress. */ }
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function clearCreateSession(draftId?: string, storage?: Pick<Storage, 'removeItem'>): void {
@@ -106,13 +128,15 @@ export function clearCreateSession(draftId?: string, storage?: Pick<Storage, 're
  * so the user chooses the audience before anything is written.
  */
 export function restoreCreateDraft(draft: BusinessApp, saved?: CreateSession): CreateSession {
-  const values = saved?.values ?? initialValues(draft.group.id)
+  // A draft without a group resumes as 自分だけ ('').
+  const groupId = draft.group?.id ?? ''
+  const values = saved?.values ?? initialValues(groupId)
   const progress = { ...saved?.progress, draft }
   const entry = values.entry
   const scope = knownValue(draft.share.scope)
   return {
     version: 1,
-    values: { ...values, entry, displayName: draft.displayName, description: draft.description, tags: draft.tags, groupId: draft.group.id, urlName: draft.slug, scope: scope ?? 'private', shareGroupIds: draft.share.groupIds },
+    values: { ...values, entry, displayName: draft.displayName, description: draft.description, tags: draft.tags, groupId, urlName: draft.slug, scope: scope ?? 'private', shareGroupIds: draft.share.groupIds },
     progress,
     // A draft with a known origin resumes at confirmation. Never guess how an unknown draft was made.
     step: !entry ? 'start' : scope ? 'confirm' : 'share',

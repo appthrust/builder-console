@@ -79,7 +79,8 @@ export function groupDirectory(
     .map((group) => {
       const children = groups.filter((child) => child.parentId === group.id).sort((a, b) => a.name.localeCompare(b.name, 'ja'))
       const prefix = `${group.path}/`
-      const apps = finishedEntries.filter((entry) => entry.group.path === group.path || entry.group.path.startsWith(prefix))
+      // An app without a group belongs to no department card.
+      const apps = finishedEntries.filter((entry) => entry.group !== undefined && (entry.group.path === group.path || entry.group.path.startsWith(prefix)))
       const shownChildren = children.slice(0, maxChildren)
       return {
         group,

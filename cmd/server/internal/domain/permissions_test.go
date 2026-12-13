@@ -30,7 +30,7 @@ func TestCapabilities(t *testing.T) {
 			if tc.role != "" {
 				actor.ShareGroupIDs = []string{"child"}
 			}
-			app := App{Group: AppGroup{ID: "child"}, Owners: []Person{{ID: "owner"}}, Share: SharePolicy{Scope: tc.share, GroupIDs: []string{"child"}}, Contribution: ContributionPolicy{Scope: tc.contribution}}
+			app := App{Group: AppGroup{ID: "child"}, ManagementGroupID: "child", Owners: []Person{{ID: "owner"}}, Share: SharePolicy{Scope: tc.share, GroupIDs: []string{"child"}}, Contribution: ContributionPolicy{Scope: tc.contribution}}
 			if tc.invited {
 				app.Share.ExtraPersonIDs = []string{tc.person}
 			}
@@ -41,9 +41,28 @@ func TestCapabilities(t *testing.T) {
 	}
 }
 
+func TestPersonalDepartmentNeverGrantsCapabilities(t *testing.T) {
+	stack := "stack"
+	app := App{ID: "desk", StackID: &stack, Owners: []Person{{ID: "owner"}}}
+	app.SetCreationDefaults()
+	actor := Actor{PersonID: "manager", Roles: Roles{CanCreateApps: true}, GroupRoles: map[string]string{"": "manager", "sales": "manager"}}
+	if actor.DirectoryVisible(app) || Capabilities(actor, app) != (Permissions{}) {
+		t.Fatal("an empty group must not grant personal access")
+	}
+	app.Group = AppGroup{ID: "sales", Path: "sales"}
+	if actor.DirectoryVisible(app) || Capabilities(actor, app) != (Permissions{}) {
+		t.Fatal("department assignment must not grant visibility or management")
+	}
+	app.Share = SharePolicy{Scope: "group", GroupIDs: []string{"sales"}}
+	actor.ShareGroupIDs = []string{"sales"}
+	if !actor.DirectoryVisible(app) || Capabilities(actor, app) != (Permissions{Use: true, Comment: true}) {
+		t.Fatal("explicit sharing must grant only viewer capabilities")
+	}
+}
+
 func TestCapabilitiesEffectiveMembership(t *testing.T) {
 	actor := NewActor("person", Roles{CanCreateApps: true}, []string{"parent", "child"}, []Group{{ID: "parent", Path: "parent"}, {ID: "child", Path: "parent/child"}})
-	app := App{Group: AppGroup{ID: "child"}, Share: SharePolicy{Scope: "group", GroupIDs: []string{"child"}}, Contribution: ContributionPolicy{Scope: "group"}}
+	app := App{Group: AppGroup{ID: "child"}, ManagementGroupID: "child", Share: SharePolicy{Scope: "group", GroupIDs: []string{"child"}}, Contribution: ContributionPolicy{Scope: "group"}}
 	if !Capabilities(actor, app).Propose {
 		t.Fatal("effective inherited membership must permit proposals")
 	}

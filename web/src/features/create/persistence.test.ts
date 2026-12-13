@@ -6,7 +6,7 @@ import { clearCreateSession, readCreateSession, restoreCreateDraft, saveCreateSe
 const person = { id: 'p1', subject: 's1', pending: false, displayName: '山田', email: 'yamada@example.test', avatarVersion: null }
 /** The console app as `GET /api/console/apps/{id}` answers it. */
 const wireDraft = {
-  id: 'app-draft', slug: 'stock', displayName: '在庫管理', description: '備品の在庫', icon: '', tags: ['備品'], guide: '', capabilities: [], screenshots: [],
+  id: 'app-draft', slug: 'stock', path: 'sales/stock', displayName: '在庫管理', description: '備品の在庫', icon: '', tags: ['備品'], guide: '', capabilities: [], screenshots: [],
   group: { id: 'sales', path: 'sales', name: '営業部' }, owners: [person], createdBy: person,
   stackId: null, appName: 'stock', share: { scope: 'group', groupIds: ['sales'], extraPersonIds: [] },
   createdAt: '2026-10-07T00:00:00Z', updatedAt: '2026-10-07T00:00:00Z', ...appWireDefaults,

@@ -187,11 +187,13 @@ describe('bindCreatedConsoleApp', () => {
 
   test('a slug conflict cannot adopt a same-slug record from another group or another owner', async () => {
     const h = harness()
-    // Created where Yamada belongs (a new app goes only there), then moved: the same owner's record in another group.
-    const otherGroup = await h.api.updateApp((await h.api.createApp(input)).id, { groupId: 'g-sales-east' })
+    // Sato belongs to both groups. Keep an owned draft with the same slug
+    // in the other group, and Suzuki's draft in the requested group.
+    await fetchConsole('/api/console/__mock/caller', { method: 'POST', body: JSON.stringify({ personId: 'p-sato', role: 'Editor' }) })
+    const otherGroup = await h.api.createApp({ ...input, groupId: 'g-sales-east' })
     await fetchConsole('/api/console/__mock/caller', { method: 'POST', body: JSON.stringify({ personId: 'p-suzuki', role: 'Editor' }) })
     const otherOwner = await h.api.createApp(input)
-    await fetchConsole('/api/console/__mock/caller', { method: 'POST', body: JSON.stringify({ personId: 'p-yamada', role: 'Editor' }) })
+    await fetchConsole('/api/console/__mock/caller', { method: 'POST', body: JSON.stringify({ personId: 'p-sato', role: 'Editor' }) })
     await expect(h.run()).rejects.toMatchObject({ status: 409, code: 'slug_taken' })
     expect(h.apps.bind).not.toHaveBeenCalled()
     expect(h.savedIds).toEqual([])

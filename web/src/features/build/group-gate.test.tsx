@@ -64,11 +64,12 @@ test('creation resolves the current group only when the caller belongs to it, el
   expect(resolveBuildGroup({ effectiveGroupIds: [] }, groups, other)).toBeUndefined()
 })
 
-async function renderPage(path: '/new' | '/-/build/draft-1' | '/-/excel2app', hasGroup: boolean, availability?: Partial<ApplicationDraftCreationToolRegistryResponse>) {
+/** `requireDepartment`: the Project requires a group for new apps (the default here); false offers 自分だけ from a ひな形. */
+async function renderPage(path: '/new' | '/-/build/draft-1' | '/-/excel2app', hasGroup: boolean, availability?: Partial<ApplicationDraftCreationToolRegistryResponse>, requireDepartment = true) {
   const [{ BuildPage }, { NewAppPage }, { Excel2AppPage }] = await Promise.all([import('./build-page'), import('../create/new-app-page'), import('../excel2app/page')])
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const [me, groups] = await Promise.all([gateway.console(meContract, undefined), gateway.console(groupsContract, undefined)])
-  const caller = { ...me, canCreateApps: true, effectiveGroupIds: hasGroup ? [groups[0]!.id] : [] }
+  const caller = { ...me, canCreateApps: true, effectiveGroupIds: hasGroup ? [groups[0]!.id] : [], requireDepartment }
   client.setQueryData(consoleKeys.me, caller)
   client.setQueryData(consoleKeys.groups, groups)
   if (path === '/new') {
@@ -149,6 +150,22 @@ test('a no-group caller can start no creation entry on /new, Excel included, and
   for (const template of templates) expect(template[1]).toContain('disabled=""')
   // The Excel entry is not a link: following it would make a Platform draft on the first upload.
   expect(html).not.toContain(`href="${paths.excel2app()}"`)
+})
+
+test('where a group is optional, a no-group caller starts only from a ひな形 (自分だけ); AI, Excel and the other entries stay closed', async () => {
+  const html = await renderPage('/new', false, undefined, false)
+  // Nothing blocks the page as a whole: the ひな形 entries open.
+  expect(html).not.toContain('data-testid="create-no-group"')
+  const buttons = [...html.matchAll(/<button\b([^>]*)>(.*?)<\/button>/gs)]
+  const templates = buttons.filter((match) => match[1]?.includes('data-testid="template-'))
+  expect(templates.length).toBeGreaterThan(0)
+  expect(templates.some((template) => !template[1]?.includes('disabled=""'))).toBe(true)
+  // Build sessions, customization, existing code and Excel keep needing a group, and say why.
+  for (const label of [copy.create.start.build, createText.customizeWithAi, copy.create.start.upload.title]) {
+    for (const match of buttons.filter((button) => button[2]?.includes(label))) expect({ label, disabled: match[1]?.includes('disabled=""') }).toEqual({ label, disabled: true })
+  }
+  expect(html).not.toContain(`href="${paths.excel2app()}"`)
+  expect(html).toContain(createText.personal.templateOnly)
 })
 
 test('a member opens the Excel entry from /new as a link, without the group notice', async () => {

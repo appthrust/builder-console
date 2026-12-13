@@ -37,6 +37,7 @@ import {
   type AppListInput,
   type ContributionInput,
   type DirectoryAppsInput,
+  type RetiredAppInput,
   type UpdateAppInput,
 } from '../contracts/console/operations'
 import { conversationSettingApi } from '../conversation-setting'
@@ -199,6 +200,8 @@ export const markCommentsSeen = (appId: string): Promise<void> => apiGateway.con
 // state back instead of resending.
 export const updateApp = (appId: string, input: UpdateAppInput): Promise<BusinessApp> => apiGateway.console(updateAppContract, { appId, input })
 export const removeApp = (appId: string): Promise<void> => apiGateway.console(removeAppContract, appId)
+/** Removes the record of an app bound to its Platform Application, citing the retirement that deleted it. */
+export const removeRetiredApp = (input: RetiredAppInput): Promise<void> => apiGateway.console(removeAppContract, input)
 /** Registered people matching a name or email. */
 export const searchPeople = (q: string): Promise<Person[]> => apiGateway.console(peopleContract, { q })
 /** Pre-registers a person by email; 409 when the email is known. */

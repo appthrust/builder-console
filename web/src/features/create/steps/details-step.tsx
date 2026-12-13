@@ -6,9 +6,13 @@ import { useState, type KeyboardEvent } from 'react'
 import type { GroupNode } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
 import { appUrl, isValidAppName } from '../../../model/create'
-import { Button, Field, GroupSelect, TextInput } from '../../../ui'
-import { detailsSchema, firstError, syncUrlName, type CreateFormApi } from '../form'
+import { Button, Field, Select, TextInput } from '../../../ui'
+import { text } from '../copy'
+import { detailsSchema, firstError, ownerGroupError, syncUrlName, type CreateFormApi } from '../form'
 import { RepositoryPicker } from './repository-picker'
+
+/** The select's value for 自分だけ: a Radix select item cannot carry the form's '' (no group). */
+const PERSONAL_CHOICE = '-personal'
 
 /** A URL name someone already uses: found by the Step 1 check, or `reported` by a failed create. */
 export interface TakenUrlName {
@@ -23,6 +27,7 @@ export function DetailsStep({
   projectId,
   sourceConnectionId,
   groups,
+  personalAllowed,
   domain,
   nameTaken,
   checkingName,
@@ -33,6 +38,8 @@ export function DetailsStep({
   sourceConnectionId: string | undefined
   /** Depth-first tree of the groups the caller belongs to: a new app goes only into one of them. */
   groups: GroupNode[]
+  /** 自分だけ (no group) is offered: a ひな形, in a Project that does not require a group (`ownerChoiceAllowed`). */
+  personalAllowed: boolean
   /** Publish domain; undefined while unknown. */
   domain: string | undefined
   nameTaken: TakenUrlName | undefined
@@ -113,17 +120,21 @@ export function DetailsStep({
             )}
           </form.Field>
 
-      <form.Field name="groupId" validators={{ onChange: detailsSchema.shape.groupId }}>
+      <form.Field name="groupId" validators={{ onChange: ({ value }) => ownerGroupError(value, personalAllowed) }}>
         {(field) => {
           const error = firstError(field.state.meta.errors)
+          const personal = personalAllowed && !field.state.value
           return (
-            <Field id="create-group" label={copy.create.details.group} hint={copy.create.details.groupHint} error={error} required>
-              <GroupSelect
+            <Field id="create-group" label={copy.create.details.group} hint={personal ? text.personal.hint : copy.create.details.groupHint} error={error} required={!personalAllowed}>
+              <Select
                 id="create-group"
-                groups={groups}
-                value={field.state.value || undefined}
-                onChange={(groupId) => field.handleChange(groupId)}
-                disabled={groups.length === 0}
+                value={personal ? PERSONAL_CHOICE : field.state.value || undefined}
+                onChange={(choice) => field.handleChange(choice === PERSONAL_CHOICE ? '' : choice)}
+                options={[
+                  ...(personalAllowed ? [{ value: PERSONAL_CHOICE, label: text.personal.option }] : []),
+                  ...groups.map((group) => ({ value: group.id, label: group.name, indent: group.depth })),
+                ]}
+                disabled={groups.length === 0 && !personalAllowed}
                 invalid={Boolean(error)}
                 className="max-w-sm"
               />

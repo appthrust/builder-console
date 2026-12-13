@@ -15,7 +15,7 @@ import { joinBusinessTemplates, type BusinessTemplate } from '../templates'
 
 export type EntryBlocks = Record<CreateEntry, string | undefined>
 
-export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
+export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
   form: CreateFormApi
   disabled: boolean
   loading: boolean
@@ -34,6 +34,8 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
    * every entry here, the Excel one too, is unavailable and does not repeat it.
    */
   groupNotice?: string
+  /** Excel needs a group the caller belongs to (no 自分だけ), also where a ひな形 can go on without one. */
+  excelBlocked?: boolean
   setupLink: boolean
   catalog: TemplateSummary[]
   codexAvailable: boolean
@@ -84,7 +86,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
       </div>
 
       {/* Excel makes its draft on the first upload, so without a group it does not open at all. */}
-      {groupNotice ? (
+      {groupNotice || excelBlocked ? (
         <button type="button" disabled data-testid="create-excel2app" className="flex w-full cursor-not-allowed items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 text-left opacity-60">{excelEntry}</button>
       ) : (
         <HrefLink href={paths.excel2app()} data-testid="create-excel2app" className="flex w-full items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 text-left hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-accent">{excelEntry}</HrefLink>

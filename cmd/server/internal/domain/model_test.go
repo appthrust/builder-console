@@ -57,7 +57,7 @@ func TestVisibilityAndAuthorizationDecisions(t *testing.T) {
 	owner := NewActor("owner", Roles{}, nil, tree)
 	admin := NewActor("admin", Roles{IsConsoleAdmin: true, CanCreateApps: true}, nil, tree)
 	outsider := NewActor("outsider", Roles{}, nil, tree)
-	app := App{Group: AppGroup{ID: "leaf"}, Owners: []Person{{ID: "owner"}}, Share: SharePolicy{Scope: "private"}}
+	app := App{Group: AppGroup{ID: "leaf"}, ManagementGroupID: "leaf", Owners: []Person{{ID: "owner"}}, Share: SharePolicy{Scope: "private"}}
 	if member.Visible(app) || manager.Visible(app) || outsider.Visible(app) || !owner.Visible(app) || !admin.Visible(app) {
 		t.Fatal("private visibility must not grant managers a read bypass")
 	}
@@ -226,7 +226,7 @@ func TestAppBound(t *testing.T) {
 }
 
 func TestDeleteCommentPermission(t *testing.T) {
-	app := App{Group: AppGroup{ID: "leaf"}, Owners: []Person{{ID: "owner"}}, Share: SharePolicy{Scope: "company"}}
+	app := App{Group: AppGroup{ID: "leaf"}, ManagementGroupID: "leaf", Owners: []Person{{ID: "owner"}}, Share: SharePolicy{Scope: "company"}}
 	comment := AppComment{Author: Person{ID: "author"}}
 	for _, tc := range []struct {
 		name  string
@@ -331,8 +331,8 @@ func TestDirectoryEntryJSON(t *testing.T) {
 		ID: "app", Slug: "estimates", DisplayName: "見積作成", Description: "見積書を作る", Icon: "file",
 		Tags: []string{"営業"}, Capabilities: []string{"PDF で出せる"}, Guide: "開ける人向けの説明",
 		Screenshots: []Screenshot{{ID: "shot", Caption: "見積画面", Width: 640, Height: 480}},
-		Group:       AppGroup{ID: "group", Path: "sales/east", Name: "東日本"},
-		Owners:      []Person{{ID: "owner"}}, AppName: &appName, StackID: &stackID,
+		Group:       AppGroup{ID: "group", Path: "sales/east", Name: "東日本"}, ManagementGroupID: "group",
+		Owners: []Person{{ID: "owner"}}, AppName: &appName, StackID: &stackID,
 		Share: SharePolicy{Scope: "private", ExtraPersonIDs: []string{"viewer"}}, CreatedBy: Person{ID: "creator"},
 		CreatedAt: at, UpdatedAt: at.Add(time.Hour),
 	}

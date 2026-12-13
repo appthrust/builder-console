@@ -1,9 +1,9 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { useMemo } from 'react'
-import { buildGroupTree, flattenGroupTree, isUnknownPerson, type BusinessApp, type Person } from '../../../model/contracts/console'
-import { consoleKeys, useGroups } from '../../../api/queries/console'
+import { useMemo, useState } from 'react'
+import { buildGroupTree, flattenGroupTree, isUnknownPerson, managementGroupName, type BusinessApp, type Person } from '../../../model/contracts/console'
+import { consoleKeys, useGroups, useMe } from '../../../api/queries/console'
 import { copy } from '../../../copy'
 import { movePerson } from '../../../model/access'
 import { knownShare } from '../../../model/share'
@@ -13,10 +13,21 @@ import { ensurePerson, useUpdateApp } from '../mutations'
 import { PersonSearch, SaveRow, SettingsCard } from './parts'
 import { UnconfirmedNotice, useWriteConfirmation } from '../notices'
 
-/** 所属グループ (moving changes the page URL) and 担当者 (directory search to add). */
+/**
+ * 所属グループ and 担当者 (directory search to add). The department goes only to a group the caller belongs to (the
+ * current one stays listed so it shows); it never changes who manages the app (`managementGroupId`, shown here) or
+ * who can open it. Moving changes the page URL unless the app was born without one (`-/personal/<id>`).
+ */
 export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: boolean }) {
   const groups = useGroups().data
-  const flatGroups = useMemo(() => flattenGroupTree(buildGroupTree(groups)), [groups])
+  const me = useMe().data
+  const choices = useMemo(() => {
+    const effective = new Set(me.effectiveGroupIds)
+    return flattenGroupTree(buildGroupTree(groups.filter((group) => effective.has(group.id) || group.id === app.group?.id)))
+  }, [groups, me.effectiveGroupIds, app.group?.id])
+  const managing = managementGroupName(app, groups)
+  // The path before the move, to say whether the page URL changed with it.
+  const [movedFrom, setMovedFrom] = useState<string>()
   const queryClient = useQueryClient()
   const move = useUpdateApp(app)
   const owners = useUpdateApp(app)
@@ -35,9 +46,12 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
   const reachable = app.owners.filter((owner): owner is Person => !isUnknownPerson(owner))
 
   const form = useForm({
-    defaultValues: { groupId: app.group.id },
+    // '' = no department yet: nothing to save until a group is chosen (a department is never removed here).
+    defaultValues: { groupId: app.group?.id ?? '' },
     onSubmit: ({ value, formApi }) => {
-      move.mutate({ groupId: value.groupId }, { onSuccess: (updated) => formApi.reset({ groupId: updated.group.id }) })
+      if (!value.groupId) return
+      setMovedFrom(app.path)
+      move.mutate({ groupId: value.groupId }, { onSuccess: (updated) => formApi.reset({ groupId: updated.group?.id ?? '' }) })
     },
   })
   const dirty = useStore(form.store, (state) => state.isDirty)
@@ -55,22 +69,29 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
       >
         <form.Field name="groupId">
           {(field) => (
-            <Field id="settings-group" label={copy.app.settings.group}>
+            <Field id="settings-group" label={copy.app.settings.group} hint={canEdit ? text.settings.groupMembersOnly : undefined}>
               <GroupSelect
                 id="settings-group"
-                groups={flatGroups}
-                value={field.state.value}
+                groups={choices}
+                value={field.state.value || undefined}
                 onChange={(groupId) => field.handleChange(groupId)}
                 disabled={!canEdit}
+                placeholder={copy.app.noGroup}
                 className="sm:max-w-sm"
               />
             </Field>
           )}
         </form.Field>
-        <form.Subscribe selector={(state) => state.isDirty}>
-          {(dirty) => <SaveRow pending={move.isPending} disabled={!canEdit || !dirty || confirmation.unconfirmed} saved={false} label={text.settings.moveSave} />}
+        {managing ? (
+          <p className="text-sm text-stone-600" data-testid="managing-group">
+            <span className="block font-medium text-stone-800">{text.settings.managedBy}</span>
+            {text.settings.managedByValue(managing)}
+          </p>
+        ) : null}
+        <form.Subscribe selector={(state) => [state.isDirty, Boolean(state.values.groupId)] as const}>
+          {([dirty, chosen]) => <SaveRow pending={move.isPending} disabled={!canEdit || !dirty || !chosen || confirmation.unconfirmed} saved={false} label={app.group ? text.settings.moveSave : text.settings.assignSave} />}
         </form.Subscribe>
-        {move.isSuccess ? <Notice tone="success">{text.settings.moved}</Notice> : null}
+        {move.isSuccess ? <Notice tone="success">{move.data.path === movedFrom ? text.settings.movedKeptUrl : text.settings.moved}</Notice> : null}
         {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} /> : move.isError ? <ActionError error={move.error} /> : null}
       </form>
 

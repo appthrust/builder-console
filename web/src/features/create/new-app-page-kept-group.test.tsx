@@ -122,12 +122,12 @@ const savedGroupId = () => readCreateSession()?.values.groupId
 
 test('a saved session whose app is kept in a group the caller left is held, never moved to the group they belong to now', async () => {
   const draft = await keptApp('g-team-a')
-  saveCreateSession({ version: 1, step: 'confirm', progress: { draft }, values: savedValues(draft, draft.group.id) })
+  saveCreateSession({ version: 1, step: 'confirm', progress: { draft }, values: savedValues(draft, draft.group!.id) })
   // 山田 has since moved from 営業1課 to 総務部.
   await open('/new?step=confirm', ['g-soumu'])
 
   expect(keptNotice()?.textContent).toContain(text.keptGroup.title)
-  expect(keptNotice()?.textContent).toContain(text.keptGroup.body(draft.group.name))
+  expect(keptNotice()?.textContent).toContain(text.keptGroup.body(draft.group!.name))
   expect(keptNotice()?.querySelector('a')?.getAttribute('href')).toBe('/company')
   const submit = buttons('作る')
   expect(submit).toHaveLength(1)
@@ -135,8 +135,8 @@ test('a saved session whose app is kept in a group the caller left is held, neve
   await act(async () => { submit[0]!.click() })
   expect(appWrites()).toEqual([])
   // The form still names the app's own group: nothing would move it to 総務部.
-  expect(savedGroupId()).toBe(draft.group.id)
-  expect((await api.app(draft.id)).group.id).toBe('g-team-a')
+  expect(savedGroupId()).toBe(draft.group!.id)
+  expect((await api.app(draft.id)).group?.id).toBe('g-team-a')
 })
 
 test('a wizard rebuilt from the server\'s draft (?resume=) is held the same way, with every entry closed', async () => {
@@ -144,9 +144,9 @@ test('a wizard rebuilt from the server\'s draft (?resume=) is held the same way,
   await open(`/new?resume=${draft.id}`, ['g-soumu'])
 
   expect(requests.some((item) => item.method === 'GET' && item.path === `/api/console/apps/${draft.id}`)).toBe(true)
-  expect(keptNotice()?.textContent).toContain(text.keptGroup.body(draft.group.name))
+  expect(keptNotice()?.textContent).toContain(text.keptGroup.body(draft.group!.name))
   // The guidance stands once; no entry starts anything from this page.
-  expect(container.textContent?.split(text.keptGroup.body(draft.group.name))).toHaveLength(2)
+  expect(container.textContent?.split(text.keptGroup.body(draft.group!.name))).toHaveLength(2)
   const templates = [...container.querySelectorAll<HTMLButtonElement>('[data-testid^="template-"]')]
   expect(templates.length).toBeGreaterThan(0)
   for (const template of templates) expect(template.disabled).toBe(true)
@@ -156,7 +156,7 @@ test('a wizard rebuilt from the server\'s draft (?resume=) is held the same way,
     for (const button of buttons(label)) expect(button.disabled).toBe(true)
   }
   expect(appWrites()).toEqual([])
-  expect(savedGroupId()).toBe(draft.group.id)
+  expect(savedGroupId()).toBe(draft.group!.id)
 })
 
 test('a saved session with nothing made yet takes the default membership instead of a group the caller left', async () => {

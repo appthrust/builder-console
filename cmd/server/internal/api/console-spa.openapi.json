@@ -11669,27 +11669,6 @@
             },
             "presence": "total"
           },
-          "group": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "path",
-              "name"
-            ],
-            "additionalProperties": false
-          },
           "owners": {
             "type": "array",
             "items": {
@@ -11759,6 +11738,46 @@
               ]
             },
             "presence": "total"
+          },
+          "path": {
+            "type": "string"
+          },
+          "group": {
+            "presence": "optionalObservation",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "managementGroupId": {
+            "presence": "optionalObservation",
+            "type": "string",
+            "minLength": 1
+          },
+          "lifecycleOperationId": {
+            "presence": "optionalObservation",
+            "type": "string",
+            "minLength": 1
+          },
+          "applicationId": {
+            "presence": "optionalObservation",
+            "type": "string",
+            "minLength": 1
           },
           "stackId": {
             "type": [
@@ -11937,8 +11956,8 @@
           "guide",
           "capabilities",
           "screenshots",
-          "group",
           "owners",
+          "path",
           "stackId",
           "appName",
           "share",
@@ -12024,27 +12043,6 @@
                   },
                   "presence": "total"
                 },
-                "group": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "path",
-                    "name"
-                  ],
-                  "additionalProperties": false
-                },
                 "owners": {
                   "type": "array",
                   "items": {
@@ -12114,6 +12112,46 @@
                     ]
                   },
                   "presence": "total"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "group": {
+                  "presence": "optionalObservation",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                },
+                "managementGroupId": {
+                  "presence": "optionalObservation",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "lifecycleOperationId": {
+                  "presence": "optionalObservation",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "applicationId": {
+                  "presence": "optionalObservation",
+                  "type": "string",
+                  "minLength": 1
                 },
                 "stackId": {
                   "type": [
@@ -12292,8 +12330,8 @@
                 "guide",
                 "capabilities",
                 "screenshots",
-                "group",
                 "owners",
+                "path",
                 "stackId",
                 "appName",
                 "share",
@@ -12375,27 +12413,6 @@
             },
             "presence": "total"
           },
-          "group": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "path",
-              "name"
-            ],
-            "additionalProperties": false
-          },
           "owners": {
             "type": "array",
             "items": {
@@ -12466,6 +12483,31 @@
             },
             "presence": "total"
           },
+          "path": {
+            "type": "string"
+          },
+          "group": {
+            "presence": "optionalObservation",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "name"
+            ],
+            "additionalProperties": false
+          },
           "stackId": {
             "type": [
               "string",
@@ -12530,9 +12572,6 @@
             ],
             "additionalProperties": false
           },
-          "path": {
-            "type": "string"
-          },
           "canOpen": {
             "type": "boolean"
           }
@@ -12545,14 +12584,13 @@
           "tags",
           "capabilities",
           "screenshots",
-          "group",
           "owners",
+          "path",
           "stackId",
           "appName",
           "createdAt",
           "updatedAt",
           "contribution",
-          "path",
           "canOpen"
         ],
         "additionalProperties": false
@@ -12626,27 +12664,6 @@
                   },
                   "presence": "total"
                 },
-                "group": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "path",
-                    "name"
-                  ],
-                  "additionalProperties": false
-                },
                 "owners": {
                   "type": "array",
                   "items": {
@@ -12717,6 +12734,31 @@
                   },
                   "presence": "total"
                 },
+                "path": {
+                  "type": "string"
+                },
+                "group": {
+                  "presence": "optionalObservation",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                },
                 "stackId": {
                   "type": [
                     "string",
@@ -12781,9 +12823,6 @@
                   ],
                   "additionalProperties": false
                 },
-                "path": {
-                  "type": "string"
-                },
                 "canOpen": {
                   "type": "boolean"
                 }
@@ -12796,14 +12835,13 @@
                 "tags",
                 "capabilities",
                 "screenshots",
-                "group",
                 "owners",
+                "path",
                 "stackId",
                 "appName",
                 "createdAt",
                 "updatedAt",
                 "contribution",
-                "path",
                 "canOpen"
               ],
               "additionalProperties": false
@@ -13413,6 +13451,10 @@
               "user",
               "maker"
             ]
+          },
+          "requireDepartment": {
+            "presence": "optionalObservation",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14213,27 +14255,6 @@
                 },
                 "presence": "total"
               },
-              "group": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "path",
-                  "name"
-                ],
-                "additionalProperties": false
-              },
               "owners": {
                 "type": "array",
                 "items": {
@@ -14303,6 +14324,46 @@
                   ]
                 },
                 "presence": "total"
+              },
+              "path": {
+                "type": "string"
+              },
+              "group": {
+                "presence": "optionalObservation",
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "path",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "managementGroupId": {
+                "presence": "optionalObservation",
+                "type": "string",
+                "minLength": 1
+              },
+              "lifecycleOperationId": {
+                "presence": "optionalObservation",
+                "type": "string",
+                "minLength": 1
+              },
+              "applicationId": {
+                "presence": "optionalObservation",
+                "type": "string",
+                "minLength": 1
               },
               "stackId": {
                 "type": [
@@ -14481,8 +14542,8 @@
               "guide",
               "capabilities",
               "screenshots",
-              "group",
               "owners",
+              "path",
               "stackId",
               "appName",
               "share",

@@ -4,6 +4,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { consoleKeys } from '../../api/queries/console'
 import { keys } from '../../api/queries/shared'
 import { deleteAppResources, forgetDeletedApp, readsDeletedApp, SourceStillReferencedError, type AppDeletion, type AppDeletionDeps } from './mutations'
+import { LifecycleCreationPendingError } from './retirement'
 
 const notFound = () => new ORPCError('NOT_FOUND', { status: 404 })
 const referenced = (stackIds: string[]) =>
@@ -45,6 +46,14 @@ describe('deleteAppResources', () => {
     const { value, calls } = deps([() => { throw notFound() }], () => { throw notFound() })
     await deleteAppResources('commerce', deletion(), value)
     expect(calls).toEqual(['stack:keihi', 'source:keihi-src', 'console:a-keihi'])
+  })
+
+  test('a lifecycle app is never deleted stack by stack: an unbound creation or a bound Application sends nothing', async () => {
+    const { value, calls } = deps()
+    await expect(deleteAppResources('commerce', { ...deletion(), lifecycleOperationId: 'op-1' }, value)).rejects.toBeInstanceOf(LifecycleCreationPendingError)
+    await expect(deleteAppResources('commerce', { ...deletion(), lifecycleOperationId: 'op-1', applicationId: 'keihi' }, value)).rejects.toThrow()
+    await expect(deleteAppResources('commerce', { ...deletion(), applicationId: 'keihi' }, value)).rejects.toThrow()
+    expect(calls).toEqual([])
   })
 
   test('image apps and drafts have no binding to delete', async () => {

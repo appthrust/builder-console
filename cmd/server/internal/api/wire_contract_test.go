@@ -42,8 +42,21 @@ func consoleWriterFixtures(t *testing.T) []writerFixture {
 	unknown := domain.Person{ID: "removed", Unknown: true}
 	upstreamPerson := directory.Person{ID: person.ID, Subject: &subject, Email: person.Email, DisplayName: person.DisplayName}
 	app := domain.App{ID: "app", Slug: "app", Group: domain.AppGroup{ID: "group", Name: "Group", Path: "group"}, Owners: []domain.Person{person, unknown}, CreatedBy: person, Share: domain.SharePolicy{Scope: "private", GroupIDs: []string{}, ExtraPersonIDs: []string{}}, Tags: []string{}, Capabilities: []string{}, Screenshots: []domain.Screenshot{}, CreatedAt: at, UpdatedAt: at}
+	app.ManagementGroupID = app.Group.ID
+	app.CanonicalPath = app.Path()
 	app.Contribution = domain.ContributionPolicy{Scope: "group"}
 	app.Permissions = domain.Capabilities(domain.Actor{PersonID: person.ID}, app)
+	stackID := "stack-personal"
+	personal := app
+	personal.ID = "personal"
+	personal.Group = domain.AppGroup{}
+	personal.ManagementGroupID = ""
+	personal.CanonicalPath = personal.Path()
+	personal.Contribution.Scope = "off"
+	personal.LifecycleOperationID = "op-personal"
+	personal.ApplicationID = "personal"
+	personal.StackID = &stackID
+	personal.AppName = &personal.ApplicationID
 	group := directory.Group{ID: "group", Name: "Group", Slug: "group", Path: "group", CreatedAt: at, UpdatedAt: at}
 	request := domain.AppAccessRequest{ID: "request", AppID: app.ID, Requester: unknown, Status: domain.RequestPending, RequestedAt: at}
 	shot := domain.Screenshot{ID: "screenshot", Width: 2, Height: 3}
@@ -51,7 +64,8 @@ func consoleWriterFixtures(t *testing.T) []writerFixture {
 	fixtures := []writerFixture{
 		{"resolved-person", "Person", person}, {"pending-person", "Person", pending}, {"unknown-person", "UnknownPerson", unknown},
 		{"app", "App", app}, {"app-list", "AppList", appList[domain.App]{Items: []domain.App{app}}}, {"empty-app-list", "AppList", appList[domain.App]{Items: []domain.App{}}},
-		{"directory-entry", "DirectoryEntry", domain.EntryOf(app, false)}, {"empty-entry-collections", "DirectoryEntry", domain.EntryOf(domain.App{ID: "empty", Group: app.Group, Contribution: domain.ContributionPolicy{Scope: "group"}}, false)},
+		{"personal-app", "App", personal}, {"personal-directory-entry", "DirectoryEntry", domain.EntryOf(personal, true)},
+		{"directory-entry", "DirectoryEntry", domain.EntryOf(app, false)}, {"empty-entry-collections", "DirectoryEntry", domain.EntryOf(domain.App{ID: "empty", Group: app.Group, ManagementGroupID: app.Group.ID, Contribution: domain.ContributionPolicy{Scope: "group"}}, false)},
 		{"directory-list", "DirectoryEntryList", appList[domain.DirectoryEntry]{Items: []domain.DirectoryEntry{domain.EntryOf(app, false)}}},
 		{"empty-directory-list", "DirectoryEntryList", appList[domain.DirectoryEntry]{Items: []domain.DirectoryEntry{}}},
 		{"groups", "GroupList", directory.GroupList{Items: []directory.Group{group}}}, {"empty-groups", "GroupList", directory.GroupList{Items: []directory.Group{}}},
@@ -62,7 +76,7 @@ func consoleWriterFixtures(t *testing.T) []writerFixture {
 		{"directory-users", "DirectoryUserList", map[string]any{"items": []any{map[string]string{"id": "realm-person", "email": "person@example.test", "displayName": "Person"}}}},
 		{"migration", "MigrationResult", migrationResponse(directory.ImportResult{})},
 		{"me", "Me", meResponse{Person: person, ProjectID: "project", EffectiveGroupIDs: []string{}, ManagedGroupIDs: []string{}, Migration: store.MigrationStatus{}, View: "maker"}},
-		{"me-degraded", "Me", meResponse{Person: person, ProjectID: "project", EffectiveGroupIDs: []string{}, ManagedGroupIDs: []string{}, PlatformUnavailable: true, NotMember: true, TeamSlug: "team", View: "user"}},
+		{"me-degraded", "Me", meResponse{Person: person, ProjectID: "project", RequireDepartment: true, EffectiveGroupIDs: []string{}, ManagedGroupIDs: []string{}, PlatformUnavailable: true, NotMember: true, TeamSlug: "team", View: "user"}},
 		{"config", "Config", map[string]any{"projectId": "project", "dashboardUrl": "https://dashboard.example.test/dashboard/settings", "newAppConversation": false}},
 		{"comment", "Comment", comment}, {"comments", "CommentList", []domain.AppComment{comment}}, {"empty-comments", "CommentList", []domain.AppComment{}},
 		{"screenshot", "Screenshot", shot}, {"screenshots", "ScreenshotList", []domain.Screenshot{shot}}, {"empty-screenshots", "ScreenshotList", []domain.Screenshot{}},

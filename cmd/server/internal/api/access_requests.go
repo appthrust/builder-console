@@ -32,7 +32,7 @@ func (a *API) myAccessRequest(s *request) (any, int, error) {
 	}
 	result := myAccessRequestResponse{AppName: name}
 	app, err := s.tx.AppByAppName(name)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!app.URLRegistered() || (app.Personal() && !s.actor.Visible(app)))) {
 		return result, http.StatusOK, nil
 	}
 	if err != nil {
@@ -76,8 +76,14 @@ func (a *API) createAccessRequest(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	if !app.URLRegistered() {
+		return nil, 0, httpx.NotFound()
+	}
 	if s.actor.Visible(app) {
 		return createAccessRequestResponse{State: domain.RequestStateGranted}, http.StatusOK, nil
+	}
+	if app.Personal() {
+		return nil, 0, httpx.NotFound()
 	}
 	latest, exists, err := s.tx.LatestAccessRequest(app.ID, s.person.ID)
 	if err != nil {
@@ -128,6 +134,9 @@ func (s *request) accessRequestApp() (domain.App, error) {
 		return app, err
 	}
 	if !s.actor.EditApp(app) {
+		if app.Personal() && !s.actor.Visible(app) {
+			return app, httpx.NotFound()
+		}
 		return app, httpx.Forbidden()
 	}
 	return app, nil

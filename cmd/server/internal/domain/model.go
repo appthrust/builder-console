@@ -115,31 +115,79 @@ type Screenshot struct {
 }
 
 type App struct {
-	ID           string       `json:"id"`
-	Slug         string       `json:"slug"`
-	DisplayName  string       `json:"displayName"`
-	Description  string       `json:"description"`
-	Icon         string       `json:"icon"`
-	Tags         []string     `json:"tags"`
-	Guide        string       `json:"guide"`
-	Capabilities []string     `json:"capabilities"`
-	Screenshots  []Screenshot `json:"screenshots"`
-	Group        AppGroup     `json:"group"`
-	Owners       []Person     `json:"owners"`
-	StackID      *string      `json:"stackId"`
-	AppName      *string      `json:"appName"`
-	Share        SharePolicy  `json:"share"`
-	Contribution ContributionPolicy `json:"contribution"`
-	Permissions  Permissions        `json:"permissions"`
-	CreatedBy    Person       `json:"createdBy"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	UpdatedAt    time.Time    `json:"updatedAt"`
+	ID                   string             `json:"id"`
+	Slug                 string             `json:"slug"`
+	DisplayName          string             `json:"displayName"`
+	Description          string             `json:"description"`
+	Icon                 string             `json:"icon"`
+	Tags                 []string           `json:"tags"`
+	Guide                string             `json:"guide"`
+	Capabilities         []string           `json:"capabilities"`
+	Screenshots          []Screenshot       `json:"screenshots"`
+	CanonicalPath        string             `json:"path"`
+	Group                AppGroup           `json:"group,omitzero"`
+	ManagementGroupID    string             `json:"managementGroupId,omitempty"`
+	Owners               []Person           `json:"owners"`
+	StackID              *string            `json:"stackId"`
+	AppName              *string            `json:"appName"`
+	LifecycleOperationID string             `json:"lifecycleOperationId,omitempty"`
+	ApplicationID        string             `json:"applicationId,omitempty"`
+	Share                SharePolicy        `json:"share"`
+	Contribution         ContributionPolicy `json:"contribution"`
+	Permissions          Permissions        `json:"permissions"`
+	CreatedBy            Person             `json:"createdBy"`
+	CreatedAt            time.Time          `json:"createdAt"`
+	UpdatedAt            time.Time          `json:"updatedAt"`
 }
 
-func (a App) Path() string { return a.Group.Path + "/" + a.Slug }
+const PersonalAppPathPrefix = "-/personal/"
+
+// SetCreationDefaults is only for new records. An assigned department is not
+// evidence of a management grant on an existing app.
+func (a *App) SetCreationDefaults() {
+	a.ManagementGroupID = a.Group.ID
+	if a.Share.Scope == "" {
+		if a.Personal() {
+			a.Share.Scope = "private"
+		} else {
+			a.Share.Scope = "group"
+			a.Share.GroupIDs = []string{a.Group.ID}
+		}
+	}
+	if a.Contribution.Scope == "" {
+		if a.Personal() {
+			a.Contribution.Scope = "off"
+		} else {
+			a.Contribution.Scope = "group"
+		}
+	}
+}
+
+// Personal identifies the original address and authority, not whether a
+// department is currently assigned. A deleted Directory group retains its ID.
+func (a App) Personal() bool { return a.ManagementGroupID == "" }
+
+func (a App) Path() string {
+	if a.Personal() {
+		return PersonalAppPathPrefix + a.ID
+	}
+	if a.Group.Path == "" {
+		return ""
+	}
+	return a.Group.Path + "/" + a.Slug
+}
 
 // Bound is the directory's server-side candidate gate, not an access grant.
 func (a App) Bound() bool { return a.StackID != nil }
+
+// URLRegistered separates a reserved draft name from a verified launch.
+// Existing group registrations predate lifecycle receipts.
+func (a App) URLRegistered() bool {
+	if !a.Personal() && a.LifecycleOperationID == "" {
+		return true
+	}
+	return a.Bound() && a.LifecycleOperationID != "" && a.ApplicationID != ""
+}
 
 func (a App) OwnedBy(personID string) bool {
 	return slices.ContainsFunc(a.Owners, func(p Person) bool { return p.ID == personID })
@@ -147,21 +195,21 @@ func (a App) OwnedBy(personID string) bool {
 
 // DirectoryEntry exposes an app's introduction without its access policy or guide.
 type DirectoryEntry struct {
-	ID           string       `json:"id"`
-	Path         string       `json:"path"`
-	DisplayName  string       `json:"displayName"`
-	Description  string       `json:"description"`
-	Icon         string       `json:"icon"`
-	Tags         []string     `json:"tags"`
-	Capabilities []string     `json:"capabilities"`
-	Screenshots  []Screenshot `json:"screenshots"`
-	Group        AppGroup     `json:"group"`
-	Owners       []Person     `json:"owners"`
-	AppName      *string      `json:"appName"`
-	StackID      *string      `json:"stackId"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	UpdatedAt    time.Time    `json:"updatedAt"`
-	CanOpen      bool         `json:"canOpen"`
+	ID           string             `json:"id"`
+	Path         string             `json:"path"`
+	DisplayName  string             `json:"displayName"`
+	Description  string             `json:"description"`
+	Icon         string             `json:"icon"`
+	Tags         []string           `json:"tags"`
+	Capabilities []string           `json:"capabilities"`
+	Screenshots  []Screenshot       `json:"screenshots"`
+	Group        AppGroup           `json:"group,omitzero"`
+	Owners       []Person           `json:"owners"`
+	AppName      *string            `json:"appName"`
+	StackID      *string            `json:"stackId"`
+	CreatedAt    time.Time          `json:"createdAt"`
+	UpdatedAt    time.Time          `json:"updatedAt"`
+	CanOpen      bool               `json:"canOpen"`
 	Contribution ContributionPolicy `json:"contribution"`
 	Permissions  Permissions        `json:"permissions"`
 }
@@ -390,11 +438,17 @@ type Actor struct {
 }
 
 func (a Actor) ManageGroup(groupID string) bool {
-	return a.IsConsoleAdmin || a.GroupRoles[groupID] == "manager"
+	return groupID != "" && (a.IsConsoleAdmin || a.GroupRoles[groupID] == "manager")
 }
 
 func (a Actor) EditApp(app App) bool {
-	return a.IsConsoleAdmin || app.OwnedBy(a.PersonID) || a.ManageGroup(app.Group.ID)
+	return a.IsConsoleAdmin || app.OwnedBy(a.PersonID) || a.ManageGroup(app.ManagementGroupID)
+}
+
+// Group apps have a Project-wide introduction. Personal apps have no
+// independently discoverable introduction, even after department assignment.
+func (a Actor) DirectoryVisible(app App) bool {
+	return app.Bound() && (!app.Personal() || a.Visible(app))
 }
 
 // Capabilities is the single authority for a caller's relationship to an app.
@@ -403,7 +457,7 @@ func Capabilities(actor Actor, app App) Permissions {
 	maintain := actor.EditApp(app)
 	use := maintain || actor.Visible(app)
 	inScope := app.Contribution.Scope == "company" ||
-		(app.Contribution.Scope == "group" && actor.GroupRoles[app.Group.ID] != "")
+		(app.Contribution.Scope == "group" && !app.Personal() && actor.GroupRoles[app.ManagementGroupID] != "")
 	return Permissions{
 		Use: use, Comment: use, Propose: maintain || (use && actor.CanCreateApps && inScope),
 		Maintain: maintain, Data: maintain,

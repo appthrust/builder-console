@@ -1,7 +1,8 @@
 import { ORPCError } from '@orpc/client'
 import { useMutation, useQueryClient, type Query, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import { lifecycleApi, type LifecycleApi, type RetirementPlan } from '../../api/lifecycle'
 import { deleteApplicationSourceRepository, deleteApplicationStack } from '../../api/queries/app'
 import type { IndependentRows } from '../../api/boundary'
 import { keys } from '../../api/queries/shared'
@@ -14,6 +15,7 @@ import {
   postComment,
   removeApp,
   removeComment,
+  removeRetiredApp,
   removeScreenshot,
   reorderScreenshots,
   searchPeople,
@@ -25,9 +27,15 @@ import {
 } from '../../api/queries/console'
 import type { BusinessApp, DirectoryUser, Person } from '../../model/contracts/console'
 import { platformErrorEnvelope } from '../../api/platform-error'
+import { ConsoleApiError } from '../../api/console'
 import type { AppView } from '../../model/app'
 import { paths } from '../../routes/paths'
 import { sourceRepositoryIdFor } from './platform'
+import {
+  applyResult, awaitsLifecycleBind, confirmPlan, forgetTicket, LifecycleCreationPendingError, mayBeAccepted, readTicket, refusalBlocker, retireFailure,
+  RetirementMismatchError, writeTicket,
+  type RetirementTicket, type TicketScope,
+} from './retirement'
 import { copy } from '../../copy'
 
 /** Root of every console query key (`consoleKeys.*`): an app edit can change lists, group counts and resolved paths. */
@@ -40,7 +48,10 @@ export async function ensurePerson(entry: DirectoryUser): Promise<Person> {
   return known ?? (await createPerson({ email: entry.email, displayName: entry.displayName }))
 }
 
-/** PATCH the console record; follow the app to its new path when the group or slug moved. */
+/**
+ * PATCH the console record; follow the app to its new canonical path when the server moved it (a group or
+ * slug change). An app born without a department keeps its `-/personal/<id>` path when one is assigned.
+ */
 export function useUpdateApp(app: BusinessApp) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -49,9 +60,7 @@ export function useUpdateApp(app: BusinessApp) {
     onSuccess: async (updated) => {
       await writeAppCache(queryClient, updated)
       await queryClient.invalidateQueries({ queryKey: CONSOLE_ROOT })
-      if (updated.group.path !== app.group.path || updated.slug !== app.slug) {
-        await navigate({ href: paths.app(updated.group.path, updated.slug, 'settings'), replace: true })
-      }
+      if (updated.path !== app.path) await navigate({ href: paths.app(updated.path, 'settings'), replace: true })
     },
   })
 }
@@ -180,6 +189,9 @@ export function useDeclineAccessRequest(appId: string) {
 /** What one app delete removes; kept across retries once the stack delete is accepted. */
 export interface AppDeletion {
   appId: string
+  /** Set on an app the lifecycle creates: it is retired or its creation resumed/cancelled, never deleted here. */
+  lifecycleOperationId?: string
+  applicationId?: string
   stackId?: string
   /** The ApplicationSourceRepository the console made for the stack (never the GitHub repository). */
   sourceRepositoryId?: string
@@ -211,6 +223,9 @@ const SOURCE_RELEASE_POLL_MS = 3_000
  * the row that lets someone delete it again. 404s count as already deleted.
  */
 export async function deleteAppResources(projectId: string, deletion: AppDeletion, deps: AppDeletionDeps): Promise<void> {
+  // Before any request: a lifecycle app never falls back to the stack-by-stack delete.
+  if (awaitsLifecycleBind(deletion)) throw new LifecycleCreationPendingError()
+  if (deletion.applicationId) throw new Error('an app bound to its Platform Application is retired through the lifecycle, never deleted stack by stack')
   const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const now = deps.now ?? Date.now
   if (deletion.stackId && !deletion.stackDeleted) {
@@ -250,23 +265,183 @@ export function useDeleteApp(projectId: string, app: BusinessApp, view: AppView)
       if (view.unreadableStack || view.unreadableBuild) throw new Error(copy.common.loadFailed)
       // A retry after the stack delete was accepted keeps the ids: the stack has left the lists by then.
       if (!deletion.current?.stackDeleted) {
-        deletion.current = { appId: app.id, stackId: view.stack?.id, sourceRepositoryId: sourceRepositoryIdFor(view) }
+        deletion.current = {
+          appId: app.id, lifecycleOperationId: app.lifecycleOperationId, applicationId: app.applicationId,
+          stackId: view.stack?.id, sourceRepositoryId: sourceRepositoryIdFor(view),
+        }
       }
       await deleteAppResources(projectId, deletion.current, { deleteStack: deleteApplicationStack, deleteSourceRepository: deleteApplicationSourceRepository, removeApp })
     },
-    onSuccess: async () => {
-      const deleted = { appId: app.id, applicationId: view.platform?.id, stackId: deletion.current?.stackId, webComponentId: view.platform?.webComponentId }
-      await forgetDeletedApp(queryClient, projectId, deleted)
-      await navigate({ href: paths.group(app.group.path) })
-      // Unobserved now: drop the deleted app's own reads instead of letting them refetch.
-      queryClient.removeQueries({ predicate: (query) => readsDeletedApp(query, projectId, deleted) })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: CONSOLE_ROOT }),
-        ...[keys.applications, keys.stacks, keys.publishes, keys.summaries, keys.sourceRepositories]
-          .map((key) => queryClient.invalidateQueries({ queryKey: key(projectId) })),
-      ])
+    onSuccess: () => leaveDeletedApp(queryClient, (href) => navigate({ href }), projectId, app, {
+      appId: app.id, applicationId: view.platform?.id, stackId: deletion.current?.stackId, webComponentId: view.platform?.webComponentId,
+    }),
+  })
+}
+
+/**
+ * Off a deleted app's page: its reads are cancelled and it leaves the cached lists, the caller lands on its group
+ * (or their own apps, for an app without a department), and the deleted app's own reads are dropped, not refetched.
+ */
+async function leaveDeletedApp(queryClient: QueryClient, go: (href: string) => Promise<void>, projectId: string, app: BusinessApp, deleted: DeletedApp) {
+  await forgetDeletedApp(queryClient, projectId, deleted)
+  await go(app.group ? paths.group(app.group.path) : paths.mine())
+  queryClient.removeQueries({ predicate: (query) => readsDeletedApp(query, projectId, deleted) })
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: CONSOLE_ROOT }),
+    ...[keys.applications, keys.stacks, keys.publishes, keys.summaries, keys.sourceRepositories]
+      .map((key) => queryClient.invalidateQueries({ queryKey: key(projectId) })),
+  ])
+}
+
+/** The retirement plan Platform previews for one Application and Stack: read fresh for each confirmation. */
+export const retirementPlanKey = (projectId: string, applicationId: string, stackId: string) => ['retirement-plan', projectId, applicationId, stackId] as const
+
+/** One app's retirement as the delete dialog drives it (see `useAppRetirement`). */
+export interface AppRetirement {
+  /** The stored confirmed request, until the console record is gone. */
+  ticket: RetirementTicket | undefined
+  /** The retirement whose console record is gone: what was kept is shown until the dialog closes. */
+  finished: RetirementTicket | undefined
+  busy: boolean
+  sending: boolean
+  observing: boolean
+  removingRecord: boolean
+  /** The confirmation could not be stored, so nothing was sent: a request whose key a reload would lose is never sent. */
+  unstorable: boolean
+  /** The last retirement request's error (its outcome is on the ticket); ActionError speaks for `failed`. */
+  sendError: Error | undefined
+  /** A read-back that failed: nothing changed, the ticket stays as it was. */
+  observeError: Error | undefined
+  /** The console record could not be removed after Platform deleted the app. */
+  recordError: Error | undefined
+  confirm(plan: RetirementPlan, stackId: string): void
+  advance(): void
+  observe(): void
+  review(): void
+  /** After the dialog showing what was kept closes: off the deleted app's page. */
+  leave(): Promise<void>
+}
+
+export interface AppRetirementDeps {
+  lifecycle: Pick<LifecycleApi, 'retire' | 'read'>
+  /** The console record's DELETE citing the retirement (`?retirementOperationId=`), which the server reads back. */
+  removeRetiredApp: (input: { appId: string; retirementOperationId: string }) => Promise<void>
+}
+
+/**
+ * Retires an app Platform created through its lifecycle (`app.applicationId`), one explicit step at a time:
+ * - `confirm(plan)`: a new ticket (fresh key, the plan's fingerprint) is stored, then sent;
+ * - `advance()`: the stored ticket's exact request (same key, same body) again; only a POST moves Platform on;
+ * - `observe()`: reads the operation back; observation only, it never advances anything;
+ * - `review()`: drops a ticket Platform cannot have accepted (its plan changed) so a new plan is confirmed;
+ * The console record goes only right after a result read in this session said `deleted` (a stored `deleted` is read
+ * back first), and its DELETE cites that retirement for the server to verify.
+ * Nothing repeats on its own; there is no force and no fallback to the stack-by-stack delete.
+ */
+export function useAppRetirement(projectId: string, app: BusinessApp, subject: string, deps: AppRetirementDeps = { lifecycle: lifecycleApi, removeRetiredApp }): AppRetirement {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const scope: TicketScope = { subject, projectId, appId: app.id, applicationId: app.applicationId ?? '' }
+  const [ticket, setTicket] = useState(() => readTicket(scope))
+  const [finished, setFinished] = useState<RetirementTicket>()
+  const [unstorable, setUnstorable] = useState(false)
+  // After the first send the key is also held here; a later write that fails still leaves this dialog the same request.
+  const save = (next: RetirementTicket | undefined) => {
+    if (next) writeTicket(scope, next)
+    else forgetTicket(scope)
+    setTicket(next)
+  }
+
+  // Only `settle` calls this, with a result Platform just returned for this ticket (`applyResult` checked it).
+  const record = useMutation({
+    mutationFn: async (done: RetirementTicket) => {
+      if (done.stage !== 'deleted' || !done.operationId) throw new RetirementMismatchError()
+      try {
+        await deps.removeRetiredApp({ appId: app.id, retirementOperationId: done.operationId })
+      } catch (error) {
+        if (!(error instanceof ConsoleApiError && error.status === 404)) throw error
+      }
+      return done
+    },
+    onSuccess: (done) => {
+      save(undefined)
+      setFinished(done)
     },
   })
+  const settle = (next: RetirementTicket) => {
+    save(next)
+    if (next.stage === 'deleted') record.mutate(next)
+  }
+  const send = useMutation({
+    mutationFn: (sent: RetirementTicket) =>
+      deps.lifecycle.retire(projectId, sent.applicationId, { stackId: sent.stackId, fingerprint: sent.fingerprint }, sent.key).then((result) => applyResult(sent, result)),
+    onSuccess: settle,
+    onError: (error, sent) => {
+      const outcome = retireFailure(error)
+      const blocker = refusalBlocker(error)
+      save({ ...sent, outcome, ...(blocker ? { blockers: [blocker] } : {}), ...(outcome === 'unanswered' ? { uncertain: true } : {}) })
+    },
+  })
+  const read = useMutation({
+    mutationFn: (seen: RetirementTicket) => deps.lifecycle.read(projectId, seen.operationId!).then((result) => applyResult(seen, result)),
+    onSuccess: settle,
+  })
+  const busy = send.isPending || read.isPending || record.isPending
+
+  return {
+    ticket,
+    finished,
+    busy,
+    sending: send.isPending,
+    observing: read.isPending,
+    removingRecord: record.isPending,
+    unstorable,
+    sendError: send.error ?? undefined,
+    observeError: read.error ?? undefined,
+    recordError: record.error ?? undefined,
+    confirm(plan: RetirementPlan, stackId: string) {
+      if (busy || ticket || !app.applicationId || plan.blockers.length > 0) return
+      const next = confirmPlan(app.applicationId, stackId, plan)
+      // Fail closed: the key must survive a reload before Platform can see it.
+      if (!writeTicket(scope, next)) {
+        setUnstorable(true)
+        return
+      }
+      setUnstorable(false)
+      setTicket(next)
+      read.reset()
+      send.mutate(next)
+    },
+    advance() {
+      if (busy || !ticket) return
+      // A stored `deleted` is never taken on trust: it is read back, and only that answer removes the record.
+      if (ticket.stage === 'deleted' && ticket.operationId) {
+        send.reset()
+        read.mutate(ticket)
+        return
+      }
+      read.reset()
+      send.mutate(ticket)
+    },
+    observe() {
+      if (busy || !ticket?.operationId) return
+      send.reset()
+      read.mutate(ticket)
+    },
+    review() {
+      if (busy || !ticket || mayBeAccepted(ticket)) return
+      queryClient.removeQueries({ queryKey: retirementPlanKey(projectId, ticket.applicationId, ticket.stackId) })
+      send.reset()
+      read.reset()
+      save(undefined)
+    },
+    async leave() {
+      if (!finished) return
+      await leaveDeletedApp(queryClient, (href) => navigate({ href }), projectId, app, {
+        appId: app.id, applicationId: finished.applicationId, stackId: finished.stackId,
+      })
+    },
+  }
 }
 
 export interface DeletedApp {
@@ -314,6 +489,8 @@ export function useDiscardDraft(app: BusinessApp, view: AppView) {
   return useMutation({
     mutationFn: () => {
       if (view.unreadableStack || view.unreadableBuild || !view.draft || app.stackId) throw new Error(copy.common.loadFailed)
+      // A draft the lifecycle creates is cancelled through the lifecycle (which then removes its record), never discarded here.
+      if (app.lifecycleOperationId || app.applicationId) throw new LifecycleCreationPendingError()
       return removeApp(app.id)
     },
     onSuccess: async () => {

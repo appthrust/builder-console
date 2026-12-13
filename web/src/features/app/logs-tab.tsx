@@ -36,7 +36,7 @@ export function LogsTab({ app, view, logs, isAdmin }: {
           tone="warning"
           title={text.logs.failedTitle}
           actions={
-            <LinkButton size="sm" href={paths.app(app.group.path, app.slug, 'releases')}>
+            <LinkButton size="sm" href={paths.app(app.path, 'releases')}>
               {copy.app.overview.nextReleases}
             </LinkButton>
           }

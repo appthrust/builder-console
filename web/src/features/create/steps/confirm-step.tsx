@@ -40,7 +40,8 @@ export function ConfirmStep({
   form: CreateFormApi
   /** `https://<urlName>.<domain>`. */
   url: string | undefined
-  groupName: string
+  /** The owner group's name; undefined = 自分だけ (no group). */
+  groupName: string | undefined
   shareText: string
   templateName: string | undefined
   sourceProblem: string | undefined
@@ -81,7 +82,7 @@ export function ConfirmStep({
     [copy.create.details.name, values.displayName],
     [copy.create.confirm.labels.description, values.description || '—'],
     [copy.create.confirm.labels.tags, values.tags.length > 0 ? values.tags.join(text.tagSeparator) : '—'],
-    [copy.create.details.group, groupName],
+    [copy.create.details.group, groupName ?? text.personal.groupName],
     [copy.app.settings.share, shareText],
     [copy.create.confirm.url, <span className="font-mono">{url ?? '—'}</span>],
   ]
@@ -98,7 +99,7 @@ export function ConfirmStep({
         <div data-testid="create-destination-blocked"><Notice tone="warning">{text.destination.blocked}</Notice></div>
       ) : null}
       <p className="text-base leading-relaxed text-stone-900" data-testid="confirm-summary">
-        {copy.create.confirm.summary(values.displayName, groupName, shareText)}
+        {groupName === undefined ? text.personal.summary(values.displayName, shareText) : copy.create.confirm.summary(values.displayName, groupName, shareText)}
       </p>
       <SummaryList rows={rows} />
       {leftInPlace && values.entry !== 'image' ? (

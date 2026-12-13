@@ -49,6 +49,7 @@ export const appsEn: typeof apps = {
     company: 'Shared company-wide',
     public: 'Shared publicly',
     group: (names: string) => `Shared with ${names}`,
+    groupUnnamed: 'Shared with the selected groups',
   },
   progress: {
     title: 'Preparing your app',
@@ -215,6 +216,7 @@ export const appsEn: typeof apps = {
   },
   app: {
     tabs: { overview: 'Overview', guide: 'How to use', data: 'Data', releases: 'Version history', settings: 'Settings', logs: 'Logs' },
+    noGroup: 'No group',
     open: 'Open',
     copyUrl: 'Copy URL',
     noUrl: 'No URL yet',

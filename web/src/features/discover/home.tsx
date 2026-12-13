@@ -41,7 +41,7 @@ export function usableFilters(apps: readonly BusinessApp[], homeGroups: readonly
   }
   const memberships = homeGroups.map((group) => {
     const ids = subtreeIds([...groups], group.id)
-    return { id: `group:${group.id}`, label: group.name, apps: take((app) => ids.has(app.group.id)) }
+    return { id: `group:${group.id}`, label: group.name, apps: take((app) => app.group !== undefined && ids.has(app.group.id)) }
   })
   const company = { id: 'company', label: copy.home.filterCompany, apps: take((app) => isOneOf(app.share.scope, 'company', 'public')) }
   const other = { id: 'other', label: copy.home.filterOther, apps: take(() => true) }
@@ -259,7 +259,7 @@ function WantRow({ entry }: { entry: DirectoryEntry }) {
       <AppIcon icon={entry.icon} name={entry.displayName} />
       <HrefLink href={entryHref(entry)} className="min-w-0 flex-1 rounded hover:text-accent-strong">
         <span className="block truncate text-sm font-medium text-stone-900">{entry.displayName}</span>
-        <span className="block truncate text-xs text-stone-500">{entry.group.name}</span>
+        <span className="block truncate text-xs text-stone-500">{entry.group?.name ?? copy.app.noGroup}</span>
       </HrefLink>
       {entry.appName ? (
         <LinkButton href={paths.requestAccess(entry.appName, 'not_visible')} size="sm" aria-label={text.store.want(entry.displayName)}>{text.entry.wantToUse}</LinkButton>

@@ -42,7 +42,7 @@ const base: AvailabilityRequest = {
 
 const person = { id: 'p1', subject: 's', pending: false, email: 'a@example.test', displayName: '山田', avatarVersion: null }
 const ownDraft = appOf({
-  id: 'draft-1', slug: 'mitsumori', displayName: '見積', description: '', icon: '', tags: [], guide: '', capabilities: [], screenshots: [],
+  id: 'draft-1', slug: 'mitsumori', path: 'sales/east/mitsumori', displayName: '見積', description: '', icon: '', tags: [], guide: '', capabilities: [], screenshots: [],
   group: { id: 'g1', path: 'sales/east', name: '営業1課' }, owners: [person], createdBy: person, stackId: null, appName: null,
   share: { scope: 'private', groupIds: [], extraPersonIds: [] }, createdAt: '2026-10-06T00:00:00Z', updatedAt: '2026-10-06T00:00:00Z', ...appWireDefaults,
 })

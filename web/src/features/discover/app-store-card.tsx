@@ -9,9 +9,8 @@ import { AppIcon, Avatar, Button, buttonClasses, cn, HrefLink, LinkButton, Perso
 import type { AppViews } from '../app'
 import { text } from './copy'
 
-/** App page of a directory entry; its `path` ends with the slug. */
-export const entryHref = (entry: Pick<DirectoryEntry, 'group' | 'path'>) =>
-  paths.app(entry.group.path, entry.path.slice(entry.path.lastIndexOf('/') + 1))
+/** App page of a directory entry, at its canonical path. */
+export const entryHref = (entry: Pick<DirectoryEntry, 'path'>) => paths.app(entry.path)
 
 type HeadingLevel = 'h3' | 'h4'
 
@@ -79,7 +78,7 @@ export function AppStoreCard({ entry, view, showGroup = true, heading = 'h3' }: 
                 <span className="truncate">{owner.displayName}</span>
               </PersonLink>
             ) : <span>{entry.owners.length > 0 ? copy.common.unknownPerson : copy.appList.noOwner}</span>}
-            {showGroup ? <><span aria-hidden>・</span><span className="truncate">{entry.group.name}</span></> : null}
+            {showGroup ? <><span aria-hidden>・</span><span className="truncate">{entry.group?.name ?? copy.app.noGroup}</span></> : null}
           </p>
           {entry.canOpen ? (
             view.url ? (
@@ -175,7 +174,7 @@ const cardLink = 'relative z-10 inline-flex min-h-10 items-center text-sm text-a
 export function AppLaunchCard({ app, launch, heading = 'h3' }: { app: BusinessApp; launch: CardLaunch; heading?: HeadingLevel }) {
   const Heading = heading
   const line = app.description.split('\n')[0].trim() || app.capabilities[0] || ''
-  const appPage = paths.app(app.group.path, app.slug)
+  const appPage = paths.app(app.path)
   // Maintainers get tabs on the app page; 「くわしく」 shows them the intro page as users see it (app-page.tsx `?as=user`).
   const details = app.permissions.maintain ? `${appPage}?as=user` : appPage
   return (
@@ -203,7 +202,7 @@ export function AppLaunchCard({ app, launch, heading = 'h3' }: { app: BusinessAp
               <span className="break-words text-stone-600">{app.displayName}</span>
             )}
           </Heading>
-          <p className="truncate text-xs text-stone-500">{app.group.name}</p>
+          <p className="truncate text-xs text-stone-500">{app.group?.name ?? copy.app.noGroup}</p>
         </div>
       </div>
       {line ? <p className="line-clamp-2 break-words text-sm text-stone-600">{line}</p> : null}

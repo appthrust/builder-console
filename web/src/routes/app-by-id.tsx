@@ -10,6 +10,6 @@ export const appByIdRoute = createRoute({
   path: '/-/apps/$appId',
   loader: async ({ context, params }) => {
     const app = await context.queryClient.ensureQueryData(appQuery(params.appId)).catch(notFoundOn404)
-    throw redirect({ href: paths.app(app.group.path, app.slug), replace: true })
+    throw redirect({ href: paths.app(app.path), replace: true })
   },
 })

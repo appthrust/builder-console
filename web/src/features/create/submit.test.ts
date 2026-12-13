@@ -9,7 +9,7 @@ import { appOf, appWireDefaults, definitionOf, resolvedDestinationOf, sourceConn
 import { createTestGateway } from '../../api/testing/gateway'
 import { copy } from '../../copy'
 import { MOCK_PROJECT_ID, platformRoutes } from '../../dev/mock-platform'
-import { resolveCreateCatalog } from '../../model/create'
+import { buildSourceRepositoryRequest, resolveCreateCatalog } from '../../model/create'
 import { text } from './copy'
 import {
   abandonUnsettled,
@@ -24,6 +24,7 @@ import {
   rejectCandidate,
   rejectedCandidate,
   submitCreate,
+  usesLifecycle,
   type CreateDeps,
   type CreateProgress,
   type CreateRequest,
@@ -61,7 +62,7 @@ const adoption = sourceConnectionOf({ id: 'gh', displayName: 'gh', account: { lo
 const person = { id: 'p1', subject: 's', pending: false, email: 'a@example.test', displayName: '山田', avatarVersion: null }
 /** The console app as the Console server answers it. */
 const wireDraft = {
-  id: 'app-1', slug: 'mitsumori', displayName: '見積作成', description: '', icon: '', tags: [], guide: '', capabilities: [], screenshots: [],
+  id: 'app-1', slug: 'mitsumori', path: 'sales/east/mitsumori', displayName: '見積作成', description: '', icon: '', tags: [], guide: '', capabilities: [], screenshots: [],
   group: { id: 'g1', path: 'sales/east', name: '営業1課' }, owners: [person], stackId: null, appName: 'mitsumori',
   share: { scope: 'group', groupIds: ['g1'], extraPersonIds: [] }, createdBy: person,
   createdAt: '2026-10-06T00:00:00Z', updatedAt: '2026-10-06T00:00:00Z', ...appWireDefaults,
@@ -84,6 +85,20 @@ const templateBinding = { repository: 'acme/mitsumori', image: 'ghcr.io/acme/mit
 const madeSource = { sourceRepositoryId: 'mitsumori-src', sourceRepositoryOrigin: templateOrigin, sourceRepositoryBinding: templateBinding, sourceRepositoryProvenance: 'created' as const }
 /** The same repository, chosen by the user from a readback (never deleted by the console). */
 const foundSource = { ...madeSource, sourceRepositoryProvenance: 'found' as const }
+
+// A new ひな形 is launched through Platform's application lifecycle (launch.test.ts). This path still finishes ひな形
+// sessions saved before that, which recorded a repository or a create of their own, and every other entry.
+/** The exact ひな形 source create such a session sent (K, to A: GHCR under `acme`, revision rd-ghcr-1). */
+const sentSource = buildSourceRepositoryRequest('mitsumori', resolveCreateCatalog([template], [definition], 'github-template')!, destination)
+const SENT_AT = '2026-10-06T00:00:00.000Z'
+/** A saved ひな形 session whose source create K got no answer: its key, exact request and where it went. */
+const pendingSource = (key = 'K'): CreateProgress => ({ draft, attempts: { source: { key, origin: templateOrigin, request: sentSource, binding: templateBinding, sentAt: SENT_AT } } })
+/** A saved ひな形 session whose repository was made: the stack and the bind follow. */
+const sourceMade: CreateProgress = { draft, ...madeSource }
+/** A saved ひな形 session with a repository made for another name: a new ひな形 repository replaces it here. */
+const madeForOld: CreateProgress = { draft, sourceRepositoryId: 'old-src', sourceRepositoryOrigin: { ...templateOrigin, appName: 'old' }, sourceRepositoryProvenance: 'created' }
+const imageRequest: CreateRequest = { ...request, path: { kind: 'image', imageRef: 'ghcr.io/a/b:1' } }
+const existingRequest: CreateRequest = { ...request, path: { kind: 'existing', repository: { fullName: 'acme/picked-app', defaultBranch: 'main' } } }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 const operation = (kind: string, id: string) => ({ id: `op-${id}`, type: `${kind}.create`, state: 'accepted', writeChannel: 'A', resource: { kind, id, projectId: 'pj' }, createdAt: '2026-10-06T00:00:00Z', links: { self: `/api/v1/operations/op-${id}` } })
@@ -170,20 +185,29 @@ function deps(answers: Partial<Record<Op, Answer>> = {}, state: { apps?: unknown
 const fail = (promise: Promise<unknown>) => promise.then(() => { throw new Error('expected a failure') }, (error: unknown) => error as CreateFailed)
 
 describe('submitCreate', () => {
-  test('ひな形: draft → source repository → stack → bind, in that order', async () => {
-    const { value, calls } = deps()
-    const app = await submitCreate(request, {}, value)
+  test('a saved ひな形 session goes on here: a pending source create is resent → stack → bind, in that order', async () => {
+    const { value, calls, keys } = deps()
+    const app = await submitCreate(request, pendingSource(), value)
     expect(app.stackId).toBe('mitsumori')
-    // A ひな形 attempt first reads Platform's list: a same-named repository where it would go means the name is taken.
-    expect(calls).toEqual(['createApp', 'sources', 'validateSource', 'createSource', 'validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
+    expect(calls).toEqual(['createSource', 'validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
+    expect(keys.createSource).toEqual(['K'])
   })
 
-  test('the template path reports its loading phase synchronously before waiting for the draft', async () => {
+  test('a new ひな形 is never created here, in a group or 自分だけ: nothing is sent (launch.ts makes it)', async () => {
+    for (const next of [request, { ...request, groupId: '' }]) {
+      const { value, calls } = deps()
+      await expect(submitCreate(next, {}, value)).rejects.toThrow()
+      await expect(submitCreate(next, { draft }, value)).rejects.toThrow()
+      expect(calls).toEqual([])
+    }
+  })
+
+  test('the create reports its loading phase synchronously before waiting for the draft', async () => {
     const pending = Promise.withResolvers<Response>()
     const { value } = deps({ createApp: () => pending.promise })
     const phases: string[] = []
     value.onPhase = (phase) => { phases.push(phase) }
-    const result = submitCreate(request, {}, value)
+    const result = submitCreate(imageRequest, {}, value)
     expect(phases).toEqual(['draft'])
     pending.resolve(json(wireDraft, 201))
     await result
@@ -196,7 +220,7 @@ describe('submitCreate', () => {
   ] as const)('invalid_argument for %s belongs to step %s', async (path, step) => {
     const message = `'${path}' is not allowed by the selected source connection`
     const { value } = deps({ createSource: () => platformError(400, 'invalid_argument', message) })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(existingRequest, {}, value))
     expect(failure.field).toEqual({ path, step })
     expect(failure.data?.message).toBe(message)
     expect(failure.nameTaken).toBe(false)
@@ -204,7 +228,7 @@ describe('submitCreate', () => {
     expect(failure.progress.draft).toEqual(draft)
   })
 
-  test('a stale catalog reaches the mock allowlist rejection and returns to the template step', async () => {
+  test('a stale catalog in a saved ひな形 session reaches the mock allowlist rejection and returns to the template step', async () => {
     const viaMock: Answer = (_body, request) => platformRoutes(request, new URL(request.url)).then((response) => response!)
     const { value } = deps({ validateSource: viaMock, createSource: viaMock })
     // The mock resolves the same GHCR destination the fixture shows, so only the template allowlist refuses.
@@ -217,17 +241,19 @@ describe('submitCreate', () => {
         availability: { available: true, sources: [{ kind: 'github-template', available: true }] },
       }),
     }
-    const failure = await fail(submitCreate({ ...request, projectId: MOCK_PROJECT_ID, urlName: 'blocked-template-test' }, {}, value))
+    // Its repository was made for another name: the session makes a new one, which the allowlist refuses.
+    const failure = await fail(submitCreate({ ...request, projectId: MOCK_PROJECT_ID, urlName: 'blocked-template-test' }, madeForOld, value))
     expect(failure.field).toEqual({ path: 'template.repository', step: 0 })
     expect(failure.data?.message).toBe("'template.repository' is not allowed by the selected source connection")
-    expect(failure.progress).toEqual({ draft })
+    expect(failure.progress).toMatchObject({ draft })
+    expect(failure.progress.sourceRepositoryId).toBeUndefined()
   })
 
   test('publishes completed resource ids before the next phase, so reload can resume', async () => {
     const { value } = deps()
     const saved: CreateProgress[] = []
     value.onProgress = (progress) => { saved.push(progress) }
-    await submitCreate(request, {}, value)
+    await submitCreate(existingRequest, {}, value)
     // Each create's key is saved before it is sent, so a reload mid-create resends with the same key.
     expect(saved.map((item) => [item.draft?.id, item.sourceRepositoryId, item.stackId, Boolean(item.attempts?.source), Boolean(item.attempts?.stack)])).toEqual([
       ['app-1', undefined, undefined, false, false], ['app-1', undefined, undefined, true, false], ['app-1', 'mitsumori-src', undefined, false, false],
@@ -268,16 +294,16 @@ describe('submitCreate', () => {
 
   test('platform 403 deletes the draft and reports forbidden', async () => {
     const { value, calls } = deps({ validateSource: () => platformError(403, 'permission_denied', 'team role Viewer') })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(existingRequest, {}, value))
     expect(failure).toBeInstanceOf(CreateFailed)
     expect(failure.forbidden).toBe(true)
     expect(failure.progress).toEqual({})
-    expect(calls).toEqual(['createApp', 'sources', 'validateSource', 'removeApp'])
+    expect(calls).toEqual(['createApp', 'validateSource', 'removeApp'])
   })
 
   test('other failures keep the draft and what was created; the retry resumes', async () => {
     const first = deps({ createStack: () => platformError(409, 'conflict', 'name taken') })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     expect(failure.forbidden).toBe(false)
     expect(failure.data).toEqual({ message: 'name taken' })
     expect(failure.progress).toEqual({ draft, ...madeSource })
@@ -291,7 +317,7 @@ describe('submitCreate', () => {
   test('a 409 is classified by its details.reason: delivery_pending is retryable, not a taken name', async () => {
     const message = 'Platform delivery is converging; retry the same request in a few seconds.'
     const first = deps({ createStack: () => platformError(409, 'conflict', message, { reason: 'delivery_pending', retryAfterSeconds: 5 }) })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     expect([failure.retryable, failure.nameTaken, failure.data]).toEqual([true, false, { message }])
     expect(failure.progress).toEqual({ draft, ...madeSource })
 
@@ -299,15 +325,15 @@ describe('submitCreate', () => {
     await submitCreate(request, failure.progress, retry.value)
     expect(retry.calls).toEqual(['validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
 
-    const stopped = await fail(submitCreate(request, {}, deps({ createStack: () => platformError(409, 'conflict', 'blocked', { reason: 'delivery_blocked' }) }).value))
+    const stopped = await fail(submitCreate(request, sourceMade, deps({ createStack: () => platformError(409, 'conflict', 'blocked', { reason: 'delivery_blocked' }) }).value))
     expect([stopped.retryable, stopped.nameTaken]).toEqual([false, false])
-    const taken = await fail(submitCreate(request, {}, deps({ createStack: () => platformError(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' }) }).value))
+    const taken = await fail(submitCreate(request, sourceMade, deps({ createStack: () => platformError(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' }) }).value))
     expect([taken.retryable, taken.nameTaken]).toEqual([false, true])
   })
 
   test('a console answer without a contract envelope (gateway 500) is transient and retryable', async () => {
     const { value } = deps({ createApp: () => new Response('upstream connect error', { status: 500, headers: { 'Content-Type': 'text/plain' } }) })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(imageRequest, {}, value))
     expect([failure.transient, failure.retryable, failure.nameTaken, failure.unconfirmed]).toEqual([true, true, false, false])
     expect(failure.message).toBe(copy.errors.transient)
     expect(failure.data).toBeUndefined()
@@ -322,7 +348,7 @@ describe('submitCreate', () => {
 
   test('the stack request publishes https://<urlName>.<domain>', async () => {
     const { value, bodies } = deps()
-    await submitCreate(request, {}, value)
+    await submitCreate(request, sourceMade, value)
     expect(bodies.validateStack?.[0]?.publish).toEqual({ enabled: true, customDomain: 'pj.appthrust.test', hostnamePattern: 'wildcard', subdomain: 'mitsumori' })
   })
 
@@ -346,28 +372,28 @@ describe('submitCreate', () => {
   })
 
   test('a rejected source repository validation is reported as the source section; other failures have no sections', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ validateSource: () => json({ valid: false, message: 'repository already exists' }) }).value))
+    const failure = await fail(submitCreate(existingRequest, {}, deps({ validateSource: () => json({ valid: false, message: 'repository already exists' }) }).value))
     expect(failure.issues).toEqual([{ section: 'source', message: 'repository already exists' }])
-    const other = await fail(submitCreate(request, {}, deps({ createStack: () => platformError(409, 'conflict', 'taken') }).value))
+    const other = await fail(submitCreate(request, sourceMade, deps({ createStack: () => platformError(409, 'conflict', 'taken') }).value))
     expect(other.issues).toEqual([])
   })
 
   test('a retry after changing the URL name updates the kept draft first', async () => {
     const { value, calls } = deps()
-    await submitCreate({ ...request, urlName: 'mitsumori2' }, { draft }, value)
+    await submitCreate({ ...imageRequest, urlName: 'mitsumori2' }, { draft }, value)
     expect(calls[0]).toBe('updateApp')
     expect(calls.at(-1)).toBe('bindApp:mitsumori:mitsumori2')
   })
 
   test('a kept draft whose share scope this console does not know is rewritten with the chosen share, never assumed equal', async () => {
     const { value, calls } = deps()
-    await submitCreate(request, { draft: appOf({ ...wireDraft, share: { scope: 'partners-only', groupIds: ['g1'], extraPersonIds: [] } }) }, value)
+    await submitCreate(imageRequest, { draft: appOf({ ...wireDraft, share: { scope: 'partners-only', groupIds: ['g1'], extraPersonIds: [] } }) }, value)
     expect(calls[0]).toBe('updateApp')
   })
 
   test('a rename after the stack failed replaces the kept repository with one named after the new URL name', async () => {
     const first = deps({ createStack: () => platformError(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' }) })
-    const failure = await fail(submitCreate({ ...request, urlName: 'test' }, {}, first.value))
+    const failure = await fail(submitCreate({ ...request, urlName: 'test' }, { draft, sourceRepositoryId: 'test-src', sourceRepositoryOrigin: { ...templateOrigin, appName: 'test' }, sourceRepositoryProvenance: 'created' }, first.value))
     expect(failure.nameTaken).toBe(true)
     expect(failure.progress).toMatchObject({ sourceRepositoryId: 'test-src', sourceRepositoryOrigin: { appName: 'test', kind: 'template' } })
 
@@ -427,7 +453,7 @@ describe('submitCreate', () => {
   })
 
   test('same URL name switching template to existing deletes the orphan and adopts the picked repository', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ createStack: () => platformError(409, 'conflict', 'name taken') }).value))
+    const failure = await fail(submitCreate(request, sourceMade, deps({ createStack: () => platformError(409, 'conflict', 'name taken') }).value))
     const retry = deps({ createSource: (body) => mutation('ApplicationSourceRepository', wireRepository(body, 'picked-src')) })
     await submitCreate({ ...request, path: { kind: 'existing', repository: { fullName: 'acme/picked-app', defaultBranch: 'main' } } }, failure.progress, retry.value)
     expect(retry.calls).toEqual(['deleteSource:mitsumori-src', 'validateSource', 'createSource', 'validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
@@ -457,13 +483,14 @@ describe('submitCreate', () => {
   test('before the first send, a repository Platform already lists with this name where it would go is a taken name: nothing is validated or created', async () => {
     const existing = wireRepository({ destination: { repositoryName: 'mitsumori' }, sourceConnectionId: 'github-source-207cb7ce' }, 'someone-src', '2026-10-01T00:00:00Z')
     const { value, calls } = deps({}, { repositories: [existing] })
-    const failure = await fail(submitCreate(request, {}, value))
+    // A saved session renamed to `mitsumori`: its new ひな形 repository is checked before anything is sent.
+    const failure = await fail(submitCreate(request, madeForOld, value))
     expect(failure.nameTaken).toBe(true)
-    expect(calls).toEqual(['createApp', 'sources'])
+    expect(calls).toEqual(['deleteSource:old-src', 'sources'])
     expect(failure.progress).toEqual({ draft })
     // The same name elsewhere (another image path) is not this destination's.
     const elsewhere = deps({}, { repositories: [{ ...existing, image: { imagePath: 'registry.appthrust.test/commerce/mitsumori' } }] })
-    await submitCreate(request, {}, elsewhere.value)
+    await submitCreate(request, madeForOld, elsewhere.value)
     expect(elsewhere.calls).toContain('createSource')
   })
 })
@@ -481,52 +508,55 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('console app: the attempt stops, the next submit sends nothing, and the readback adopts the app the create made', async () => {
     const first = deps({ createApp: () => json({ id: 'app-1', slug: SECRET }, 201) })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(imageRequest, {}, first.value))
     expectSafe(failure)
     expect(failure.progress).toEqual({ unconfirmed: 'draft' })
     expect(first.calls).toEqual(['createApp'])
 
     // A resend before the readback is refused without a request.
     const blocked = deps()
-    const refused = await fail(submitCreate(request, failure.progress, blocked.value))
+    const refused = await fail(submitCreate(imageRequest, failure.progress, blocked.value))
     expect(refused.message).toBe(text.unconfirmed.title)
     expect(blocked.calls).toEqual([])
 
     // Only a same-slug app in the requested group, not yet bound, is this attempt's.
     const otherGroup = { ...wireDraft, id: 'app-9', group: { id: 'g2', path: 'sales/west', name: '営業2課' } }
-    const readback = deps({}, { apps: [otherGroup, wireDraft] })
-    const confirmed = await confirmCreate(request, failure.progress, readback.value)
+    // Same slug, now in the same group, but born without one: its address is its own, never this attempt's.
+    const personalBorn = { ...wireDraft, id: 'app-8', path: '-/personal/app-8' }
+    const readback = deps({}, { apps: [otherGroup, personalBorn, wireDraft] })
+    const confirmed = await confirmCreate(imageRequest, failure.progress, readback.value)
     expect(readback.calls).toEqual(['myApps'])
     expect(confirmed).toEqual({ progress: { draft } })
 
     const retry = deps()
-    await submitCreate(request, confirmed.progress, retry.value)
-    expect(retry.calls).toEqual(['sources', 'validateSource', 'createSource', 'validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
+    await submitCreate(imageRequest, confirmed.progress, retry.value)
+    expect(retry.calls).toEqual(['validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
   })
 
   test('console app: when the readback finds nothing, the next attempt creates it once', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ createApp: () => json({ junk: SECRET }, 201) }).value))
+    const failure = await fail(submitCreate(imageRequest, {}, deps({ createApp: () => json({ junk: SECRET }, 201) }).value))
     const readback = deps({}, { apps: [{ ...wireDraft, group: { id: 'g2', path: 'x', name: 'x' } }] })
-    const confirmed = await confirmCreate(request, failure.progress, readback.value)
+    const confirmed = await confirmCreate(imageRequest, failure.progress, readback.value)
     expect(confirmed).toEqual({ progress: {} })
     const retry = deps()
-    await submitCreate(request, confirmed.progress, retry.value)
+    await submitCreate(imageRequest, confirmed.progress, retry.value)
     expect(retry.calls.filter((call) => call === 'createApp')).toHaveLength(1)
   })
 
   test('source repository: the readback offers the same-named repository where it was sent; once the user says it is theirs the retry does not create it again', async () => {
     const first = deps({ createSource: malformed })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, pendingSource(), first.value))
     expectSafe(failure)
-    expect(failure.progress).toMatchObject({ draft, unconfirmed: 'source', attempts: { source: { key: first.keys.createSource?.[0] } } })
+    expect(failure.progress).toMatchObject({ draft, unconfirmed: 'source', attempts: { source: { key: 'K' } } })
     expect(failure.progress.sourceRepositoryId).toBeUndefined()
-    expect(first.calls).toEqual(['createApp', 'sources', 'validateSource', 'createSource'])
+    expect(first.calls).toEqual(['createSource'])
+    expect(first.keys.createSource).toEqual(['K'])
 
     const readback = deps({}, { repositories: [wireRepository({ destination: { repositoryName: 'other' } }, 'other-src'), wireRepository({ destination: { repositoryName: 'mitsumori' } }, 'mitsumori-src')] })
     const confirmed = await confirmCreate(request, failure.progress, readback.value)
     expect(readback.calls).toEqual(['app', 'sources'])
     // A candidate, not adopted: the attempt and its key stay, and nothing is sent until the user chooses.
-    expect(confirmed.progress).toMatchObject({ candidate: { step: 'source', id: 'mitsumori-src', binding: templateBinding }, attempts: { source: { key: first.keys.createSource?.[0] } } })
+    expect(confirmed.progress).toMatchObject({ candidate: { step: 'source', id: 'mitsumori-src', binding: templateBinding }, attempts: { source: { key: 'K' } } })
     expect(confirmed.progress.sourceRepositoryId).toBeUndefined()
     const waiting = deps()
     await fail(submitCreate(request, confirmed.progress, waiting.value))
@@ -550,7 +580,7 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('stack: the readback offers only the stack made from this attempt\'s source; once chosen, the retry only binds', async () => {
     const first = deps({ createStack: malformed })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     expectSafe(failure)
     expect(failure.progress).toMatchObject({ draft, sourceRepositoryId: 'mitsumori-src', sourceRepositoryOrigin: templateOrigin, unconfirmed: 'platform', attempts: { stack: { key: first.keys.createStack?.[0] } } })
 
@@ -573,7 +603,7 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('bind: the readback finds the bound app and finishes without binding again', async () => {
     const first = deps({ bindApp: () => json({ ...wireDraft, stackId: 7 }) })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     expectSafe(failure)
     expect(failure.progress).toMatchObject({ stackId: 'mitsumori', stackAppName: 'mitsumori', unconfirmed: 'bind' })
 
@@ -586,7 +616,7 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('a validation answer that cannot be read made nothing: the readback clears it and the retry validates again', async () => {
     const first = deps({ validateStack: () => json({ valid: 'yes', message: SECRET }) })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     expectSafe(failure)
     expect(failure.progress.unconfirmed).toBe('checking')
     const confirmed = await confirmCreate(request, failure.progress, deps().value)
@@ -597,14 +627,14 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
   })
 
   test('a readback that cannot read rejects; the step stays unconfirmed for the caller', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ createStack: malformed }).value))
+    const failure = await fail(submitCreate(request, sourceMade, deps({ createStack: malformed }).value))
     const broken = deps({ stacks: () => json({ data: null }) })
     await expect(confirmCreate(request, failure.progress, broken.value)).rejects.toMatchObject({ code: 'response_contract_invalid', outcome: 'read_failed' })
     expect(failure.progress.unconfirmed).toBe('platform')
   })
 
   test('any unreadable stack row keeps the readback unconfirmed, even beside a matching candidate', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ createStack: malformed }).value))
+    const failure = await fail(submitCreate(request, sourceMade, deps({ createStack: malformed }).value))
     for (const bad of [{ id: 'bad' }, {}]) {
       const readback = deps({ stacks: () => json({ data: [wireStack('mitsumori', 'mitsumori', 'mitsumori-src'), bad] }) })
       const result = await confirmCreate(request, failure.progress, readback.value)
@@ -616,9 +646,9 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('a source repository the readback cannot see yet is not created twice: the resend reuses the first attempt\'s key', async () => {
     const first = deps({ createSource: malformed })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, pendingSource(), first.value))
     const firstKey = first.keys.createSource?.[0]
-    expect(firstKey).toBeTruthy()
+    expect(firstKey).toBe('K')
     expect(failure.progress.attempts?.source?.key).toBe(firstKey!)
 
     // Accepted but not listed yet: the empty list is not proof that nothing was made.
@@ -633,7 +663,7 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('a stack the readback cannot see yet is not created twice: the resend reuses the first attempt\'s key', async () => {
     const first = deps({ createStack: malformed })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     const firstKey = first.keys.createStack?.[0]
     const confirmed = await confirmCreate(request, failure.progress, deps().value)
     expect(confirmed.progress.stackId).toBeUndefined()
@@ -646,14 +676,14 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
 
   test('a call nothing answered keeps its key; an answer that refused the write ends the attempt', async () => {
     const lost = deps({ createStack: () => new Response('upstream connect error', { status: 503, headers: { 'Content-Type': 'text/plain' } }) })
-    const transient = await fail(submitCreate(request, {}, lost.value))
+    const transient = await fail(submitCreate(request, sourceMade, lost.value))
     expect(transient.progress.attempts?.stack?.key).toBe(lost.keys.createStack?.at(-1)!)
-    const refused = await fail(submitCreate(request, {}, deps({ createStack: () => platformError(409, 'conflict', 'taken') }).value))
+    const refused = await fail(submitCreate(request, sourceMade, deps({ createStack: () => platformError(409, 'conflict', 'taken') }).value))
     expect(refused.progress.attempts).toBeUndefined()
   })
 
   test('another owner\'s repository of the same name is never offered', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ createSource: malformed }).value))
+    const failure = await fail(submitCreate(request, pendingSource(), deps({ createSource: malformed }).value))
     const otherOwner = { ...wireRepository({ destination: { repositoryName: 'mitsumori' } }, 'other-src'), image: { imagePath: 'ghcr.io/someone-else/mitsumori' } }
     const otherConnection = wireRepository({ destination: { repositoryName: 'mitsumori' }, sourceConnectionId: 'github-other' }, 'other-connection-src')
     const readback = deps({}, { repositories: [otherOwner, otherConnection] })
@@ -664,6 +694,8 @@ describe('an unreadable 2xx answer to a create step (X5: no resend, readback onl
   })
 })
 
+// A new ひな形's destination is bound by its lifecycle plan (launch.test.ts); a saved session making a new repository
+// here (after a rename) binds it the same way.
 describe('the repository destination at submit', () => {
   const mockCall = async (method: string, path: string, body?: unknown) => {
     const url = new URL(path, 'http://mock.test')
@@ -688,7 +720,7 @@ describe('the repository destination at submit', () => {
     const { value, bodies } = deps({ validateSource: viaMock, createSource: viaMock })
     value.destination = shown
     const urlName = `dest-${state}`
-    const app = await submitCreate({ ...request, projectId: MOCK_PROJECT_ID, urlName }, {}, value)
+    const app = await submitCreate({ ...request, projectId: MOCK_PROJECT_ID, urlName }, madeForOld, value)
     expect(app.stackId).toBe('mitsumori')
     expect(bodies.createSource?.[0]).toMatchObject({ destinationRevision: shown.revision, destination: { repositoryName: urlName } })
     const made = (await mockCall('GET', `/api/v1/projects/${MOCK_PROJECT_ID}/application-source-repositories/${urlName}-src`)) as { image: { imagePath: string }; sourceConnectionId: string }
@@ -700,27 +732,27 @@ describe('the repository destination at submit', () => {
   test('a destination that moved after it was shown: 409 DestinationChanged, nothing created or resent, never a taken name', async () => {
     const changed = () => platformError(409, 'conflict', `The repository destination changed. ${SECRET}`, { reason: 'DestinationChanged' })
     const { value, calls } = deps({ validateSource: changed })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(request, madeForOld, value))
     expect(failure.destination).toBe('changed')
     expect(failure.nameTaken).toBe(false)
     expect(failure.forbidden).toBe(false)
     expect(failure.data).toBeUndefined()
-    expect(calls).toEqual(['createApp', 'sources', 'validateSource'])
+    expect(calls).toEqual(['deleteSource:old-src', 'sources', 'validateSource'])
     expect(failure.progress).toEqual({ draft })
   })
 
   test('the moved destination answered at the create itself ends the attempt without a resend', async () => {
     const { value, calls } = deps({ createSource: () => platformError(409, 'conflict', 'changed', { reason: 'DestinationChanged' }) })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(request, madeForOld, value))
     expect(failure.destination).toBe('changed')
-    expect(calls).toEqual(['createApp', 'sources', 'validateSource', 'createSource'])
+    expect(calls).toEqual(['deleteSource:old-src', 'sources', 'validateSource', 'createSource'])
     // The refused write did not happen: its key is not kept for a replay.
     expect(failure.progress.attempts).toBeUndefined()
   })
 
   test('DestinationMismatch is a typed failure, not a retry and not a taken name', async () => {
     const { value } = deps({ validateSource: () => platformError(409, 'conflict', SECRET, { reason: 'DestinationMismatch' }) })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(request, madeForOld, value))
     expect([failure.destination, failure.nameTaken, failure.retryable, failure.data]).toEqual(['mismatch', false, false, undefined])
   })
 
@@ -731,18 +763,18 @@ describe('the repository destination at submit', () => {
     [403, 'forbidden', 'NotVisible'],
   ] as const)('a destination blocked at submit (%s %s %s) is no permission and keeps the draft', async (status, code, reason) => {
     const { value, calls } = deps({ validateSource: () => platformError(status, code, SECRET, { reason }) })
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(request, madeForOld, value))
     expect([failure.destination, failure.forbidden, failure.data]).toEqual(['blocked', false, undefined])
     expect(calls).not.toContain('removeApp')
     expect(failure.progress.draft).toEqual(draft)
   })
 
-  test('without a resolved destination the ひな形 path sends nothing to Platform', async () => {
+  test('without a resolved destination no new ひな形 repository is sent to Platform', async () => {
     const { value, calls } = deps()
     value.destination = undefined
-    const failure = await fail(submitCreate(request, {}, value))
+    const failure = await fail(submitCreate(request, madeForOld, value))
     expect(failure.message).toBe(text.destinationUnavailable)
-    expect(calls).toEqual(['createApp'])
+    expect(calls).toEqual(['deleteSource:old-src'])
   })
 })
 
@@ -752,14 +784,16 @@ describe('a create whose outcome is unknown is settled before anything else (rev
   const lost = () => new Response('upstream connect error', { status: 502, headers: { 'Content-Type': 'text/plain' } })
   const changed = () => platformError(409, 'conflict', 'The repository destination changed.', { reason: 'DestinationChanged' })
 
-  /** POST with key K for A gets no answer: the attempt keeps K, the exact request and where it goes. */
+  /** A saved session's POST with key K for A gets no answer (again): the attempt keeps K, the exact request and where it goes. */
   async function lostCreate() {
     const first = deps({ createSource: lost })
-    const failure = await fail(submitCreate(request, {}, first.value))
-    expect(first.calls).toEqual(['createApp', 'sources', 'validateSource', 'createSource'])
+    const failure = await fail(submitCreate(request, pendingSource(), first.value))
+    expect(first.calls).toEqual(['createSource'])
     const key = first.keys.createSource![0]!
     const sent = first.bodies.createSource![0]!
-    expect(failure.progress.attempts?.source).toEqual({ key, origin: templateOrigin, request: sent as never, binding: templateBinding, sentAt: expect.any(String) })
+    expect(key).toBe('K')
+    expect(sent).toEqual(sentSource as never)
+    expect(failure.progress.attempts?.source).toEqual({ key, origin: templateOrigin, request: sent as never, binding: templateBinding, sentAt: SENT_AT })
     return { progress: failure.progress, key, sent }
   }
 
@@ -806,7 +840,7 @@ describe('a create whose outcome is unknown is settled before anything else (rev
     expect(next.bodies.createStack![0]).toMatchObject({ source: { kind: 'application-source-repository', sourceRepositoryId: 'mitsumori-src' } })
   })
 
-  test('held K, the readback does not find it at A: still nothing is sent; only the user\'s explicit give-up drops K, and the next 作る is a new attempt at B', async () => {
+  test('held K, the readback does not find it at A: still nothing is sent; only the user\'s explicit give-up drops K, and the next 作る is a new launch', async () => {
     const { progress, key } = await lostCreate()
     const refused = await fail(submitCreate(request, progress, deps({ createSource: changed }).value))
     // A same-named repository at B is not K's.
@@ -823,18 +857,19 @@ describe('a create whose outcome is unknown is settled before anything else (rev
 
     const givenUp = abandonUnsettled(searched.progress)
     expect([givenUp.unsettled, givenUp.unsettledSearched, givenUp.attempts]).toEqual([undefined, undefined, undefined])
+    // Nothing of the older path is left: the next 作る is a new lifecycle launch (at the destination shown then), and
+    // K is never resent here.
+    expect(usesLifecycle(request, givenUp)).toBe(true)
     const fresh = deps()
     fresh.value.destination = movedDestination
-    await submitCreate(request, givenUp, fresh.value)
-    expect(fresh.calls).toEqual(['sources', 'validateSource', 'createSource', 'validateStack', 'createStack', 'bindApp:mitsumori:mitsumori'])
-    expect(fresh.keys.createSource![0]).not.toBe(key)
-    expect(fresh.bodies.createSource![0]).toMatchObject({ destinationRevision: 'rd-builtin-2' })
+    await expect(submitCreate(request, givenUp, fresh.value)).rejects.toThrow()
+    expect(fresh.calls).toEqual([])
   })
 
   test('a refused first send still ends its own attempt: no earlier send exists under its fresh key', async () => {
     const { value, calls } = deps({ createSource: changed })
-    const failure = await fail(submitCreate(request, {}, value))
-    expect(calls).toEqual(['createApp', 'sources', 'validateSource', 'createSource'])
+    const failure = await fail(submitCreate(request, madeForOld, value))
+    expect(calls).toEqual(['deleteSource:old-src', 'sources', 'validateSource', 'createSource'])
     expect([failure.destination, failure.progress.attempts, failure.progress.unsettled]).toEqual(['changed', undefined, undefined])
   })
 
@@ -895,7 +930,7 @@ describe('a create whose outcome is unknown is settled before anything else (rev
 
   test('a refused resend of an unknown stack create is held the same way: nothing more is sent', async () => {
     const first = deps({ createStack: lost })
-    const lostStack = await fail(submitCreate(request, {}, first.value))
+    const lostStack = await fail(submitCreate(request, sourceMade, first.value))
     const key = first.keys.createStack![0]!
     const retry = deps({ createStack: () => platformError(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' }) })
     const refused = await fail(submitCreate(request, lostStack.progress, retry.value))
@@ -909,7 +944,7 @@ describe('a create whose outcome is unknown is settled before anything else (rev
   })
 
   test('the readback after an unreadable 2xx looks for the repository where the attempt sent it, not at the default now', async () => {
-    const failure = await fail(submitCreate(request, {}, deps({ createSource: () => json({ resource: { id: 42 } }, 202) }).value))
+    const failure = await fail(submitCreate(request, pendingSource(), deps({ createSource: () => json({ resource: { id: 42 } }, 202) }).value))
     expect(failure.progress.unconfirmed).toBe('source')
     const atA = wireRepository({ destination: { repositoryName: 'mitsumori' }, sourceConnectionId: 'github-source-207cb7ce' }, 'mitsumori-src')
     const atB = { ...wireRepository({ destination: { repositoryName: 'mitsumori' } }, 'other-src'), image: { imagePath: 'registry.appthrust.test/commerce/mitsumori' } }
@@ -929,14 +964,14 @@ describe('a readback hit is a candidate, never adopted or deleted silently (re-r
   const lost = () => new Response('upstream connect error', { status: 502, headers: { 'Content-Type': 'text/plain' } })
   const changed = () => platformError(409, 'conflict', 'The repository destination changed.', { reason: 'DestinationChanged' })
 
-  /** K for A got no answer and its resend was refused: K is held, its first send's time kept. */
+  /** A saved session's K for A got no answer and its resend was refused: K is held, its first send's time kept. */
   async function heldK() {
     const first = deps({ createSource: lost })
-    const lostK = await fail(submitCreate(request, {}, first.value))
+    const lostK = await fail(submitCreate(request, pendingSource(), first.value))
     const refused = await fail(submitCreate(request, lostK.progress, deps({ createSource: changed }).value))
     expect(refused.progress.unsettled).toBe('source')
     const attempt = refused.progress.attempts!.source!
-    expect(Date.parse(attempt.sentAt!)).toBeGreaterThan(Date.now() - 60_000)
+    expect(attempt.sentAt).toBe(SENT_AT)
     return { progress: refused.progress, key: attempt.key, sentAt: attempt.sentAt! }
   }
   /** Another attempt's repository with the same name at A (made by someone else, or an earlier abandoned attempt). */
@@ -985,13 +1020,14 @@ describe('a readback hit is a candidate, never adopted or deleted silently (re-r
     const searched = (await confirmCreate(request, rejected, { api: recheck.api, catalog: recheck.value.catalog })).progress
     expect(searched).toMatchObject({ unsettled: 'source', unsettledSearched: true })
     expect(searched.candidate).toBeUndefined()
-    // Giving up is the user's explicit choice; the next attempt then finds the name taken at A and sends no create.
+    // Giving up is the user's explicit choice; nothing of the older path is left, so the next 作る is a new lifecycle
+    // launch (whose validation finds the name taken at A); K is never resent here.
     const givenUp = abandonUnsettled(searched)
-    expect(givenUp.attempts).toBeUndefined()
+    expect([givenUp.attempts, givenUp.notMine]).toEqual([undefined, undefined])
+    expect(usesLifecycle(request, givenUp)).toBe(true)
     const fresh = deps({}, { repositories: [anotherAtA()] })
-    const taken = await fail(submitCreate(request, givenUp, fresh.value))
-    expect(taken.nameTaken).toBe(true)
-    expect(fresh.calls).toEqual(['sources'])
+    await expect(submitCreate(request, givenUp, fresh.value)).rejects.toThrow()
+    expect(fresh.calls).toEqual([])
   })
 
   test('a repository created long before K\'s first send (by this browser\'s clock) is still a candidate with both choices and a hint, and can be chosen', async () => {
@@ -1071,8 +1107,8 @@ describe('a readback hit is a candidate, never adopted or deleted silently (re-r
     const rejected = rejectCandidate((await confirmCreate(request, progress, { api: readback.api, catalog: readback.value.catalog })).progress)
     const givenUp = abandonUnsettled(rejected)
     expect([givenUp.attempts, givenUp.notMine, rejectedCandidate(givenUp)]).toEqual([undefined, undefined, undefined])
-    // A later attempt (K2) whose create got no answer; a rejection kept for K must not mask what its readback finds.
-    const lostK2 = await fail(submitCreate(request, givenUp, deps({ createSource: lost }).value))
+    // A later saved attempt (K2) whose create got no answer; a rejection kept for K must not mask what its readback finds.
+    const lostK2 = await fail(submitCreate(request, pendingSource('K2'), deps({ createSource: lost }).value))
     const k2 = lostK2.progress.attempts!.source!.key
     expect(k2).not.toBe(key)
     const stale = { ...lostK2.progress, unconfirmed: 'source' as const, notMine: rejected.notMine }
@@ -1095,7 +1131,7 @@ describe('a readback hit is a candidate, never adopted or deleted silently (re-r
       expect(run.calls).toContain('createSource')
     }
 
-    const made = await fail(submitCreate(request, {}, deps({ createStack: () => platformError(409, 'conflict', 'name taken') }).value))
+    const made = await fail(submitCreate(request, sourceMade, deps({ createStack: () => platformError(409, 'conflict', 'name taken') }).value))
     expect(made.progress.sourceRepositoryProvenance).toBe('created')
     const replaced = deps()
     await submitCreate({ ...request, urlName: 'mitsumori-2' }, made.progress, replaced.value)
@@ -1104,7 +1140,7 @@ describe('a readback hit is a candidate, never adopted or deleted silently (re-r
 
   test('a stack found by a readback is a candidate too; not theirs keeps the stack attempt held', async () => {
     const first = deps({ createStack: lost })
-    const lostStack = await fail(submitCreate(request, {}, first.value))
+    const lostStack = await fail(submitCreate(request, sourceMade, first.value))
     const refused = await fail(submitCreate(request, lostStack.progress, deps({ createStack: () => platformError(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' }) }).value))
     const readback = deps({}, { stacks: [wireStack('stack-other', 'mitsumori', 'mitsumori-src')] })
     const { progress: offered } = await confirmCreate(request, refused.progress, { api: readback.api, catalog: readback.value.catalog })
@@ -1122,7 +1158,7 @@ describe('a resumed creation uses, and shows, the repository it already made (re
 
   test('source made at A, stack failed, default moved to B: the retry reuses A, and A is what is shown as already created', async () => {
     const first = deps({ validateStack: () => json({ valid: false, message: 'runtime not ready', source: ok, runtime: { valid: false, message: 'runtime not ready' } }) })
-    const failure = await fail(submitCreate(request, {}, first.value))
+    const failure = await fail(submitCreate(request, sourceMade, first.value))
     expect(failure.progress).toEqual({ draft, ...madeSource })
     // The confirm step shows the repository already made at A, whatever the destination resolves to now.
     expect(keptSource(failure.progress, templateOrigin)).toEqual({ state: 'created', id: 'mitsumori-src', binding: templateBinding, provenance: 'created' })

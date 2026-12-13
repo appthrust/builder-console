@@ -25,10 +25,10 @@ import { ToolsPanel } from './tools-panel'
 import { VoicesPanel } from './voices-panel'
 
 /** 「利用者にはこう見えます →」 (WF-05 ②): the same page drawn as a user sees it (`?as=user`, app-page.tsx). */
-export function UserViewLink({ app }: { app: Pick<BusinessApp, 'group' | 'slug'> }) {
+export function UserViewLink({ app }: { app: Pick<BusinessApp, 'path'> }) {
   return (
     <HrefLink
-      href={`${paths.app(app.group.path, app.slug)}?as=user`}
+      href={`${paths.app(app.path)}?as=user`}
       className="inline-flex min-h-10 items-center text-sm font-medium text-accent-strong underline underline-offset-2 hover:text-accent md:min-h-8"
       data-testid="user-view-link"
     >
@@ -90,7 +90,7 @@ export function OverviewTab({
       {/* Pictures are served only for bound apps, so a draft has nowhere to show them yet. */}
       {app.stackId !== null ? <div id="screenshots" className="scroll-mt-24"><ScreenshotStrip appId={app.id} screenshots={app.screenshots} canEdit={canEdit} /></div> : null}
       <AppAbout description={app.description} capabilities={app.capabilities} tags={app.tags} />
-      <GuideSummary guide={app.guide} href={paths.app(app.group.path, app.slug, 'guide')} canEdit={canEdit} />
+      <GuideSummary guide={app.guide} href={paths.app(app.path, 'guide')} canEdit={canEdit} />
       <ToolsPanel appId={app.id} />
     </div>
   )
@@ -145,10 +145,10 @@ export function OverviewTab({
               <div className="mt-5 border-t border-stone-100 pt-4">
                 <p className="text-xs font-medium text-stone-500">{text.overview.next}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <LinkButton href={paths.app(app.group.path, app.slug, 'logs')} icon={<ScrollText />}>
+                  <LinkButton href={paths.app(app.path, 'logs')} icon={<ScrollText />}>
                     {copy.app.overview.nextLogs}
                   </LinkButton>
-                  <LinkButton href={paths.app(app.group.path, app.slug, 'releases')} icon={<History />}>
+                  <LinkButton href={paths.app(app.path, 'releases')} icon={<History />}>
                     {copy.app.overview.nextReleases}
                   </LinkButton>
                 </div>
@@ -174,9 +174,11 @@ export function OverviewTab({
           <CardBody>
             <dl className="divide-y divide-stone-100">
               <Row label={copy.app.overview.group}>
-                <HrefLink href={paths.group(app.group.path)} className="text-accent-strong underline-offset-2 hover:underline">
-                  {app.group.name}
-                </HrefLink>
+                {app.group ? (
+                  <HrefLink href={paths.group(app.group.path)} className="text-accent-strong underline-offset-2 hover:underline">
+                    {app.group.name}
+                  </HrefLink>
+                ) : copy.app.noGroup}
               </Row>
               <Row label={copy.app.owners}><OwnerLinks owners={app.owners} className="-my-2" /></Row>
               <Row label={copy.app.settings.share}><span data-testid="overview-access-status">{access.label}</span></Row>

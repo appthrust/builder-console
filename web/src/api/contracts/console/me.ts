@@ -13,6 +13,8 @@ const meReader: z.ZodType<Me> = me.strip().extend({
   person: personReader.and(z.object({ subject: z.string().min(1) })),
   migration: me.shape.migration.strip(),
   view: z.string().transform((value): Me['view'] => (value === 'maker' ? 'maker' : 'user')),
+  // Only a server that says a department is optional lets a new app go without one.
+  requireDepartment: z.boolean().optional().transform((value) => value !== false),
 })
 
 export const meContract = consoleContract({

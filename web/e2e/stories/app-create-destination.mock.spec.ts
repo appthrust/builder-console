@@ -8,6 +8,7 @@ import {
   pickExistingRepository,
   pickShareScope,
   submitCreateWizard,
+  submitLaunchWizard,
   waitForAppPage,
 } from '../support/create-wizard'
 import { textJa as buildText } from '../../src/model/build/copy'
@@ -16,8 +17,10 @@ import { textJa as createText } from '../../src/features/create/copy'
 // Where a new repository and its image go is the Project's repository
 // destination, resolved by Platform (`GET repository-destination`); the
 // console shows it and binds the create to its revision. The mock switches it
-// with `__mock/repository-destination` (src/dev/mock-platform.ts).
+// with `__mock/repository-destination` (src/dev/mock-platform.ts). A ひな形 binds
+// it in its application lifecycle plan.
 const root = `/api/v1/projects/${seed.projectId}`
+const lifecycle = `${root}/application-lifecycle`
 
 async function currentDestination(request: APIRequestContext): Promise<{ state: string; revision?: string; destination?: { registryNamespace: string } }> {
   return (await request.get(`${root}/repository-destination`)).json()
@@ -59,15 +62,19 @@ test.describe('App create at the Project repository destination @create', () => 
     await expect(page.getByText(`registry.appthrust.test/commerce/${slug}`, { exact: true })).toBeVisible()
     await captureWidths(page, testInfo, 'confirm-builtin')
 
-    const writes = await submitCreateWizard(page, 'repository')
+    const writes = await submitLaunchWizard(page)
     // Only the template, the name and the revision shown: never a registry connection or an image path.
-    expect(writes.repository?.body).toEqual({
-      template: { repository: 'appthrust/template-biz-inventory', ref: 'main' },
-      destination: { repositoryName: slug, visibility: 'private' },
-      destinationRevision: destination.revision,
-      build: { mode: 'observed-image', ref: 'main' },
+    expect(writes.validation.body).toMatchObject({
+      source: {
+        template: { repository: 'appthrust/template-biz-inventory', ref: 'main' },
+        destination: { repositoryName: slug, visibility: 'private' },
+        destinationRevision: destination.revision,
+        build: { mode: 'observed-image', ref: 'main' },
+      },
+      stack: { source: { kind: 'application-source-repository' } },
     })
-    expect(writes.stack.body).toMatchObject({ source: { kind: 'application-source-repository', sourceRepositoryId: `${slug}-src` } })
+    expect(JSON.stringify(writes.validation.body)).not.toMatch(/imagePath|registryConnection/)
+    expect(writes.bind.body).toEqual({ stackId: slug, appName: slug, applicationId: slug })
     await waitForAppPage(page, { displayName: '在庫管理', slug, groupPath: seed.groups.teamA.path })
     // Platform pushed the image under the built-in registry it resolved.
     const made = await (await request.get(`${root}/application-source-repositories/${slug}-src`)).json()
@@ -120,13 +127,13 @@ test.describe('App create at the Project repository destination @create', () => 
     const sourceWrites: string[] = []
     page.on('request', (sent) => {
       const path = new URL(sent.url()).pathname
-      if (sent.method() === 'POST' && path.startsWith(`${root}/application-source-repositories`)) sourceWrites.push(path)
+      if (sent.method() === 'POST' && (path.startsWith(`${root}/application-source-repositories`) || path.startsWith(lifecycle))) sourceWrites.push(path)
     })
 
     // An administrator moves the destination to the built-in registry after the page read it.
     await mock.platform('repository-destination', { state: 'builtin' })
     const moved = await currentDestination(request)
-    await withExpectedFailures([{ method: 'POST', path: '/api/v1/projects/{projectId}/application-source-repositories/validate', status: 409, count: 1, reason: 'the shown destination revision is no longer current (DestinationChanged)' }], async () => {
+    await withExpectedFailures([{ method: 'POST', path: '/api/v1/projects/{projectId}/application-lifecycle/validations', status: 409, count: 1, reason: 'the shown destination revision is no longer current (DestinationChanged)' }], async () => {
       const reread = page.waitForResponse((response) => new URL(response.url()).pathname === `${root}/repository-destination` && response.ok())
       await page.getByRole('button', { name: '作る', exact: true }).click()
       await expect(page.getByText(createText.destination.changedTitle, { exact: true })).toBeVisible()
@@ -135,14 +142,14 @@ test.describe('App create at the Project repository destination @create', () => 
     })
     await expect(page.getByText(`ghcr.io/acme/${slug}`, { exact: true })).toHaveCount(0)
     // Nothing was created and nothing is sent again on its own.
-    expect(sourceWrites).toEqual([`${root}/application-source-repositories/validate`])
+    expect(sourceWrites).toEqual([`${lifecycle}/validations`])
     await captureWidths(page, testInfo, 'confirm-changed')
     expect(sourceWrites).toHaveLength(1)
 
-    const created = await captureWrite(page, 'POST', `${root}/application-source-repositories`, async () => {
+    const validated = await captureWrite(page, 'POST', `${lifecycle}/validations`, async () => {
       await page.getByRole('button', { name: '作る', exact: true }).click()
     })
-    expect(created.body).toMatchObject({ destination: { repositoryName: slug }, destinationRevision: moved.revision })
+    expect(validated.body).toMatchObject({ source: { destination: { repositoryName: slug }, destinationRevision: moved.revision } })
     await waitForAppPage(page, { displayName: '在庫管理', slug, groupPath: seed.groups.teamA.path })
     const made = await (await request.get(`${root}/application-source-repositories/${slug}-src`)).json()
     expect(made.image.imagePath).toBe(`registry.appthrust.test/commerce/${slug}`)

@@ -22,7 +22,9 @@
 // `POST /api/console/__mock/role {role}` switches role and caller: Admin uses Yamada, Viewer and Editor use
 // Kobayashi (who cannot open the private keihi app).
 // `POST /api/console/__mock/leave-groups {personId?}` removes every direct membership of the person (default the
-// caller), who then belongs to no group: no creation entry opens and `POST /apps` refuses every group, like the server.
+// caller), who then belongs to no group: `POST /apps` refuses every group, like the server; only 自分だけ is left.
+// `POST /api/console/__mock/require-department {required?}` makes a group required for new apps (`/me.requireDepartment`,
+// default false like the server): `POST /apps` without `groupId` answers 400 `department_required`.
 // `POST /api/console/__mock/comments {state: 'empty' | 'many' | 'quota'}` replaces
 // all comments: empty clears them, many seeds 120 on a-mitsumori (100 returned),
 // quota seeds 200 there by the current caller so their next POST returns 429.
@@ -51,6 +53,8 @@ import type * as wire from '../api/contracts/console/schema/schemas'
 import { isValidSlug, type ConversationSettingInput } from '../model/contracts/console'
 import { buildSessionMockControl, buildSessionRoutes, resetBuildSessions } from './mock-build-sessions'
 import { imageInfo, mockAvatarPng, mockScreenPng, type Rgb, type ScreenshotType } from './mock-images'
+// mock-platform imports this module too; the receipt is read only inside the DELETE handler, never at load.
+import { mockLifecycleReceipt } from './mock-platform'
 
 // Mock responses use the writer's inferred wire types, not the reader's domain projections.
 type AccessRequest = z.output<typeof wire.accessRequest>
@@ -76,7 +80,8 @@ type Person = z.output<typeof wire.person>
 
 type Role = 'Admin' | 'Editor' | 'Viewer'
 type StoredGroup = Omit<Group, 'path' | 'subgroupCount' | 'memberCount'>
-type StoredApp = Omit<BusinessApp, 'group' | 'owners' | 'createdBy' | 'permissions'> & { groupId: string; ownerIds: string[]; createdById: string }
+/** `groupId` null = no department; `personal` = born without one, so its address stays `-/personal/<id>`. */
+type StoredApp = Omit<BusinessApp, 'group' | 'path' | 'owners' | 'createdBy' | 'permissions'> & { groupId: string | null; personal: boolean; ownerIds: string[]; createdById: string }
 type Permissions = z.output<typeof wire.permissions>
 type ContributionScope = z.output<typeof wire.contribution>['scope']
 type InboxItem = z.output<typeof wire.inbox>['items'][number]
@@ -129,6 +134,8 @@ const app = (
   capabilities: [],
   screenshots: [],
   groupId,
+  personal: false,
+  managementGroupId: groupId,
   ownerIds: [owner],
   stackId: slug,
   appName: slug,
@@ -271,6 +278,8 @@ function seedConsole() {
     conversation: { mode: 'off', allowlist: [], version: 0 } as StoredConversation,
     /** Replayed on repeat calls, like the server. */
     migrationResult: undefined as DirectoryMigrationResult | undefined,
+    /** `/me.requireDepartment`: the Project requires a group for new apps. */
+    requireDepartment: false,
   }
 }
 
@@ -284,6 +293,11 @@ function pathOf(groupId: string): string {
     parts.unshift(current.slug)
   }
   return parts.join('/')
+}
+
+/** The canonical app path: `<group path>/<slug>`, or `-/personal/<id>` for good once born without a department. */
+function appPathOf(stored: StoredApp): string {
+  return stored.personal || stored.groupId === null ? `-/personal/${stored.id}` : `${pathOf(stored.groupId)}/${stored.slug}`
 }
 
 function subtree(groupId: string): Set<string> {
@@ -321,6 +335,9 @@ const person = (id: string) => state.people.find((p) => p.id === id) as Person
 
 /** Shared identity and owner data for the mock Platform API proxy. */
 export const mockSubject = () => person(state.callerId).subject!
+/** The caller's Project standing as the mock lifecycle gates read it, from the same state as `/me`, read fresh per call. */
+export const mockLifecycleAccess = (): { member: boolean; canCreateApps: boolean; canManageProject: boolean } =>
+  ({ member: !state.notMember && !state.platformUnavailable, canCreateApps: canCreateApps(), canManageProject: isAdmin() })
 export const mockOwnerSubjects = (stackId: string): string[] =>
   (state.apps.find((app) => app.stackId === stackId)?.ownerIds ?? [])
     .flatMap((id) => person(id)?.subject ? [person(id).subject!] : [])
@@ -373,7 +390,9 @@ function personGroups(personId: string): Map<string, { role: MemberRole; inherit
 
 const isAdmin = () => state.role === 'Admin' && !state.platformUnavailable && !state.notMember
 const canManage = (groupId: string) => isAdmin() || personGroups(state.callerId).get(groupId)?.role === 'manager'
-const maintains = (stored: StoredApp) => stored.ownerIds.includes(state.callerId) || canManage(stored.groupId)
+// Group managers maintain the app through its managing group, which moving the department never changes.
+const maintains = (stored: StoredApp) =>
+  stored.ownerIds.includes(state.callerId) || isAdmin() || (stored.managementGroupId !== undefined && canManage(stored.managementGroupId))
 const canCreateApps = () => !state.notMember && !state.platformUnavailable && (state.role === 'Admin' || state.role === 'Editor')
 
 function visible(stored: StoredApp, personId = state.callerId): boolean {
@@ -389,7 +408,7 @@ function permissionsOf(stored: StoredApp): Permissions {
   const maintain = maintains(stored)
   const use = maintain || visible(stored)
   const { scope } = stored.contribution
-  const inScope = scope === 'company' || (scope === 'group' && personGroups(state.callerId).has(stored.groupId))
+  const inScope = scope === 'company' || (scope === 'group' && stored.managementGroupId !== undefined && personGroups(state.callerId).has(stored.managementGroupId))
   return { use, comment: use, propose: maintain || (use && canCreateApps() && inScope), maintain, data: maintain }
 }
 
@@ -407,7 +426,7 @@ function inbox(): InboxItem[] {
     const stored = state.apps.find((entry) => entry.id === event.appId)
     if (!stored || !maintains(stored)) continue
     const key = `${event.kind}/${stored.id}`
-    const item = items.get(key) ?? { kind: event.kind, app: { id: stored.id, path: `${pathOf(stored.groupId)}/${stored.slug}`, displayName: stored.displayName, icon: stored.icon }, count: 0, since: event.at }
+    const item = items.get(key) ?? { kind: event.kind, app: { id: stored.id, path: appPathOf(stored), displayName: stored.displayName, icon: stored.icon }, count: 0, since: event.at }
     item.count++
     if (event.at > item.since) item.since = event.at
     items.set(key, item)
@@ -416,11 +435,13 @@ function inbox(): InboxItem[] {
 }
 
 function toApp(stored: StoredApp): BusinessApp {
-  const owner = state.groups.find((g) => g.id === stored.groupId) as StoredGroup
-  const { groupId: _groupId, ownerIds, createdById, ...rest } = stored
+  const owner = state.groups.find((g) => g.id === stored.groupId)
+  const { groupId: _groupId, personal: _personal, ownerIds, createdById, ...rest } = stored
   return {
     ...rest,
-    group: { id: owner.id, path: pathOf(owner.id), name: owner.name },
+    path: appPathOf(stored),
+    // No department: the field is left out, never a stand-in group.
+    ...(owner ? { group: { id: owner.id, path: pathOf(owner.id), name: owner.name } } : {}),
     owners: ownerIds.map(person),
     createdBy: person(createdById),
     permissions: permissionsOf(stored),
@@ -431,14 +452,14 @@ function toEntry(stored: StoredApp): DirectoryEntry {
   const app = toApp(stored)
   return {
     id: app.id,
-    path: `${app.group.path}/${app.slug}`,
+    path: app.path,
     displayName: app.displayName,
     description: app.description,
     icon: app.icon,
     tags: app.tags,
     capabilities: app.capabilities,
     screenshots: app.screenshots,
-    group: app.group,
+    ...(app.group ? { group: app.group } : {}),
     owners: app.owners,
     appName: app.appName,
     stackId: app.stackId,
@@ -469,6 +490,7 @@ function me(): Me {
     teamSlug: state.teamSlug,
     directoryPublicURL: requestOrigin,
     migration: state.migration,
+    requireDepartment: state.requireDepartment,
     ...(state.notMember ? { notMember: true } : {}),
     ...(state.platformUnavailable ? { platformUnavailable: true } : {}),
   }
@@ -500,13 +522,15 @@ function appTools(stored: StoredApp): AppTools {
 
 // ---------- resolve ----------
 
+/** The app whose canonical path this is (`appPathOf`): a group app by group path and slug, or a personal one by id. */
+function appAt(path: string): StoredApp | undefined {
+  return state.apps.find((a) => appPathOf(a) === path)
+}
+
 function findByPath(path: string): Resolved | undefined {
   const groupMatch = state.groups.find((g) => pathOf(g.id) === path)
   if (groupMatch) return { kind: 'group', id: groupMatch.id, currentPath: path }
-  const slash = path.lastIndexOf('/')
-  if (slash === -1) return undefined
-  const parent = state.groups.find((g) => pathOf(g.id) === path.slice(0, slash))
-  const appMatch = parent && state.apps.find((a) => a.groupId === parent.id && a.slug === path.slice(slash + 1))
+  const appMatch = appAt(path)
   if (appMatch) return resolveApp(appMatch)
   return undefined
 }
@@ -514,7 +538,7 @@ function findByPath(path: string): Resolved | undefined {
 function resolveApp(stored: StoredApp): Resolved | undefined {
   const kind = visible(stored) ? 'app' : stored.stackId !== null ? 'entry' : undefined
   if (!kind) return undefined
-  return { kind, id: stored.id, currentPath: `${pathOf(stored.groupId)}/${stored.slug}` }
+  return { kind, id: stored.id, currentPath: appPathOf(stored) }
 }
 
 function resolve(raw: string): Resolved | undefined {
@@ -538,6 +562,30 @@ function resolve(raw: string): Resolved | undefined {
 
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 const fail = (status: number, error: string, message: string) => json({ error, message } satisfies ApiError, status)
+
+const OPERATION_ID = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
+
+/**
+ * Like the server's deletion guard: an app bound to its Application goes only with the caller's own finished
+ * retirement of that Application and Stack (`?retirementOperationId=`, read back from Platform); an unbound lifecycle
+ * creation only once its creation was cancelled; an ordinary app as before. 409 while the proof is missing or wrong
+ * (the record still exists); 400 for a malformed, repeated or misplaced proof.
+ */
+function lifecycleDeletionRefusal(stored: StoredApp, proofs: string[]): Response | undefined {
+  if (proofs.length > 1 || proofs.some((proof) => !OPERATION_ID.test(proof))) return fail(400, 'invalid_request', 'retirementOperationId must be one operation id')
+  if (stored.applicationId) {
+    const result = proofs[0] ? mockLifecycleReceipt(proofs[0])?.result : undefined
+    const finished = result?.operation.type === 'applicationLifecycle.retire' && result.stage === 'deleted'
+      && result.applicationId === stored.applicationId && result.stackId === stored.stackId
+    return finished ? undefined : fail(409, 'conflict', 'Only a finished retirement of this Application removes the app')
+  }
+  if (proofs.length) return fail(400, 'invalid_request', 'retirementOperationId applies only to an app bound to its Application')
+  if (!stored.lifecycleOperationId) return undefined
+  const creation = mockLifecycleReceipt(stored.lifecycleOperationId)?.result
+  return creation?.operation.type === 'applicationLifecycle.create' && creation.stage === 'cancelled'
+    ? undefined
+    : fail(409, 'conflict', 'Cancel the app\'s creation before removing it')
+}
 const notFound = () => fail(404, 'not_found', 'not found')
 const forbidden = () => fail(403, 'forbidden', 'forbidden')
 
@@ -701,6 +749,11 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
     state.teamSlug = input.teamSlug ?? state.teamSlug
     return json({ notMember: state.notMember, teamSlug: state.teamSlug })
   }
+  if (head === '__mock' && id === 'require-department' && method === 'POST') {
+    const input = await body<{ required?: boolean }>(request).catch(() => ({ required: undefined }))
+    state.requireDepartment = input.required ?? true
+    return json({ requireDepartment: state.requireDepartment })
+  }
   if (head === '__mock' && id === 'leave-groups' && method === 'POST') {
     const input = await body<{ personId?: string }>(request).catch(() => ({ personId: undefined }))
     const personId = input.personId ?? state.callerId
@@ -842,7 +895,7 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
           .filter((entry) => scope === 'directory' ? entry.stackId !== null : visible(entry))
           .filter((a) => scope !== 'mine' || a.ownerIds.includes(state.callerId))
           .filter((a) => scope !== 'company' || a.share.scope === 'company' || a.share.scope === 'public')
-          .filter((a) => !inGroup || inGroup.has(a.groupId))
+          .filter((a) => !inGroup || (a.groupId !== null && inGroup.has(a.groupId)))
           .filter((a) => !ownerId || a.ownerIds.includes(ownerId))
           .filter(
             (a) =>
@@ -864,13 +917,19 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
           share?: SharePolicy
         }>(request)
         // Like the server: a named target (unknown, empty, or a group the caller does not belong to; no Console
-        // administrator exception) is refused as such before the required fields are checked.
+        // administrator exception) is refused as such before the required fields are checked. No target = 自分だけ,
+        // unless the Project requires a group.
         if (input.groupId != null && !personGroups(state.callerId).has(input.groupId)) return fail(400, 'invalid_request', 'groupId must be one of your directory groups')
-        if (!input.displayName?.trim() || input.groupId == null) return fail(400, 'invalid_request', 'displayName and groupId are required')
-        const groupId = input.groupId
+        if (input.groupId == null && state.requireDepartment) return fail(400, 'department_required', 'This Project requires a group for new apps')
+        if (!input.displayName?.trim()) return fail(400, 'invalid_request', 'displayName is required')
+        // Like the server: an app without a group starts private with no audience; a wider one is refused, not narrowed.
+        if (input.groupId == null && input.share && (input.share.scope !== 'private' || input.share.groupIds.length > 0 || input.share.extraPersonIds.length > 0)) {
+          return fail(400, 'invalid_request', 'an app without a group starts private with no audience')
+        }
+        const groupId = input.groupId ?? null
         const slug = input.slug ?? slugify(input.displayName)
         if (!isValidSlug(slug)) return fail(400, 'invalid_request', 'invalid slug')
-        if (state.apps.some((a) => a.groupId === groupId && a.slug === slug)) return fail(409, 'slug_taken', `slug ${slug} is taken`)
+        if (groupId !== null && state.apps.some((a) => !a.personal && a.groupId === groupId && a.slug === slug)) return fail(409, 'slug_taken', `slug ${slug} is taken`)
         let appName = slug
         for (let n = 2; state.apps.some((a) => a.appName === appName); n++) appName = `${slug}-${n}`
         const now = new Date().toISOString()
@@ -885,12 +944,16 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
           capabilities: [],
           screenshots: [],
           groupId,
+          personal: groupId === null,
+          // Who manages it besides its owners: the group it is made in, never one assigned later.
+          ...(groupId !== null ? { managementGroupId: groupId } : {}),
           ownerIds: [state.callerId],
           stackId: null,
           // The suggested label until /bind fixes it.
           appName,
-          share: input.share ?? share('group', [groupId]),
-          contribution: { scope: 'group' },
+          // Without a group: private, and no proposals, until its owner says otherwise.
+          share: input.share ?? (groupId !== null ? share('group', [groupId]) : share('private')),
+          contribution: { scope: groupId !== null ? 'group' : 'off' },
           createdById: state.callerId,
           createdAt: now,
           updatedAt: now,
@@ -901,9 +964,7 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
       return undefined
     }
     if (id === 'by-path' && method === 'GET') {
-      const rest = segments.slice(2)
-      const parent = state.groups.find((g) => pathOf(g.id) === rest.slice(0, -1).join('/'))
-      const hit = parent && state.apps.find((a) => a.groupId === parent.id && a.slug === rest.at(-1))
+      const hit = appAt(segments.slice(2).join('/'))
       return hit && visible(hit) ? json(toApp(hit)) : notFound()
     }
     const stored = state.apps.find((a) => a.id === id)
@@ -1028,11 +1089,23 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
     if (!sub && method === 'GET') return json(toApp(stored))
     if (!sub && method === 'PATCH') {
       if (!canEdit) return forbidden()
-      const input = await body<Partial<Pick<StoredApp, 'displayName' | 'description' | 'icon' | 'tags' | 'groupId' | 'slug' | 'share' | 'guide' | 'capabilities' | 'contribution'>> & { ownerIds?: string[] }>(request)
+      const input = await body<Partial<Pick<StoredApp, 'displayName' | 'description' | 'icon' | 'tags' | 'groupId' | 'slug' | 'share' | 'guide' | 'capabilities' | 'contribution' | 'lifecycleOperationId'>> & { ownerIds?: string[] }>(request)
       if (input.contribution !== undefined) {
         const scope = CONTRIBUTION_SCOPES.find((known) => known === (input.contribution as { scope?: unknown } | null)?.scope)
         if (!scope) return fail(400, 'invalid_request', 'contribution.scope must be off, group or company')
+        // Group proposals go to the managing group; an app born without a department has none.
+        if (scope === 'group' && stored.managementGroupId === undefined) return fail(400, 'invalid_request', 'contribution.scope group needs a managing group')
         input.contribution = { scope }
+      }
+      // Like the server: an explicit group change needs a membership now; repeating the current group is not a change.
+      if (input.groupId === null) return fail(400, 'invalid_request', 'groupId cannot be removed')
+      if (input.groupId !== undefined && input.groupId !== stored.groupId && !personGroups(state.callerId).has(input.groupId)) {
+        return fail(400, 'invalid_request', 'groupId must be one of your directory groups')
+      }
+      // Written once, by the creator, on a draft that is not bound yet; the same id again is a replay.
+      if (input.lifecycleOperationId !== undefined) {
+        if (stored.stackId !== null || stored.createdById !== state.callerId) return forbidden()
+        if (stored.lifecycleOperationId !== undefined && stored.lifecycleOperationId !== input.lifecycleOperationId) return fail(409, 'conflict', 'lifecycleOperationId is already set')
       }
       if (input.guide !== undefined && (typeof input.guide !== 'string' || [...input.guide].length > 4000)) {
         return fail(400, 'invalid_request', 'guide must be at most 4000 characters')
@@ -1044,11 +1117,11 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
         }
         input.capabilities = input.capabilities.map((value) => value.trim())
       }
-      const oldPath = `${pathOf(stored.groupId)}/${stored.slug}`
+      const oldPath = appPathOf(stored)
       const nextGroup = input.groupId ?? stored.groupId
       const nextSlug = input.slug ?? stored.slug
-      if (!state.groups.some((g) => g.id === nextGroup) || !isValidSlug(nextSlug)) return fail(400, 'invalid_request', 'invalid group or slug')
-      if (state.apps.some((a) => a.id !== stored.id && a.groupId === nextGroup && a.slug === nextSlug)) return fail(409, 'slug_taken', 'slug taken')
+      if ((nextGroup !== null && !state.groups.some((g) => g.id === nextGroup)) || !isValidSlug(nextSlug)) return fail(400, 'invalid_request', 'invalid group or slug')
+      if (!stored.personal && state.apps.some((a) => a.id !== stored.id && !a.personal && a.groupId === nextGroup && a.slug === nextSlug)) return fail(409, 'slug_taken', 'slug taken')
       if (input.ownerIds && (input.ownerIds.length === 0 || input.ownerIds.some((ownerId) => !state.people.some((p) => p.id === ownerId)))) {
         return fail(400, 'invalid_request', 'owners must be known people')
       }
@@ -1061,12 +1134,14 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
         ...(input.ownerIds ? { ownerIds: input.ownerIds } : {}),
         updatedAt: new Date().toISOString(),
       })
-      const newPath = `${pathOf(stored.groupId)}/${stored.slug}`
+      const newPath = appPathOf(stored)
       if (newPath !== oldPath) state.appRedirects.set(oldPath, stored.id)
       return json(toApp(stored))
     }
     if (!sub && method === 'DELETE') {
       if (!canEdit) return forbidden()
+      const refusal = lifecycleDeletionRefusal(stored, url.searchParams.getAll('retirementOperationId'))
+      if (refusal) return refusal
       state.apps.splice(state.apps.indexOf(stored), 1)
       state.accessRequests = state.accessRequests.filter((entry) => entry.appId !== stored.id)
       state.comments = state.comments.filter((entry) => entry.comment.appId !== stored.id)
@@ -1075,13 +1150,15 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
     }
     if (sub === 'bind' && method === 'POST') {
       if (!canEdit) return forbidden()
-      const input = await body<{ stackId: string; appName: string }>(request)
+      const input = await body<{ stackId: string; appName: string; applicationId?: string }>(request)
       // Like the server: the first bind completes creation in the record's current group, so the caller must belong to
       // it now (no Console administrator exception), also after an owner moved the unbound record there. A record
       // already bound keeps the conflict, whatever the caller's memberships.
       if (stored.stackId) return fail(409, 'already_bound', 'The app is already bound to a platform stack')
-      if (!personGroups(state.callerId).has(stored.groupId)) return fail(400, 'invalid_request', 'groupId must be one of your directory groups')
-      Object.assign(stored, { stackId: input.stackId, appName: input.appName, updatedAt: new Date().toISOString() })
+      if (stored.groupId !== null && !personGroups(state.callerId).has(stored.groupId)) return fail(400, 'invalid_request', 'groupId must be one of your directory groups')
+      Object.assign(stored, {
+        stackId: input.stackId, appName: input.appName, ...(input.applicationId ? { applicationId: input.applicationId } : {}), updatedAt: new Date().toISOString(),
+      })
       return json(toApp(stored))
     }
     return undefined

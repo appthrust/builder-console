@@ -42,7 +42,7 @@ func translate(err error) error {
 	if errors.As(err, &pg) {
 		switch pg.Code {
 		case "23505":
-			if pg.Constraint == "groups_path_key" || pg.Constraint == "apps_group_id_slug_key" {
+			if pg.Constraint == "groups_path_key" || pg.Constraint == "apps_group_id_slug_key" || pg.Constraint == "apps_personal_path_key" || pg.Constraint == "redirects_pkey" {
 				return httpx.Fail(409, "slug_taken", "This path is already in use")
 			}
 			return httpx.Fail(409, "conflict", "This value is already in use")

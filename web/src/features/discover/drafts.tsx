@@ -15,7 +15,7 @@ import { draftsOptions } from '../../api/queries/build'
 import type { BusinessApp } from '../../model/contracts/console'
 import type { Me } from '../../model/contracts/console'
 import { appsQuery } from '../../api/queries/console'
-import { relativeTime } from '../../copy'
+import { copy, relativeTime } from '../../copy'
 import { deriveStage, draftPublished } from '../../model/build/stage'
 import { parseSpec } from '../../model/build/spec'
 import type { BuildStage } from '../../model/build/types'
@@ -99,9 +99,9 @@ export function DraftsPage() {
             const updated = relativeTime(item.at)
             return <li key={`${item.kind}-${item.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <div className="min-w-0 flex-[1_1_16rem]">
-              <HrefLink href={item.kind === 'build' ? paths.build(item.id) : item.kind === 'improve' ? paths.improve(item.id) : item.kind === 'app' ? paths.app(item.app.group.path, item.app.slug) : paths.proposal(item.id)} className="block truncate text-sm font-semibold text-stone-900 hover:text-accent-strong hover:underline">{item.name}</HrefLink>
+              <HrefLink href={item.kind === 'build' ? paths.build(item.id) : item.kind === 'improve' ? paths.improve(item.id) : item.kind === 'app' ? paths.app(item.app.path) : paths.proposal(item.id)} className="block truncate text-sm font-semibold text-stone-900 hover:text-accent-strong hover:underline">{item.name}</HrefLink>
               <p className="mt-0.5 text-xs text-stone-500">
-                {item.kind === 'build' ? text.drafts.building(stageLabels[item.stage]) : item.kind === 'improve' ? item.state : item.kind === 'app' ? item.app.group.name : item.kind === 'sent-proposal' ? proposalText.outgoing : proposalText.incoming}
+                {item.kind === 'build' ? text.drafts.building(stageLabels[item.stage]) : item.kind === 'improve' ? item.state : item.kind === 'app' ? item.app.group?.name ?? copy.app.noGroup : item.kind === 'sent-proposal' ? proposalText.outgoing : proposalText.incoming}
                 {updated ? text.drafts.updated(updated) : ''}
               </p>
             </div>

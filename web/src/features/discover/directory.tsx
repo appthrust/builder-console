@@ -102,7 +102,7 @@ function DirectoryGroups({ groups, entries, lookup, personId }: {
       <ul className="grid gap-4 md:grid-cols-2">
         {cards.map((card) => {
           const myDrafts = ownedUnfinished.filter((entry) =>
-            entry.group.path === card.group.path || entry.group.path.startsWith(`${card.group.path}/`)
+            entry.group !== undefined && (entry.group.path === card.group.path || entry.group.path.startsWith(`${card.group.path}/`))
           ).length
           return <li key={card.group.id} className="min-w-0"><GroupCard card={{ ...card, myDrafts }} /></li>
         })}
@@ -157,13 +157,16 @@ function GroupCard({ card }: { card: DirectoryGroupCard }) {
 
 function DirectorySearchResults({ entries, q, lookup }: { entries: DirectoryEntry[]; q: string; lookup: AppViews }) {
   const matches = storeOrder(entries.filter((entry) => isFinished(lookup.viewFor(entry)) && matchesDirectoryEntrySearch(entry, q)))
+  // Apps without a group gather in one section after the groups, under no group's name.
   const byGroup = new Map<string, { group: DirectoryEntry['group']; entries: DirectoryEntry[] }>()
   for (const entry of matches) {
-    const section = byGroup.get(entry.group.id) ?? { group: entry.group, entries: [] }
+    const key = entry.group?.id ?? ''
+    const section = byGroup.get(key) ?? { group: entry.group, entries: [] }
     section.entries.push(entry)
-    byGroup.set(entry.group.id, section)
+    byGroup.set(key, section)
   }
-  const sections = [...byGroup.values()].sort((a, b) => a.group.name.localeCompare(b.group.name, 'ja') || a.group.path.localeCompare(b.group.path))
+  const sections = [...byGroup.values()].sort((a, b) =>
+    !a.group || !b.group ? (a.group ? -1 : 1) : a.group.name.localeCompare(b.group.name, 'ja') || a.group.path.localeCompare(b.group.path))
 
   return (
     <section aria-labelledby="directory-results" className="space-y-6">
@@ -177,9 +180,11 @@ function DirectorySearchResults({ entries, q, lookup }: { entries: DirectoryEntr
         </HrefLink>
       </div>
       {sections.length === 0 ? <EmptyState icon={<Search aria-hidden />} title={copy.home.noResults} /> : sections.map((section) => (
-        <section key={section.group.id} aria-labelledby={`directory-${section.group.id}`}>
-          <h3 id={`directory-${section.group.id}`} className="mb-2 text-base font-semibold text-stone-900">
-            <HrefLink href={paths.group(section.group.path)} className="inline-flex min-h-10 items-center hover:text-accent-strong hover:underline">{section.group.name}</HrefLink>
+        <section key={section.group?.id ?? '-'} aria-labelledby={`directory-${section.group?.id ?? 'no-group'}`}>
+          <h3 id={`directory-${section.group?.id ?? 'no-group'}`} className="mb-2 text-base font-semibold text-stone-900">
+            {section.group
+              ? <HrefLink href={paths.group(section.group.path)} className="inline-flex min-h-10 items-center hover:text-accent-strong hover:underline">{section.group.name}</HrefLink>
+              : <span className="inline-flex min-h-10 items-center">{copy.app.noGroup}</span>}
           </h3>
           <AppStoreGrid entries={section.entries} lookup={lookup} heading="h4" />
         </section>

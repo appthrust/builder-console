@@ -14,15 +14,17 @@ afterEach(() => restoreLanguage())
 
 const owner = { id: 'owner', subject: 's', pending: false, displayName: '山田 花子', email: 'yamada@example.com', avatarVersion: null }
 const app = (id: string, displayName: string) => businessAppOf({
-  id, slug: id, displayName, description: '', icon: '', tags: [], group: { id: 'hr', path: 'admin/hr', name: '人事部' },
+  id, slug: id, path: `admin/hr/${id}`, displayName, description: '', icon: '', tags: [], group: { id: 'hr', path: 'admin/hr', name: '人事部' },
   owners: [owner], createdBy: owner, stackId: `stack-${id}`, appName: id, share: { scope: 'group', groupIds: [], extraPersonIds: [] },
   createdAt: '', updatedAt: '', guide: '', capabilities: [], screenshots: [], contribution: { scope: 'group' },
   permissions: { use: true, comment: true, propose: true, maintain: true, data: true },
 })
 
 describe('inbox rows', () => {
-  test('an app path splits into group path and slug', () => {
+  test('an app path opens the app page, a personal one at its reserved address', () => {
     expect(appPathHref('admin/hr/wage')).toBe('/admin/hr/wage')
+    expect(appPathHref('-/personal/app-1')).toBe('/-/personal/app-1')
+    expect(appPathHref('')).toBe('/')
   })
 
   test('console rows: 利用申請 opens the app page, コメント its 利用者の声; zero counts are dropped', () => {

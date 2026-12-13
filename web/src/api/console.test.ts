@@ -56,7 +56,7 @@ describe('Console gateway transport', () => {
     ])
     expect(await api(contracts.apps, { scope: 'all', q: '見積 書' })).toEqual([])
     await api(contracts.resolve, '/sales/east/team-a')
-    await api(contracts.appByPath, { groupPath: 'sales/east/team-a', slug: 'mitsumori' })
+    await api(contracts.appByPath, 'sales/east/team-a/mitsumori')
     expect(calls.map((call) => call.input)).toEqual([
       '/api/console/apps?scope=all&q=%E8%A6%8B%E7%A9%8D+%E6%9B%B8',
       '/api/console/resolve?path=%2Fsales%2Feast%2Fteam-a',

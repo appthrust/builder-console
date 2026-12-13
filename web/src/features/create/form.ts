@@ -30,6 +30,7 @@ export interface CreateValues {
   displayName: string
   description: string
   tags: string[]
+  /** The owner group; '' = 自分だけ, no group (ひな形 only, where the Project allows it: `ownerChoiceAllowed`). */
   groupId: string
   /** "URL になる名前"; follows the suggestion until the user edits it (「変える」). */
   urlName: string
@@ -52,9 +53,22 @@ export function initialValues(groupId: string): CreateValues {
     groupId,
     urlName: suggestUrlName(''),
     urlNameEdited: false,
-    scope: 'group',
+    // Without an owner group there is no group to share with by default: the app starts private.
+    scope: groupId ? 'group' : 'private',
     shareGroupIds: null,
   }
+}
+
+/**
+ * Whether the wizard may create into this owner choice: a group the caller belongs to, or 自分だけ ('') from a
+ * ひな形 when the Project does not require a group. Build sessions and every other entry keep needing a group.
+ */
+export function ownerChoiceAllowed(
+  groupId: string,
+  entry: CreateValues['entry'],
+  context: { requireDepartment: boolean; memberGroupIds: ReadonlySet<string> }
+): boolean {
+  return groupId ? context.memberGroupIds.has(groupId) : !context.requireDepartment && entry === 'template'
 }
 
 /** Step 0: the 詳しい人向け image reference. */
@@ -78,14 +92,19 @@ export const detailsSchema = z.object({
     }
     if (problem) context.addIssue({ code: 'custom', message: messages[problem] })
   }),
-  groupId: z.string().min(1, { error: () => copy.create.details.groupNone }),
   repository: z.custom<PickedRepository | undefined>((value) => value !== undefined, { error: () => copy.create.existing.required }),
 })
 
-/** Step 2: a group share needs at least one group (null = the owner group). */
-export const shareSchema = z.object({
-  shareGroupIds: z.array(z.string()).min(1, { error: () => copy.create.share.groupRequired }).nullable(),
-})
+/** Step 1's owner check: 自分だけ ('') only where `ownerChoiceAllowed` offers it. */
+export function ownerGroupError(groupId: string, personalAllowed: boolean): string | undefined {
+  return groupId || personalAllowed ? undefined : copy.create.details.groupNone
+}
+
+/** Step 2's group check: a group share names its groups; without an owner group (自分だけ) none is implied. */
+export function shareGroupsError(values: Pick<CreateValues, 'scope' | 'shareGroupIds' | 'groupId'>): string | undefined {
+  if (values.scope !== 'group') return undefined
+  return effectiveShareGroupIds(values).length > 0 ? undefined : copy.create.share.groupRequired
+}
 
 /** Fields checked before leaving each step (the entry adds its own on Step 1). */
 export function stepFields(step: number, entry: CreateValues['entry']): Array<keyof CreateValues> {

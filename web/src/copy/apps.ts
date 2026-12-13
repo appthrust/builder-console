@@ -60,6 +60,8 @@ export const apps = {
     company: '全社に公開',
     public: '社外にも公開',
     group: (names: string) => `${names} に公開`,
+    /** A group share whose groups are not chosen yet, on an app without an owner group. */
+    groupUnnamed: '選んだグループに公開',
   },
   progress: {
     title: 'アプリを用意しています',
@@ -228,6 +230,8 @@ export const apps = {
   },
   app: {
     tabs: { overview: '概要', guide: 'つかいかた', data: 'データ', releases: '更新履歴', settings: '設定', logs: 'ログ' },
+    /** An app without a department (所属グループ); never shown as a group. */
+    noGroup: '所属グループなし',
     open: '開く',
     copyUrl: 'URL をコピー',
     noUrl: 'URL はまだありません',

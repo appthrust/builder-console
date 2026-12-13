@@ -33,12 +33,13 @@ import {
   removeAppContract,
   resolveContract,
   updateAppContract,
+  type BindAppInput,
   type CreateAppInput,
   type UpdateAppInput,
 } from './contracts/console/operations'
 import { apiGateway, type ApiGateway } from './gateway'
 
-export type { CreateAppInput, UpdateAppInput }
+export type { BindAppInput, CreateAppInput, UpdateAppInput }
 
 export interface CreateApi {
   /** Console apps of the caller (`scope=mine`): the readback for an unconfirmed create. */
@@ -46,7 +47,7 @@ export interface CreateApi {
   app(appId: string): Promise<BusinessApp>
   createApp(input: CreateAppInput): Promise<BusinessApp>
   updateApp(appId: string, input: UpdateAppInput): Promise<BusinessApp>
-  bindApp(appId: string, binding: { stackId: string; appName: string }): Promise<BusinessApp>
+  bindApp(appId: string, binding: BindAppInput): Promise<BusinessApp>
   removeApp(appId: string): Promise<void>
   resolve(path: string): Promise<Resolved>
   stacks(projectId: string): Promise<IndependentRows<StackIdentity>>

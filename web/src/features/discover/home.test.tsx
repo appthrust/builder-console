@@ -21,7 +21,7 @@ const noPermissions = { use: true, comment: true, propose: false, maintain: fals
 
 function app(id: string, displayName: string, groupId: string, scope: 'private' | 'group' | 'company' | 'public', extra: Record<string, unknown> = {}) {
   return businessAppOf({
-    id, slug: id, displayName, description: `${displayName}の説明\n二行目`, icon: '', tags: [],
+    id, slug: id, path: `${groupId}/${id}`, displayName, description: `${displayName}の説明\n二行目`, icon: '', tags: [],
     group: { id: groupId, path: groupId, name: groupId }, owners: [owner], createdBy: owner,
     stackId: `stack-${id}`, appName: id, share: { scope, groupIds: [], extraPersonIds: [] }, createdAt: '', updatedAt: '',
     guide: '', capabilities: ['一覧を出す'], screenshots: [], contribution: { scope: 'group' }, permissions: noPermissions,

@@ -39,7 +39,7 @@ function ProposalDetail({ proposal, stale }: { proposal: Proposal; stale: ReactN
       <p className="text-sm text-stone-500">{text.reviewers(proposal.reviewers.map((subject) => personName(people, subject)).join(' / '))}</p>
       <ProposalPreview proposal={proposal} />
       {proposal.proposer === me.person.subject && proposal.originDraftId ? <LinkButton href={paths.improve(proposal.originDraftId)} size="sm">{text.continue}</LinkButton> : null}
-      {app ? <LinkButton href={paths.app(app.group.path, app.slug)} size="sm">{text.back}</LinkButton> : null}
+      {app ? <LinkButton href={paths.app(app.path)} size="sm">{text.back}</LinkButton> : null}
     </div>
     {applied && version ? <p className="font-semibold text-accent-strong">{version}</p> : null}
     <p className="whitespace-pre-wrap text-sm leading-relaxed text-stone-800">{proposal.summary}</p>

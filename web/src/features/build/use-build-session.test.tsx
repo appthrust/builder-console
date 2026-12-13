@@ -29,7 +29,7 @@ import { useBuildSession } from './use-build-session'
 const me: Me = {
   projectId: 'project-session-test', person: { id: 'person-1', subject: 'owner-1', pending: false, email: 'owner@example.test', displayName: 'Owner', avatarVersion: null },
   effectiveGroupIds: ['sales'], managedGroupIds: [], isConsoleAdmin: false, canCreateApps: true,
-  teamSlug: 'team', directoryPublicURL: '', migration: { pending: false, people: 0, groups: 0, memberships: 0 }, view: 'user',
+  teamSlug: 'team', directoryPublicURL: '', migration: { pending: false, people: 0, groups: 0, memberships: 0 }, view: 'user', requireDepartment: true,
 }
 const at = '2026-10-26T00:00:00Z'
 const turn = (id: string, userMessage: string, minute: number): ApplicationDraftConversationTurn => ({
@@ -591,7 +591,7 @@ const publishedDraft: ApplicationDraft = {
 }
 // The bind answer's wire; the bind step reads it through the app contract.
 const publishedApp = {
-  id: 'app-console', slug: 'ledger', displayName: draft.title, description: '', icon: '', tags: [], guide: '', capabilities: [], screenshots: [],
+  id: 'app-console', slug: 'ledger', path: 'sales/ledger', displayName: draft.title, description: '', icon: '', tags: [], guide: '', capabilities: [], screenshots: [],
   group: { id: 'sales', path: 'sales', name: 'Sales' }, owners: [me.person], stackId: 'stack-1', appName: 'app-platform',
   share: { scope: 'group', groupIds: ['sales'], extraPersonIds: [] }, createdBy: me.person, createdAt: at, updatedAt: at, ...appWireDefaults,
 }
