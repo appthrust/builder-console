@@ -14,7 +14,8 @@ const ja = {
   blockedTitle: 'いまは削除できません',
   denied: {
     title: 'このアプリを削除する権限がありません',
-    body: '削除できるのは、このアプリを作った人とプロジェクトの管理者です。削除が必要なら、どちらかに依頼してください。',
+    // Platform decides: its Application Admin (which may have passed from the creator) or a project administrator.
+    body: '削除できるのは、基盤でこのアプリの管理権限を持つ人と、プロジェクトの管理者です。コンソールの持ち主や共有の設定では、この権限は変わりません。削除が必要なら、管理権限を持つ人に依頼してください。',
   },
   // Not 「完全に削除する」: the plan keeps data (the database, the code), so the action is retiring the app.
   confirm: 'アプリを廃止する',
@@ -42,6 +43,10 @@ const ja = {
   changed: {
     title: '削除するものが変わりました',
     body: '確かめたときから、アプリの中身が変わりました。この確認では削除しません。削除するものを確かめ直してから、もう一度削除してください。',
+  },
+  aborted: {
+    title: '前の削除は取りやめになりました',
+    body: '削除の準備の途中で止まったため、基盤が準備を元に戻しました。アプリもデータも削除していません。前の確認はもう使えません。下の最新の内容を確かめてから、もう一度アプリ名を入力して廃止してください。',
   },
   changedDuring: {
     title: '削除の途中で中身が変わりました',
@@ -80,13 +85,53 @@ const ja = {
     domain: 'プロジェクトのドメインと証明書',
     externalCode: (name: string) => `GitHub のコード（${name}）`,
     database: (name: string, period: string) => `データベース（${name}）: プロジェクトが ${period}保管します`,
+    snapshot: (name: string, period: string) => `データベース（${name}）: 削除の前に最後のスナップショットを取り、${period}保管します`,
     days: (count: number) => `${count} 日間`,
     hours: (count: number) => `${count} 時間`,
+    minutes: (count: number) => `${count} 分間`,
+    seconds: (count: number) => `${count} 秒間`,
+  },
+  // Platform's description of each database. Kept data is not a restore promise, and an unknown cost or period is never
+  // said as free or forever.
+  databases: {
+    title: 'データベースの保管',
+    name: (id: string) => `データベース（${id}）`,
+    kept: '保持のみ・復元は未対応',
+    snapshot: '保護してから削除',
+    blocked: '廃止できません',
+    labels: { protection: '保護', custodian: '保管する人', retention: '保管期間', restore: '復元', cost: '費用', reason: '理由' },
+    protection: { unverified: '確かめられていません', retainedTenant: 'データを残します', finalSnapshot: '削除の前に最後のスナップショットを取ります' },
+    custodian: { unknown: '分かりません', project: 'プロジェクト', tenant: 'テナント', platform: '基盤の担当者' },
+    unknownRetention: '分かりません',
+    restore: {
+      unavailable: '別のデータベースへの復元には対応していません',
+      unconfirmed: '復元できるかは確かめられていません',
+      planned: '別のデータベースに戻す手順があります。戻せたかどうかは、実際に復元したときに確かめます',
+    },
+    cost: {
+      unknown: 'まだ分かりません（無料とは限りません）',
+      included: 'プロジェクトの料金に含まれます',
+      estimated: (cents: number) => `この廃止全体で月 ${new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'USD' }).format(cents / 100)}（見積もり）`,
+      missing: '見積もりがありません',
+    },
+    snapshotsFirst: {
+      title: '削除の前に、すべてのデータベースを保護します',
+      body: 'それぞれのデータベースに、下に示した保護が整うまで、何も削除しません。最後のスナップショットを取るのは「保護してから削除」のデータベースだけです。そのあいだ、アプリは止まります。スナップショットを取ることと、復元できたことは別です。',
+    },
+    reason: {
+      recoveryUnsupported: 'データは残りますが、別のデータベースに戻す仕組みはまだありません。残すことは、復元の保証ではありません。',
+      snapshotFirst: '削除の前に、最後のスナップショットを取ります。復元できることは、まだ確かめていません。',
+      costMissing: '費用の見積もりがないため、廃止できません。',
+      protectionUnverified: 'データベースの保護を確かめられないため、廃止できません。',
+      backupPolicyPresent: 'バックアップの設定はありますが、削除の前にデータを守れることを確かめられないため、廃止できません。',
+      unsupported: 'この保護の内容を確かめられないため、廃止できません。',
+    },
   },
   blockers: {
     ownership: 'このアプリの持ち主や構成を確かめられません。プロジェクトの管理者に確認してもらってください。',
     foreign: 'このアプリのものを、ほかのアプリや利用先が使っています。使っている人に、つながりを外してもらってください。',
     storage: 'データベースの保護や保管の期間を確かめられません。データベースの管理者に確認してもらってください。',
+    estimate: 'データベースの保護にかかる費用の見積もりがありません。データベースの管理者に確認してもらってください。',
     changed: 'アプリの中身が変わりました。削除するものを確かめ直してください。',
     busy: 'このアプリでは、別の作成や削除が進んでいます。終わってから削除してください。',
     build: 'ビルドが動いています。終わってから削除してください。',
@@ -109,7 +154,7 @@ const en: typeof ja = {
   blockedTitle: 'This app cannot be deleted right now',
   denied: {
     title: 'You cannot delete this app',
-    body: 'Only the person who created this app and project administrators can delete it. Ask one of them if it needs to go.',
+    body: 'Only people with this app’s admin rights on the platform, and project administrators, can delete it. Being a console owner or having the app shared with you does not grant them. Ask someone with admin rights if it needs to go.',
   },
   confirm: 'Retire app',
   sending: 'Retiring…',
@@ -136,6 +181,10 @@ const en: typeof ja = {
   changed: {
     title: 'What would be deleted has changed',
     body: 'The app changed after you checked it, so nothing was deleted. Check what will be deleted again, then delete it.',
+  },
+  aborted: {
+    title: 'The previous deletion was called off',
+    body: 'It stopped while being prepared, so the platform undid the preparation. Neither the app nor its data was deleted. The previous confirmation can no longer be used: check the current plan below, then type the app’s name again to retire it.',
   },
   changedDuring: {
     title: 'The app changed during the deletion',
@@ -174,13 +223,51 @@ const en: typeof ja = {
     domain: 'The project’s domain and certificates',
     externalCode: (name: string) => `Code on GitHub (${name})`,
     database: (name: string, period: string) => `Database (${name}): the project keeps it for ${period}`,
+    snapshot: (name: string, period: string) => `Database (${name}): a final snapshot is taken before deletion and kept for ${period}`,
     days: (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`,
     hours: (count: number) => `${count} ${count === 1 ? 'hour' : 'hours'}`,
+    minutes: (count: number) => `${count} ${count === 1 ? 'minute' : 'minutes'}`,
+    seconds: (count: number) => `${count} ${count === 1 ? 'second' : 'seconds'}`,
+  },
+  databases: {
+    title: 'Database custody',
+    name: (id: string) => `Database (${id})`,
+    kept: 'Kept only, restore not supported',
+    snapshot: 'Protected before deletion',
+    blocked: 'Cannot be retired',
+    labels: { protection: 'Protection', custodian: 'Kept by', retention: 'Kept for', restore: 'Restore', cost: 'Cost', reason: 'Reason' },
+    protection: { unverified: 'Not verified', retainedTenant: 'The data is kept', finalSnapshot: 'A final snapshot is taken before deletion' },
+    custodian: { unknown: 'Unknown', project: 'The project', tenant: 'The tenant', platform: 'The platform team' },
+    unknownRetention: 'Unknown',
+    restore: {
+      unavailable: 'Restoring into another database is not supported',
+      unconfirmed: 'Whether it can be restored is not verified',
+      planned: 'There is a procedure for restoring into another database. Whether it worked is checked when it is actually restored',
+    },
+    cost: {
+      unknown: 'Not known yet (not necessarily free)',
+      included: 'Included in the project’s charges',
+      estimated: (cents: number) => `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)} per month for this whole retirement (estimate)`,
+      missing: 'No estimate',
+    },
+    snapshotsFirst: {
+      title: 'Every database is protected before deletion',
+      body: 'Nothing is deleted until each database has the protection listed below. Final snapshots are taken only of databases marked “Protected before deletion”. The app is down meanwhile. Taking a snapshot is not the same as a restore that worked.',
+    },
+    reason: {
+      recoveryUnsupported: 'The data is kept, but there is no way yet to restore it into another database. Keeping it is not a restore guarantee.',
+      snapshotFirst: 'A final snapshot is taken before deletion. Restoring from it has not been verified yet.',
+      costMissing: 'There is no cost estimate, so the app cannot be retired.',
+      protectionUnverified: 'The database’s protection cannot be verified, so the app cannot be retired.',
+      backupPolicyPresent: 'A backup policy exists, but protecting the data before deletion cannot be verified, so the app cannot be retired.',
+      unsupported: 'This protection cannot be verified, so the app cannot be retired.',
+    },
   },
   blockers: {
     ownership: 'This app’s owner or setup cannot be verified. Ask a project administrator to check it.',
     foreign: 'Something else uses part of this app. Ask its owner to disconnect it.',
     storage: 'The database’s protection or retention period cannot be verified. Ask a database administrator to check it.',
+    estimate: 'There is no cost estimate for protecting the database. Ask a database administrator to check it.',
     changed: 'The app has changed. Check what will be deleted again.',
     busy: 'Another creation or deletion is in progress for this app. Delete it once that has finished.',
     build: 'A build is running. Delete the app once it has finished.',

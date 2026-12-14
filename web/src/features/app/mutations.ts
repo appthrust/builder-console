@@ -33,7 +33,7 @@ import { paths } from '../../routes/paths'
 import { sourceRepositoryIdFor } from './platform'
 import {
   applyResult, awaitsLifecycleBind, confirmPlan, forgetTicket, LifecycleCreationPendingError, mayBeAccepted, readTicket, refusalBlocker, retireFailure,
-  RetirementMismatchError, writeTicket,
+  retirable, RetirementMismatchError, writeTicket,
   type RetirementTicket, type TicketScope,
 } from './retirement'
 import { copy } from '../../copy'
@@ -330,7 +330,8 @@ export interface AppRetirementDeps {
 
 /**
  * Retires an app Platform created through its lifecycle (`app.applicationId`), one explicit step at a time:
- * - `confirm(plan)`: a new ticket (fresh key, the plan's fingerprint) is stored, then sent;
+ * - `confirm(plan)`: a new ticket (fresh key, the plan's fingerprint) is stored, then sent; it replaces a stored ticket
+ *   only when Platform called that retirement off (`aborted`), never on its own;
  * - `advance()`: the stored ticket's exact request (same key, same body) again; only a POST moves Platform on;
  * - `observe()`: reads the operation back; observation only, it never advances anything;
  * - `review()`: drops a ticket Platform cannot have accepted (its plan changed) so a new plan is confirmed;
@@ -369,6 +370,8 @@ export function useAppRetirement(projectId: string, app: BusinessApp, subject: s
     },
   })
   const settle = (next: RetirementTicket) => {
+    // Platform called it off: the plan read before that confirmation is stale, so the next one is read afresh.
+    if (next.aborted) queryClient.removeQueries({ queryKey: retirementPlanKey(projectId, next.applicationId, next.stackId) })
     save(next)
     if (next.stage === 'deleted') record.mutate(next)
   }
@@ -400,7 +403,8 @@ export function useAppRetirement(projectId: string, app: BusinessApp, subject: s
     observeError: read.error ?? undefined,
     recordError: record.error ?? undefined,
     confirm(plan: RetirementPlan, stackId: string) {
-      if (busy || ticket || !app.applicationId || plan.blockers.length > 0) return
+      // Only an aborted ticket gives way to a new confirmation (a new key); any other may still be Platform's to finish.
+      if (busy || (ticket && !ticket.aborted) || !app.applicationId || !retirable(plan)) return
       const next = confirmPlan(app.applicationId, stackId, plan)
       // Fail closed: the key must survive a reload before Platform can see it.
       if (!writeTicket(scope, next)) {

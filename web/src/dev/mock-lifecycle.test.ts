@@ -197,6 +197,12 @@ test('retirement binds the observed graph and policy, waits for a write, then le
   const blocked = retirementPlan.parse((await call(preview, target)).body)
   expect(blocked.blockers).toContain('A workspace is still using the application.')
   expect((await call(retire, { ...target, fingerprint: blocked.fingerprint }, 'blocked')).status).toBe(412)
+  await call(`${control}/lifecycle`, { unverifiedWithBackupPolicy: true })
+  const scheduled = retirementPlan.parse((await call(preview, target)).body)
+  expect(scheduled.retain).toContain(`ComponentBackupPolicy/${name}-db`)
+  expect(scheduled.retain.some((entry) => entry.startsWith('Database/'))).toBe(false)
+  expect((await call(retire, { ...target, fingerprint: scheduled.fingerprint }, 'scheduled')).status).toBe(412)
+  expect((await call(stack)).status).toBe(200)
   await call(`${control}/lifecycle`, {})
   const stale = retirementPlan.parse((await call(preview, target)).body)
   await call(`${control}/lifecycle`, { holdRetire: true, retainDays: 14 })
@@ -220,6 +226,28 @@ test('retirement binds the observed graph and policy, waits for a write, then le
   expect((await call(source)).status).toBe(404)
   expect((await call(`${project}/application-source-repositories/validate`, plan.source)).status).toBe(409)
   expect((await call(`${project}/application-source-repositories/keihi-src`)).status).toBe(200)
+})
+
+test('a retirement called off before it commits removes nothing, replays its stop under the same key, and lets a new key retire', async () => {
+  await create()
+  const target = { stackId: name }
+  const retire = `${app}/retirements`
+  const inventory = retirementPlan.parse((await call(`${app}/retirement-plans`, target)).body)
+  const confirmation = { ...target, fingerprint: inventory.fingerprint }
+  await call(`${control}/lifecycle`, { abortRetire: true })
+  const stopped = await call(retire, confirmation, 'first')
+  expect(stopped.status).toBe(202)
+  expect(lifecycleResult.parse(stopped.body)).toMatchObject({ stage: 'blocked', operation: { state: 'failed', reason: 'retirement_aborted' } })
+  expect((await call(stack)).status).toBe(200)
+  // The same key never succeeds: it replays the stop, even with no fault armed.
+  const replay = lifecycleResult.parse((await call(retire, confirmation, 'first')).body)
+  expect(replay).toMatchObject({ stage: 'blocked', operation: { id: stopped.body.operation.id, reason: 'retirement_aborted', replayed: true } })
+  expect((await call(stack)).status).toBe(200)
+  const fresh = retirementPlan.parse((await call(`${app}/retirement-plans`, target)).body)
+  const done = lifecycleResult.parse((await call(retire, { ...target, fingerprint: fresh.fingerprint }, 'second')).body)
+  expect(done.stage).toBe('deleted')
+  expect(done.operation.id).not.toBe(replay.operation.id)
+  expect((await call(stack)).status).toBe(404)
 })
 
 test('detach leaves the Application and dedicated source in place, never converting the request into retirement', async () => {

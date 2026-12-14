@@ -11,14 +11,16 @@ import { ActionError, Button, Dialog, LoadFailed, Loading, Notice, TextInput } f
 import { text } from './copy'
 import { retirementPlanKey, useAppRetirement } from './mutations'
 import { retireText } from './retire-copy'
-import { blockerWords, mayBeAccepted, planItem, type RetirementTicket } from './retirement'
+import { DatabaseCustody } from './retire-databases'
+import { blockerLines, mayBeAccepted, planItem, retirable, snapshotsFirst, type RetirementDatabase, type RetirementTicket } from './retirement'
 
-/** What a retirement deletes and keeps, in the user's words. */
-function PlanLists({ remove, retain }: { remove: readonly string[]; retain: readonly string[] }) {
+/** What a retirement deletes and keeps, in the user's words, and how each database is protected. */
+function PlanLists({ remove, retain, databases }: { remove: readonly string[]; retain: readonly string[]; databases?: readonly RetirementDatabase[] }) {
   return (
     <div className="space-y-4">
       <PlanList title={retireText.removeTitle} entries={remove} icon={<Trash2 aria-hidden className="text-bad" />} testId="retire-remove" />
       <PlanList title={retireText.retainTitle} entries={retain} icon={<Archive aria-hidden className="text-ok" />} testId="retire-retain" />
+      {databases?.length ? <DatabaseCustody databases={databases} testId="retire-databases" /> : null}
     </div>
   )
 }
@@ -41,14 +43,17 @@ function PlanList({ title, entries, icon, testId }: { title: string; entries: re
   )
 }
 
-function Blockers({ title, blockers, next }: { title: string; blockers: readonly string[]; next?: string }) {
+function Blockers({ title, lines, next }: { title: string; lines: readonly string[]; next?: string }) {
   return (
     <Notice tone="error" title={title}>
-      {blockerWords(blockers).map((line) => <p key={line}>{line}</p>)}
+      {lines.map((line) => <p key={line}>{line}</p>)}
       {next ? <p className="mt-1">{next}</p> : null}
     </Notice>
   )
 }
+
+/** Every database is snapshotted before anything goes, and the app is down meanwhile; a snapshot is not a proven restore. */
+const SnapshotsFirstNotice = () => <Notice tone="warning" title={retireText.databases.snapshotsFirst.title}>{retireText.databases.snapshotsFirst.body}</Notice>
 
 // Components, not module-level elements: the wording is read at render time, in the current language.
 const DeniedNotice = () => <Notice tone="error" title={retireText.denied.title}>{retireText.denied.body}</Notice>
@@ -68,7 +73,8 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
   const preview = useQuery({
     queryKey: retirementPlanKey(projectId, applicationId, stackId ?? ''),
     queryFn: () => lifecycleApi.planRetirement(projectId, applicationId, { stackId: stackId! }),
-    enabled: !ticket && !finished && !!stackId,
+    // A retirement Platform called off is followed by a fresh plan (see `settle`); any other ticket shows its own plan.
+    enabled: (!ticket || !!ticket.aborted) && !finished && !!stackId,
     // One preview per confirmation: a refetch must never swap the plan the user is typing the name for.
     staleTime: Infinity,
     gcTime: 0,
@@ -89,15 +95,16 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
   if (finished) {
     body = <Finished ticket={finished} />
     actions = <Button tone="primary" onClick={() => close(false)}>{copy.common.close}</Button>
-  } else if (ticket) {
+  } else if (ticket && !ticket.aborted) {
     const step = ticketStep(ticket, retirement.sending, !!retirement.sendError)
     body = (
       <div className="space-y-4">
         {step.notice}
+        {ticket.stage !== 'deleted' && snapshotsFirst(ticket.databases) ? <SnapshotsFirstNotice /> : null}
         {ticket.outcome === 'failed' && retirement.sendError ? <ActionError error={retirement.sendError} /> : null}
         {retirement.observeError ? <ActionError error={retirement.observeError} /> : null}
         {retirement.recordError ? <ActionError error={retirement.recordError} /> : null}
-        <PlanLists remove={ticket.remove} retain={ticket.retain} />
+        <PlanLists remove={ticket.remove} retain={ticket.retain} databases={ticket.databases} />
         {ticket.operationId ? <p className="text-xs text-stone-500">{retireText.receipt(ticket.operationId)}</p> : null}
       </div>
     )
@@ -121,13 +128,15 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
   } else {
     const plan = stackId && !preview.error ? preview.data : undefined
     const value = plan && typed.fingerprint === plan.fingerprint ? typed.value : ''
-    const ready = !!plan && plan.blockers.length === 0 && value.trim() === app.displayName
+    // Blocked or unproven evidence never takes a name: an unverified database stops the plan even when no blocker says so.
+    const confirmable = !!plan && retirable(plan)
+    const ready = confirmable && value.trim() === app.displayName
     const confirm = () => {
       if (!plan || !ready || !stackId) return
       setTyped({ fingerprint: '', value: '' })
       retirement.confirm(plan, stackId)
     }
-    body = !stackId ? (
+    const fresh = !stackId ? (
       <Notice tone="error">{retireText.missingStack}</Notice>
     ) : preview.isPending ? (
       <Loading label={retireText.checking} />
@@ -139,10 +148,20 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
         <PreviewBody app={app} plan={plan} value={value} onChange={(next) => setTyped({ fingerprint: plan.fingerprint, value: next })} onEnter={confirm} />
       </div>
     ) : null
+    // Nothing is resent for a called-off retirement: the user reads the fresh plan and types the name again.
+    body = ticket?.aborted ? (
+      <div className="space-y-4">
+        <Notice tone="warning" title={retireText.aborted.title}>
+          <p>{retireText.aborted.body}</p>
+          {ticket.operationId ? <p className="mt-1 text-xs">{retireText.receipt(ticket.operationId)}</p> : null}
+        </Notice>
+        {fresh}
+      </div>
+    ) : fresh
     actions = (
       <>
         <Button onClick={() => close(false)}>{copy.common.cancel}</Button>
-        {plan && plan.blockers.length === 0 ? <Button tone="danger" onClick={confirm} disabled={!ready}>{retireText.confirm}</Button> : null}
+        {confirmable ? <Button tone="danger" onClick={confirm} disabled={!ready}>{retireText.confirm}</Button> : null}
       </>
     )
   }
@@ -177,7 +196,7 @@ function ticketStep(ticket: RetirementTicket, sending: boolean, answered: boolea
     case 'denied':
       return { notice: <DeniedNotice />, primary: 'resend', review }
     case 'blocked':
-      return { notice: <Blockers title={retireText.stopped.title} blockers={ticket.blockers ?? []} next={retireText.stopped.next} />, primary: ticket.stage ? 'advance' : 'resend', review }
+      return { notice: <Blockers title={retireText.stopped.title} lines={ticketBlockers(ticket)} next={retireText.stopped.next} />, primary: ticket.stage ? 'advance' : 'resend', review }
     case 'failed':
       // ActionError says this answer; after a reload only the unread result is left to say.
       return { notice: answered ? null : <UnansweredNotice />, primary: ticket.stage ? 'advance' : 'resend', review }
@@ -185,21 +204,24 @@ function ticketStep(ticket: RetirementTicket, sending: boolean, answered: boolea
       return { notice: <UnansweredNotice />, primary: 'resend', review: false }
   }
   if (ticket.stage === 'blocked') {
-    return { notice: <Blockers title={retireText.stopped.title} blockers={ticket.blockers ?? []} next={retireText.stopped.next} />, primary: 'advance', review: false }
+    return { notice: <Blockers title={retireText.stopped.title} lines={ticketBlockers(ticket)} next={retireText.stopped.next} />, primary: 'advance', review: false }
   }
   if (ticket.stage) return { notice: <Notice tone="info" title={retireText.accepted.title}>{retireText.accepted.body}</Notice>, primary: 'advance', review: false }
   // Stored before sending, and no answer read since (the page was left mid-request).
   return { notice: <UnansweredNotice />, primary: 'resend', review: false }
 }
 
-/** The plan, its blockers, and the app's name typed for exactly this plan; a plan with blockers takes no name. */
+const ticketBlockers = (ticket: RetirementTicket) => blockerLines({ blockers: ticket.blockers ?? [], databases: ticket.databases })
+
+/** The plan, its blockers, and the app's name typed for exactly this plan; a blocked or unproven plan takes no name. */
 function PreviewBody({ app, plan, value, onChange, onEnter }: { app: BusinessApp; plan: RetirementPlan; value: string; onChange: (value: string) => void; onEnter: () => void }) {
   const inputId = useId()
-  const blocked = plan.blockers.length > 0
+  const blocked = !retirable(plan)
   return (
     <div className="space-y-4">
-      {blocked ? <Blockers title={retireText.blockedTitle} blockers={plan.blockers} /> : <p>{retireText.irreversible}</p>}
-      <PlanLists remove={plan.remove} retain={plan.retain} />
+      {blocked ? <Blockers title={retireText.blockedTitle} lines={blockerLines(plan)} /> : <p>{retireText.irreversible}</p>}
+      {!blocked && snapshotsFirst(plan.databases) ? <SnapshotsFirstNotice /> : null}
+      <PlanLists remove={plan.remove} retain={plan.retain} databases={plan.databases} />
       {blocked ? null : (
         <div>
           <label htmlFor={inputId} className="block text-sm text-stone-700">{copy.common.confirmTyping(app.displayName)}</label>
@@ -234,6 +256,7 @@ function Finished({ ticket }: { ticket: RetirementTicket }) {
           ))}
         </ul>
       ) : null}
+      {ticket.databases?.length ? <DatabaseCustody databases={ticket.databases} testId="retire-kept-databases" /> : null}
       {ticket.operationId ? <p className="text-xs text-stone-500">{retireText.receipt(ticket.operationId)}</p> : null}
     </div>
   )

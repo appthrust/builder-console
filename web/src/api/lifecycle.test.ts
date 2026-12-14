@@ -112,6 +112,22 @@ test('retirement binds the preview, detach decision and exact key; the receipt r
   ])
 })
 
+test('retained storage is not a restore guarantee or a writable part of the confirmation', async () => {
+  const database = {
+    componentId: 'inventory-db', protection: 'retainedTenant', custodian: 'project',
+    retentionSeconds: 604800, restore: 'unavailable', costEstimate: 'unknown', reason: 'recoveryUnsupported',
+  } as const
+  const preview = { ...retirement, databases: [database] }
+  const { api, requests } = transport(Response.json(preview), Response.json({
+    ...preview, databases: [{ ...database, vaultSnapshotID: 'private' }],
+  }))
+  expect(await api.planRetirement(projectId, applicationId, { stackId })).toEqual(preview)
+  await expect(api.planRetirement(projectId, applicationId, { stackId })).rejects.toMatchObject({ code: 'response_contract_invalid' })
+  const forged = { ...confirmation, databases: [database] }
+  await expect(api.retire(projectId, applicationId, forged, 'retire-1')).rejects.toThrow('Invalid application lifecycle request')
+  expect(requests.map(r => r.url)).toEqual(Array(2).fill(`http://console.test${project}/applications/${applicationId}/retirement-plans`))
+})
+
 test('an omitted detach flag confirms full retirement only, and the saved plan survives post-delete readback', async () => {
   const request = { stackId, fingerprint: retirement.fingerprint }
   const deleted = { ...detached, operation: { ...detached.operation, type: 'applicationLifecycle.retire' } } satisfies LifecycleResult

@@ -65,7 +65,8 @@ export const retirementPlan = fingerprintOnly.extend({
     custodian: z.enum(['unknown', 'project', 'tenant', 'platform']),
     retentionSeconds: z.number().int().positive().optional(),
     restore: z.enum(['unavailable', 'available']),
-    costEstimate: z.enum(['unknown', 'included']),
+    costEstimate: z.enum(['unknown', 'included', 'estimated']),
+    estimatedMonthlyCents: z.number().int().nonnegative().optional(),
     reason: z.enum(['protectionUnverified', 'recoveryUnsupported', 'backupPolicyPresent']).optional(),
   })).optional(),
 })
@@ -76,6 +77,9 @@ const operation = PublicOperation.pick({ createdAt: true, updatedAt: true, repla
   id: DnsLabelName,
   type: z.enum(['applicationLifecycle.create', 'applicationLifecycle.retire', 'applicationLifecycle.detach']),
   state: PublicOperation.shape.state.exclude(['accepted']),
+  // Only the reason this client acts on is kept: a retirement Platform called off and compensated before it committed.
+  // Any other reason (or none) reads as absent, so it never changes what the client does.
+  reason: z.literal('retirement_aborted').optional().catch(undefined),
   writeChannel: z.literal('W'),
   resource: PublicOperation.shape.resource.pick({ applicationId: true }).extend({
     kind: z.literal('ApplicationLifecycleExecution'), id: DnsLabelName, projectId: DnsLabelName,

@@ -335,6 +335,8 @@ const person = (id: string) => state.people.find((p) => p.id === id) as Person
 
 /** Shared identity and owner data for the mock Platform API proxy. */
 export const mockSubject = () => person(state.callerId).subject!
+/** A seeded person's subject, for Platform-side mock grants; undefined for an unknown person. */
+export const mockPersonSubject = (id: string): string | undefined => state.people.find((entry) => entry.id === id)?.subject ?? undefined
 /** The caller's Project standing as the mock lifecycle gates read it, from the same state as `/me`, read fresh per call. */
 export const mockLifecycleAccess = (): { member: boolean; canCreateApps: boolean; canManageProject: boolean } =>
   ({ member: !state.notMember && !state.platformUnavailable, canCreateApps: canCreateApps(), canManageProject: isAdmin() })

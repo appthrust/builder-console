@@ -87,6 +87,8 @@
 // - `POST /api/v1/__mock/access-forbidden {forbidden}` denies access PUTs without changing policy.
 //   Each accepted access write reports pending for one GET poll, then ready.
 // - `POST /api/v1/__mock/lifecycle` controls explicit creation/retirement re-entry (./mock-lifecycle.ts).
+// - `POST /api/v1/__mock/lifecycle-admin {application, personId}` hands a lifecycle Application's Platform Admin to that
+//   person (explicit succession); Console owners and sharing are unchanged.
 // - `POST /api/v1/__mock/reset` returns {reset: true} and reseeds the entire mock,
 //   reapplying MOCK_ROLE (default Editor), MOCK_REGISTRY and MOCK_CODEX.
 import { createHash, randomBytes } from 'node:crypto'
