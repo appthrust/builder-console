@@ -93,7 +93,7 @@ export const cancelInvitationContract = platformContract({
   successStatuses: [200, 202], reader: resourceOf(invitationReader),
 })
 export const getMyAccessRequestContract = platformContract({
-  operationId: 'platformApiGetMyApplicationAccessRequest', method: 'GET', routeTemplate: `${MINE}/mine`,
+  operationId: 'platformApiGetMyApplicationAccessRequest', method: 'GET', routeTemplate: MINE,
   successStatuses: [200], reader: myRequestReader,
 })
 export const submitAccessRequestContract = platformContract({

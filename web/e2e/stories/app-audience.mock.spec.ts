@@ -199,7 +199,7 @@ test('a person requests a Platform-governed app from its normal URL, withdraws a
   expect(legacy).toEqual([])
 
   // Only a granted answer with the verified return URL opens the app: an approval is history, and an unverified grant is not followed.
-  const answer = (body: unknown) => page.route((url) => url.pathname === '/api/v1/application-access-requests/mine', (route) => route.fulfill({ json: body }))
+  const answer = (body: unknown) => page.route((url) => url.pathname === '/api/v1/application-access-requests' && url.searchParams.has('target'), (route) => route.fulfill({ json: body }))
   await answer({ exists: true, state: 'approved', id: 'r-old', returnUrl: `${target}/` })
   await page.reload()
   await expect(page.getByRole('heading', { name: '承認済みですが、まだ開けません', exact: true })).toBeVisible()
@@ -215,8 +215,8 @@ test('a person requests a Platform-governed app from its normal URL, withdraws a
 test('a person the console path refuses is sent to the Dashboard’s standard request page @mock @story', async ({ page, mock }) => {
   await mock.console('not-member', { teamSlug: 'owning-project-team' })
   await page.route((url) => url.pathname === '/config', (route) => route.fulfill({ json: { projectId: seed.projectId, newAppConversation: false, dashboardUrl: 'https://dashboard.appthrust.test/teams/acme/settings' } }))
-  await page.route((url) => url.pathname === '/api/v1/application-access-requests/mine', (route) => route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'not available on this path' } } }))
-  await withExpectedFailures([{ method: 'GET', path: '/api/v1/application-access-requests/mine', status: 403, count: 1, reason: 'the console path refuses a person outside the Project' }], async () => {
+  await page.route((url) => url.pathname === '/api/v1/application-access-requests' && url.searchParams.has('target'), (route) => route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'not available on this path' } } }))
+  await withExpectedFailures([{ method: 'GET', path: '/api/v1/application-access-requests', status: 403, count: 1, reason: 'the console path refuses a person outside the Project' }], async () => {
     await page.goto(`/-/request-access/${app.slug}`)
     await expect(page.getByRole('heading', { name: 'Dashboard で申請してください', exact: true })).toBeVisible()
   })

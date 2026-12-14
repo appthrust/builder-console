@@ -237,7 +237,7 @@ export function mockApplicationIamRoutes(): MockRoute[] {
       invitation.state = 'cancelled'
       return reply(200, { resource: { id: invitation.id, state: invitation.state, expiresAt: invitation.expiresAt }, operation: operation('ApplicationInvitation', invitation.id) })
     }))],
-    ['GET', /^\/api\/v1\/application-access-requests\/mine$/, (_, __, url) => {
+    ['GET', /^\/api\/v1\/application-access-requests$/, (_, __, url) => {
       const target = url.searchParams.get('target') ?? ''
       const appName = appOfTarget(target)
       const app = appName ? governed(appName) : undefined
