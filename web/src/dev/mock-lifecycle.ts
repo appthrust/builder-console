@@ -7,7 +7,7 @@ import {
   lifecycleExecution, lifecyclePlan, lifecycleRoutes, retirementInput, retirementRequest,
   type lifecycleResult, type lifecycleValidation, type retirementPlan,
 } from '../api/contracts/platform/lifecycle-router'
-import { mockLifecycleAccess, mockSubject } from './mock-console'
+import { mockLifecycleAccess, mockPersonSubject, mockSubject } from './mock-console'
 import type { MockLifecyclePlatform as Platform, MockRoute, MockStack } from './mock-platform'
 
 type Plan = z.infer<typeof lifecyclePlan>
@@ -27,6 +27,8 @@ interface Root {
   source?: ApplicationSourceRepository
   stack?: MockStack
   retiring?: string
+  /** The Application's Platform Admin after an explicit succession; the creator until then. Console owners never set it. */
+  admin?: string
 }
 
 // POST /api/v1/__mock/lifecycle replaces the fault settings; {} disarms them.
@@ -38,7 +40,15 @@ const controls = z.strictObject({
   block: z.boolean().optional(),
   dropAnswer: z.enum(['execute', 'retire']).optional(),
   holdRetire: z.boolean().optional(),
+  // The next retirement stops before it commits and is compensated (lifecycle_retire_execution.go `retirement_aborted`):
+  // nothing is removed, the lock goes, and the same key replays the stop forever. Once.
+  abortRetire: z.boolean().optional(),
   retireBlocker: z.string().trim().min(1).optional(),
+  unverifiedWithBackupPolicy: z.boolean().optional(),
+  finalSnapshotPreview: z.strictObject({
+    retentionDays: z.number().int().min(1).max(36_500),
+    estimatedMonthlyCents: z.number().int().nonnegative().optional(),
+  }).optional(),
   retainDays: z.number().int().positive().optional(),
 })
 
@@ -271,7 +281,7 @@ function inventory(p: Platform, name: string, root: Root, stack: MockStack, deta
   const { settings } = state.lifecycle
   const web = p.webId(stack), db = p.dbId(stack)
   const remove = [`ApplicationStack/${stack.id}`, `HTTPPublish/${web}`, `Component/${web}`, `Component/${db}`]
-  const retain = [`Database/${db}: Project retains for ${(settings.retainDays ?? 7) * 24}h0m0s`, 'Project domain and certificates']
+  const retain = ['Project domain and certificates']
   const owned = detach ? retain : remove
   owned.push(`Application/${name}`, 'Application authority bindings')
   if (root.source) {
@@ -283,7 +293,32 @@ function inventory(p: Platform, name: string, root: Root, stack: MockStack, deta
   const blocker = graphBlocker(p, name, root)
   if (blocker) blockers.push(blocker)
   if (settings.retireBlocker) blockers.push(settings.retireBlocker)
-  const plan = { remove: remove.sort(), retain: retain.sort(), blockers }
+  const databases: NonNullable<z.infer<typeof retirementPlan>['databases']> = []
+  if (settings.unverifiedWithBackupPolicy) {
+    // The schedule stays, but it is not proof of a surviving copy or a retention period.
+    retain.push(`ComponentBackupPolicy/${db}`)
+    blockers.push('Database protection, retention period or Project custody is unverified; ask a database administrator to resolve it.')
+    databases.push({
+      componentId: db, protection: 'unverified', custodian: 'unknown',
+      restore: 'unavailable', costEstimate: 'unknown', reason: 'backupPolicyPresent',
+    })
+  } else if (settings.finalSnapshotPreview) {
+    // Omit the estimate independently of blockers to exercise the Console's own confirmation gate.
+    const { retentionDays, estimatedMonthlyCents } = settings.finalSnapshotPreview
+    retain.push(`Database/${db}: final snapshot required, retained for ${retentionDays} days`)
+    databases.push({
+      componentId: db, protection: 'finalSnapshot', custodian: 'platform', retentionSeconds: retentionDays * 86_400,
+      restore: 'available', costEstimate: 'estimated', estimatedMonthlyCents,
+    })
+  } else {
+    const hours = (settings.retainDays ?? 7) * 24
+    retain.push(`Database/${db}: Project retains for ${hours}h0m0s`)
+    databases.push({
+      componentId: db, protection: 'retainedTenant', custodian: 'project', retentionSeconds: hours * 3600,
+      restore: 'unavailable', costEstimate: 'unknown', reason: 'recoveryUnsupported',
+    })
+  }
+  const plan = { remove: remove.sort(), retain: retain.sort(), blockers, databases }
   // Include identities and desired configuration, not build or serving status.
   const fingerprint = digest([root.creation.result.operation.id, root.source?.createdAt, stack.host, stack.publishPath, stack.env,
     state.access.get(web)?.value, detach, plan])
@@ -293,7 +328,7 @@ function inventory(p: Platform, name: string, root: Root, stack: MockStack, deta
 function retirement(p: Platform, subject: string, action: Action, name: string, key: string, body: unknown) {
   const { apps, receipts, settings } = p.state().lifecycle
   const root = apps.get(name)
-  if (p.state().accessForbidden || (!mockLifecycleAccess().canManageProject && root?.creation.subject !== subject)) {
+  if (p.state().accessForbidden || (!mockLifecycleAccess().canManageProject && (root?.admin ?? root?.creation.subject) !== subject)) {
     return p.error(403, 'forbidden', 'Application management and publication permission are required')
   }
   const parsed = (action === 'preview' ? retirementInput : retirementRequest).safeParse(body)
@@ -305,13 +340,16 @@ function retirement(p: Platform, subject: string, action: Action, name: string, 
     if (root.retiring) return p.error(409, 'conflict', 'Application retirement already in progress')
     return p.json(inventory(p, name, root, root.stack, detachOnly))
   }
+  if (settings.finalSnapshotPreview) {
+    return p.error(412, 'failed_precondition', 'Final snapshot fixture supports previews only.', { reason: 'retirement_blocked' })
+  }
   const id = operationId(p, subject, key, kind, name)
   const hash = digest([stackId, detachOnly, parsed.data.fingerprint])
   let receipt = receipts.get(id)
   const replayed = !!receipt
   if (receipt) {
     if (receipt.requestHash !== hash) return p.error(409, 'idempotency_conflict', 'Idempotency-Key already used with another request')
-    if (receipt.result.stage === 'deleted') return accepted(p, receipt.result, action, true)
+    if (receipt.result.stage === 'deleted' || receipt.result.operation.reason === 'retirement_aborted') return accepted(p, receipt.result, action, true)
   }
   if (!root?.stack || root.stack.id !== stackId) return p.error(404, 'not_found', 'No lifecycle Stack for this Application')
   if (root.retiring && root.retiring !== receipt?.result.operation.id) return p.error(409, 'conflict', 'Application retirement already in progress')
@@ -329,7 +367,12 @@ function retirement(p: Platform, subject: string, action: Action, name: string, 
     receipt.result.retirement = plan
     root.retiring = id
   }
-  if (settings.holdRetire) {
+  if (settings.abortRetire) {
+    delete settings.abortRetire
+    checkpoint(p, receipt.result, 'blocked')
+    receipt.result.operation.reason = 'retirement_aborted'
+    delete root.retiring
+  } else if (settings.holdRetire) {
     delete settings.holdRetire
     checkpoint(p, receipt.result, 'deleting')
   } else {
@@ -345,6 +388,14 @@ export function mockLifecycleRoutes(p: Platform): MockRoute[] {
     const input = controls.safeParse(await request.json().catch(() => null))
     if (!input.success) return p.error(400, 'invalid_argument', 'Invalid lifecycle controls')
     p.state().lifecycle.settings = input.data
+    return p.json(input.data)
+  }], ['POST', /^\/api\/v1\/__mock\/lifecycle-admin$/, async (_, request) => {
+    const input = z.strictObject({ application: z.string().min(1), personId: z.string().min(1) }).safeParse(await request.json().catch(() => null))
+    if (!input.success) return p.error(400, 'invalid_argument', 'Invalid Application Admin succession')
+    const root = p.state().lifecycle.apps.get(input.data.application)
+    const subject = mockPersonSubject(input.data.personId)
+    if (!root || !subject) return p.error(400, 'invalid_argument', 'Invalid Application Admin succession')
+    root.admin = subject
     return p.json(input.data)
   }]]
   for (const action of Object.keys(lifecycleRoutes) as Action[]) {

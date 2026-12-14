@@ -3,7 +3,7 @@
 // says the app is deleted. Pure parts only; the dialog and its mutations live in retire-dialog.tsx and mutations.ts.
 import { ORPCError } from '@orpc/client'
 import { isResponseContractError } from '../../api/boundary'
-import type { LifecycleResult, RetirementPlan } from '../../api/lifecycle'
+import { readStoredDatabases, type LifecycleResult, type RetirementPlan } from '../../api/lifecycle'
 import { isTransientError, platformErrorEnvelope } from '../../api/platform-error'
 import { retireText } from './retire-copy'
 
@@ -12,6 +12,9 @@ export type RetireFailureKind = 'changed' | 'blocked' | 'denied' | 'unanswered' 
 
 /** Platform's retirement stages; `pending`/`deleting` = accepted and still clearing, `deleted` = done. */
 export type RetireStage = 'pending' | 'deleting' | 'blocked' | 'deleted'
+
+/** How Platform says one database fares in a retirement; shown only, never sent back. */
+export type RetirementDatabase = NonNullable<RetirementPlan['databases']>[number]
 
 /**
  * One confirmed retirement: the plan the user typed the app's name for, and the key that sends it. Written before
@@ -24,6 +27,8 @@ export interface RetirementTicket {
   fingerprint: string
   remove: string[]
   retain: string[]
+  /** Each database's protection as Platform last described it; display only. Absent in plans from before Platform described it. */
+  databases?: RetirementDatabase[]
   /** The lifecycle operation, once a result was read. */
   operationId?: string
   /** The last stage Platform reported. */
@@ -34,6 +39,11 @@ export interface RetirementTicket {
   outcome?: RetireFailureKind
   /** A request went unanswered: it may have been accepted, so the plan is never discarded for a new one. */
   uncertain?: boolean
+  /**
+   * Platform called this retirement off before it committed and undid its preparation (`retirement_aborted`): nothing
+   * was deleted and this key can never succeed. Only a fresh plan, confirmed again under a new key, follows it.
+   */
+  aborted?: true
 }
 
 export interface TicketScope {
@@ -68,13 +78,21 @@ export function readTicket(scope: TicketScope, storage = defaultStorage()): Reti
     if (t.stage !== undefined && !(typeof t.stage === 'string' && Object.hasOwn(STAGES, t.stage))) return undefined
     if (t.blockers !== undefined && !strings(t.blockers)) return undefined
     if (t.outcome !== undefined && !(typeof t.outcome === 'string' && Object.hasOwn(OUTCOMES, t.outcome))) return undefined
+    // The details only describe; the key and fingerprint resend the request. Details that fail Platform's schema are
+    // dropped, never the ticket: losing the key would let a request Platform may have accepted be confirmed anew.
+    const databases = t.databases === undefined ? undefined : readStoredDatabases(t.databases)
     return {
       applicationId: scope.applicationId, stackId: t.stackId, key: t.key, fingerprint: t.fingerprint, remove: t.remove, retain: t.retain,
+      ...(databases ? { databases } : {}),
       ...(t.operationId ? { operationId: t.operationId } : {}),
       ...(t.stage ? { stage: t.stage as RetireStage } : {}),
       ...(t.blockers ? { blockers: t.blockers } : {}),
       ...(t.outcome ? { outcome: t.outcome as RetireFailureKind } : {}),
       ...(t.uncertain === true ? { uncertain: true } : {}),
+      // Only as `applyResult` stores it: a stopped operation with no unread request since. A flag that does not fit
+      // (beside an unanswered or failed request, say) is ignored, never the ticket: the same key stays rather than given up.
+      ...(t.aborted === true && t.stage === 'blocked' && t.operationId && t.outcome === undefined && t.uncertain === undefined
+        ? { aborted: true as const } : {}),
     }
   } catch {
     return undefined
@@ -109,13 +127,95 @@ export class LifecycleCreationPendingError extends Error {
   }
 }
 
-/** A new confirmation of `plan`: a fresh key, so a changed plan is never sent under an earlier confirmation's key. */
-export function confirmPlan(applicationId: string, stackId: string, plan: RetirementPlan, key: string = crypto.randomUUID()): RetirementTicket {
-  return { applicationId, stackId, key, fingerprint: plan.fingerprint, remove: [...plan.remove], retain: [...plan.retain] }
+/**
+ * How far this console takes a database's protection as proven:
+ * - `kept`: Platform's verified retention, kept by the Project for a stated period, independent restore unavailable.
+ *   It keeps the data and promises no recovery; the optional reason only explains, a stopping reason still stops.
+ * - `snapshot`: the approved final snapshot, kept by the platform or the tenant for a finite period, with a restore
+ *   procedure and a whole-plan monthly estimate in cents. A procedure is not a restore that worked.
+ * - `unproven`: anything else (unverified, an inconsistent claim, a snapshot without its estimate) stops the retirement
+ *   here, whatever the blockers say.
+ */
+export type DatabaseProof = 'kept' | 'snapshot' | 'unproven'
+
+/** The whole plan's monthly estimate in cents, when Platform gave a usable one; zero is an estimate too. */
+export const estimatedCents = (db: RetirementDatabase): number | undefined =>
+  db.costEstimate === 'estimated' && Number.isSafeInteger(db.estimatedMonthlyCents) && db.estimatedMonthlyCents! >= 0 ? db.estimatedMonthlyCents : undefined
+
+const keptOnly = (db: RetirementDatabase) =>
+  db.protection === 'retainedTenant' && db.custodian === 'project' && Number.isSafeInteger(db.retentionSeconds) && db.retentionSeconds! > 0
+  && db.restore === 'unavailable'
+  && (db.reason === undefined || db.reason === 'recoveryUnsupported')
+
+/** A final snapshot proven in all but its estimate. */
+const snapshotShape = (db: RetirementDatabase) =>
+  db.protection === 'finalSnapshot' && (db.custodian === 'platform' || db.custodian === 'tenant') && Number.isSafeInteger(db.retentionSeconds)
+  && db.retentionSeconds! > 0 && db.restore === 'available' && db.reason === undefined
+
+export function databaseProof(db: RetirementDatabase): DatabaseProof {
+  if (keptOnly(db)) return 'kept'
+  return snapshotShape(db) && estimatedCents(db) !== undefined ? 'snapshot' : 'unproven'
 }
 
-/** Platform may have accepted this ticket's request; its plan is then never swapped for a new one. */
-export const mayBeAccepted = (ticket: RetirementTicket): boolean => !!ticket.operationId || !!ticket.stage || !!ticket.uncertain
+export const provenDatabase = (db: RetirementDatabase): boolean => databaseProof(db) !== 'unproven'
+
+/** A final snapshot is taken of every database before anything is removed, and the app is down meanwhile. */
+export const snapshotsFirst = (databases: readonly RetirementDatabase[] | undefined): boolean =>
+  (databases ?? []).some((db) => databaseProof(db) === 'snapshot')
+
+/** Platform's blockers are authoritative; an unproven database also stops the plan when no blocker names it. */
+export const retirable = (plan: Pick<RetirementPlan, 'blockers' | 'databases'>): boolean =>
+  plan.blockers.length === 0 && (plan.databases ?? []).every(provenDatabase)
+
+/**
+ * Why a plan cannot be confirmed, in the user's words: Platform's blockers, then each unproven database's. A snapshot
+ * missing only its estimate says so; it is not called an unverified protection or period.
+ */
+export function blockerLines(plan: { blockers: readonly string[]; databases?: readonly RetirementDatabase[] }): string[] {
+  const words = retireText.blockers
+  const databases = (plan.databases ?? []).filter((db) => !provenDatabase(db)).map((db) => (databaseReason(db) === 'costMissing' ? words.estimate : words.storage))
+  return [...new Set([...blockerWords(plan.blockers), ...databases])]
+}
+
+/** Why one database is protected the way it is, or stops the retirement; an unproven one never reads as protected. */
+export function databaseReason(db: RetirementDatabase): keyof typeof retireText.databases.reason {
+  const proof = databaseProof(db)
+  if (proof === 'kept') return 'recoveryUnsupported'
+  if (proof === 'snapshot') return 'snapshotFirst'
+  if (db.reason === 'protectionUnverified' || db.reason === 'backupPolicyPresent') return db.reason
+  return snapshotShape(db) ? 'costMissing' : 'unsupported'
+}
+
+/** A retention in seconds in the largest whole unit. */
+export function retentionPeriod(seconds: number): string {
+  const items = retireText.items
+  if (seconds % 86_400 === 0) return items.days(seconds / 86_400)
+  if (seconds % 3600 === 0) return items.hours(seconds / 3600)
+  if (seconds % 60 === 0) return items.minutes(seconds / 60)
+  return items.seconds(seconds)
+}
+
+/** A plan with blockers or an unproven database is never confirmed: nothing to store, nothing to send. */
+export class RetirementBlockedError extends Error {
+  constructor() {
+    super('the retirement plan has blockers or unproven database protection')
+  }
+}
+
+/** A new confirmation of `plan`: a fresh key, so a changed plan is never sent under an earlier confirmation's key. */
+export function confirmPlan(applicationId: string, stackId: string, plan: RetirementPlan, key: string = crypto.randomUUID()): RetirementTicket {
+  if (!retirable(plan)) throw new RetirementBlockedError()
+  return {
+    applicationId, stackId, key, fingerprint: plan.fingerprint, remove: [...plan.remove], retain: [...plan.retain],
+    ...(plan.databases ? { databases: plan.databases.map((db) => ({ ...db })) } : {}),
+  }
+}
+
+/**
+ * Platform may have accepted this ticket's request; its plan is then never swapped for a new one. A retirement Platform
+ * called off and undid is the one exception: its key is spent, and a new plan is confirmed under a new key.
+ */
+export const mayBeAccepted = (ticket: RetirementTicket): boolean => !ticket.aborted && (!!ticket.operationId || !!ticket.stage || !!ticket.uncertain)
 
 /** A result is for something else than this ticket's retirement: never trusted as its answer. */
 export class RetirementMismatchError extends Error {
@@ -131,13 +231,16 @@ export function applyResult(ticket: RetirementTicket, result: LifecycleResult): 
   }
   if (ticket.operationId && ticket.operationId !== result.operation.id) throw new RetirementMismatchError()
   const stage: RetireStage = result.stage === 'deleted' || result.stage === 'blocked' || result.stage === 'pending' ? result.stage : 'deleting'
-  const { outcome: _outcome, uncertain: _uncertain, ...rest } = ticket
-  return {
-    ...rest,
-    operationId: result.operation.id,
-    stage,
-    ...(result.retirement ? { remove: result.retirement.remove, retain: result.retirement.retain, blockers: result.retirement.blockers } : {}),
-  }
+  // Exactly Platform's compensated, pre-commit stop; any other blocked or failed answer keeps the same-key semantics.
+  const aborted = result.operation.type === 'applicationLifecycle.retire' && result.stage === 'blocked' && result.operation.state === 'failed'
+    && result.operation.reason === 'retirement_aborted'
+  const { outcome: _outcome, uncertain: _uncertain, aborted: _aborted, ...rest } = ticket
+  const settled = { operationId: result.operation.id, stage, ...(aborted ? { aborted: true as const } : {}) }
+  if (!result.retirement) return { ...rest, ...settled }
+  // Platform's retirement replaces what the ticket showed, databases included: details it no longer gives are not kept.
+  const { databases: _shown, ...kept } = rest
+  const { remove, retain, blockers, databases } = result.retirement
+  return { ...kept, ...settled, remove, retain, blockers, ...(databases ? { databases } : {}) }
 }
 
 /**
@@ -219,6 +322,9 @@ export function planItem(entry: string): string {
     const kept = period(database[2]!)
     if (kept) return items.database(database[1]!, kept)
   }
+  // platform-api lifecycle_retire_custody_cnpg.go: the approved final snapshot's retain line.
+  const snapshot = /^Database\/([^:]+): final snapshot required, retained for ([1-9]\d*) days$/.exec(entry)
+  if (snapshot) return items.snapshot(snapshot[1]!, items.days(Number(snapshot[2])))
   const slash = entry.indexOf('/')
   const kind = entry.slice(0, slash)
   if (slash > 0 && slash < entry.length - 1 && Object.hasOwn(NAMED, kind)) return items[kind as NamedKind](entry.slice(slash + 1))

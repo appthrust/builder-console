@@ -6,7 +6,7 @@ import {
   retireApplicationContract, validateLifecycleContract,
 } from './contracts/platform/lifecycle'
 import {
-  type lifecycleExecution, lifecycleInputs, type lifecycleResult, type lifecycleValidation, type retirementInput, type retirementPlan, type retirementRequest,
+  type lifecycleExecution, lifecycleInputs, type lifecycleResult, type lifecycleValidation, type retirementInput, retirementPlan, type retirementRequest,
 } from './contracts/platform/lifecycle-router'
 import { apiGateway, type ApiGateway } from './gateway'
 
@@ -26,6 +26,11 @@ export type LifecycleResult = z.infer<typeof lifecycleResult>
 export type RetirementInput = z.infer<typeof retirementInput>
 export type RetirementPlan = z.infer<typeof retirementPlan>
 export type RetirementRequest = z.infer<typeof retirementRequest>
+
+/** Database details a stored retirement kept, read with Platform's own schema; undefined when they do not fit it. */
+export function readStoredDatabases(value: unknown): RetirementPlan['databases'] {
+  return retirementPlan.shape.databases.safeParse(value).data
+}
 
 export interface LifecycleApi {
   consoleRequiresDepartment(projectId: string): Promise<boolean>
