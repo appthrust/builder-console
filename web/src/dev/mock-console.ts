@@ -17,6 +17,10 @@
 // bare gateway 500 (no JSON envelope), as during a console rollout.
 // `POST /api/console/__mock/not-member {notMember?, teamSlug?}` denies Project
 // access (default true); /me still answers with the non-member notice metadata.
+// `POST /api/console/__mock/application-iam {appId, mode: 'frozen' | 'platform' | null}` marks who governs an app's
+// users (absent = the console). Like the server, a marked app refuses legacy share/owner PATCHes and request
+// decisions/lists (409 conflict), new legacy requests (404) and answers `mine` with exists:false; the inbox and
+// pending list leave it out. Platform-side users, requests and invitations are ./mock-application-iam.ts.
 // `POST /api/console/__mock/caller {personId, role?}` switches signed-in people
 // (default role Viewer) for requester/approver stories; reset restores the MOCK_ROLE persona.
 // `POST /api/console/__mock/role {role}` switches role and caller: Admin uses Yamada, Viewer and Editor use
@@ -340,6 +344,16 @@ export const mockPersonSubject = (id: string): string | undefined => state.peopl
 /** The caller's Project standing as the mock lifecycle gates read it, from the same state as `/me`, read fresh per call. */
 export const mockLifecycleAccess = (): { member: boolean; canCreateApps: boolean; canManageProject: boolean } =>
   ({ member: !state.notMember && !state.platformUnavailable, canCreateApps: canCreateApps(), canManageProject: isAdmin() })
+/** An app the Platform governs (Application IAM), by its app name: its marker and owners' subjects, for ./mock-application-iam.ts. */
+export function mockApplicationIamApp(appName: string): { mode: 'frozen' | 'platform'; ownerSubjects: string[] } | undefined {
+  const stored = state.apps.find((app) => app.appName === appName)
+  if (!stored?.applicationIAM) return undefined
+  return { mode: stored.applicationIAM, ownerSubjects: stored.ownerIds.flatMap((id) => person(id)?.subject ? [person(id).subject!] : []) }
+}
+/** Requests of an app the Platform governs are not console work (the server leaves them out). */
+const iamMarked = (appId: string): boolean => Boolean(state.apps.find((app) => app.id === appId)?.applicationIAM)
+/** Whether a subject is a signed-in person of the organization (the mock's verified members). */
+export const mockIsMember = (subject: string): boolean => state.people.some((entry) => entry.subject === subject && !entry.pending)
 export const mockOwnerSubjects = (stackId: string): string[] =>
   (state.apps.find((app) => app.stackId === stackId)?.ownerIds ?? [])
     .flatMap((id) => person(id)?.subject ? [person(id).subject!] : [])
@@ -418,7 +432,7 @@ function permissionsOf(stored: StoredApp): Permissions {
 function inbox(): InboxItem[] {
   const seen = state.commentsSeen.get(state.callerId)
   const events = [
-    ...state.accessRequests.filter((entry) => entry.status === 'pending').map((entry) => ({ kind: 'accessRequest' as const, appId: entry.appId, at: entry.requestedAt })),
+    ...state.accessRequests.filter((entry) => entry.status === 'pending' && !iamMarked(entry.appId)).map((entry) => ({ kind: 'accessRequest' as const, appId: entry.appId, at: entry.requestedAt })),
     ...state.comments
       .filter(({ comment, deletedAt }) => deletedAt === null && comment.author.id !== state.callerId && comment.createdAt > (seen?.get(comment.appId) ?? ''))
       .map(({ comment }) => ({ kind: 'feedback' as const, appId: comment.appId, at: comment.createdAt })),
@@ -705,6 +719,15 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
     resetBuildSessions()
     return json({ reset: true })
   }
+  if (head === '__mock' && id === 'application-iam' && method === 'POST') {
+    const input = await body<{ appId: string; mode?: 'frozen' | 'platform' | null }>(request)
+    const stored = state.apps.find((entry) => entry.id === input.appId)
+    if (!stored) return notFound()
+    if (input.mode === 'frozen' || input.mode === 'platform') stored.applicationIAM = input.mode
+    else if (input.mode === null || input.mode === undefined) delete stored.applicationIAM
+    else return fail(400, 'invalid_request', 'mode must be frozen, platform or null')
+    return json(toApp(stored))
+  }
   if (head === '__mock' && id === 'caller' && method === 'POST') {
     const input = await body<{ personId: string; role?: Role }>(request)
     if (!state.people.some((entry) => entry.id === input.personId && entry.subject)) return notFound()
@@ -841,14 +864,14 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
       if (url.searchParams.get('status') !== 'pending') return fail(400, 'invalid_request', 'status must be pending')
       const editable = new Set(state.apps.filter(maintains).map((entry) => entry.id))
       return json(state.accessRequests
-        .filter((entry) => entry.status === 'pending' && editable.has(entry.appId))
+        .filter((entry) => entry.status === 'pending' && editable.has(entry.appId) && !iamMarked(entry.appId))
         .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)))
     }
     if (id === 'mine' && method === 'GET') {
       const appName = url.searchParams.get('appName') ?? ''
       if (!isValidSlug(appName)) return fail(400, 'invalid_request', 'invalid appName')
       const stored = state.apps.find((entry) => entry.appName === appName)
-      if (!stored) return json({ appName, exists: false })
+      if (!stored || stored.applicationIAM) return json({ appName, exists: false })
       if (visible(stored)) return json({ appName, exists: true, state: 'granted' })
       let latest: AccessRequest | undefined
       for (let index = state.accessRequests.length - 1; index >= 0; index--) {
@@ -868,7 +891,7 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
       if (typeof input.appName !== 'string' || !isValidSlug(input.appName)) return fail(400, 'invalid_request', 'invalid appName')
       if (typeof input.message !== 'string' || [...input.message].length > 500) return fail(400, 'invalid_request', 'message must be at most 500 characters')
       const stored = state.apps.find((entry) => entry.appName === input.appName)
-      if (!stored) return notFound()
+      if (!stored || stored.applicationIAM) return notFound()
       if (visible(stored)) return json({ state: 'granted' })
       const pending = state.accessRequests.filter((entry) => entry.requester.id === state.callerId && entry.status === 'pending')
       const existing = pending.find((entry) => entry.appId === stored.id)
@@ -1061,6 +1084,7 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
     }
     if (stored && sub === 'access-requests') {
       if (!maintains(stored)) return forbidden()
+      if (stored.applicationIAM) return fail(409, 'conflict', 'Access requests of this app are managed by the Platform')
       if (!subId && method === 'GET') {
         const requests = state.accessRequests.filter((entry) => entry.appId === stored.id)
         const pending = requests.filter((entry) => entry.status === 'pending').sort((a, b) => a.requestedAt.localeCompare(b.requestedAt))
@@ -1092,6 +1116,7 @@ export async function consoleRoutes(request: Request, url: URL): Promise<Respons
     if (!sub && method === 'PATCH') {
       if (!canEdit) return forbidden()
       const input = await body<Partial<Pick<StoredApp, 'displayName' | 'description' | 'icon' | 'tags' | 'groupId' | 'slug' | 'share' | 'guide' | 'capabilities' | 'contribution' | 'lifecycleOperationId'>> & { ownerIds?: string[] }>(request)
+      if (stored.applicationIAM && (input.share !== undefined || input.ownerIds !== undefined)) return fail(409, 'conflict', 'Sharing of this app is managed by the Platform')
       if (input.contribution !== undefined) {
         const scope = CONTRIBUTION_SCOPES.find((known) => known === (input.contribution as { scope?: unknown } | null)?.scope)
         if (!scope) return fail(400, 'invalid_request', 'contribution.scope must be off, group or company')

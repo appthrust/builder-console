@@ -6,6 +6,8 @@ import { buildGroupTree, flattenGroupTree, isUnknownPerson, managementGroupName,
 import { consoleKeys, useGroups, useMe } from '../../../api/queries/console'
 import { copy } from '../../../copy'
 import { movePerson } from '../../../model/access'
+import { applicationIamMode } from '../../../model/application-iam'
+import { audienceCopy } from '../../../copy/audience'
 import { knownShare } from '../../../model/share'
 import { ActionError, Avatar, Button, Field, GroupSelect, Notice, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
@@ -31,8 +33,10 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
   const queryClient = useQueryClient()
   const move = useUpdateApp(app)
   const owners = useUpdateApp(app)
-  // Owner changes rewrite the share (a viewer who becomes an owner leaves it): only a known share can be written.
-  const share = knownShare(app.share)
+  // Owner changes rewrite the share (a viewer who becomes an owner leaves it): only a known share can be written,
+  // and never for an app whose users the Platform governs (the console server refuses that write).
+  const platformGoverned = applicationIamMode(app) !== 'legacy'
+  const share = platformGoverned ? undefined : knownShare(app.share)
   const setOwner = (id: string, role: 'editor' | 'remove') => {
     if (share) owners.mutate(movePerson({ owners: app.owners, share }, id, role))
   }
@@ -124,7 +128,7 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
             )
           })}
         </ul>
-        {canEdit && !share ? <Notice tone="warning">{text.unsupported.share}</Notice> : null}
+        {canEdit && !share ? <Notice tone="warning">{platformGoverned ? audienceCopy.ownersManaged : text.unsupported.share}</Notice> : null}
         {canEdit && app.owners.length === 1 ? <p className="mt-2 text-xs text-stone-500">{text.settings.ownerLast}</p> : null}
         {canEdit ? (
           <div className="mt-4 sm:max-w-md">

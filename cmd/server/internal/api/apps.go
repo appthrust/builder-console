@@ -301,6 +301,9 @@ func (a *API) patchApp(s *request) (any, int, error) {
 		}
 		return a.linkLifecycleOperation(s, app, id)
 	}
+	if !app.LegacyAccess() && (input.Share != nil || input.OwnerIDs != nil) {
+		return nil, 0, httpx.Conflict("Console access changes are closed for this app")
+	}
 	updated := app
 	if err := s.applyApp(input, &updated, false); err != nil {
 		return nil, 0, err

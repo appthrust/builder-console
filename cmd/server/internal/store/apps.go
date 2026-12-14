@@ -12,15 +12,15 @@ import (
 
 // These three parameters are always person ID, admin flag, and accessible share
 // group IDs. Keep the visibility predicate shared by lists and count badges.
-const visibleSQL = `$2 OR a.share_scope IN ('company','public') OR $1=ANY(a.share_extra_person_ids)
-	OR EXISTS(SELECT 1 FROM app_owners o WHERE o.app_id=a.id AND o.person_id=$1)
-	OR (a.share_scope='group' AND a.share_group_ids && $3::text[])`
+const visibleSQL = `$2 OR EXISTS(SELECT 1 FROM app_owners o WHERE o.app_id=a.id AND o.person_id=$1)
+	OR (a.application_iam='' AND (a.share_scope IN ('company','public') OR $1=ANY(a.share_extra_person_ids)
+	OR (a.share_scope='group' AND a.share_group_ids && $3::text[])))`
 
 const appSelect = `SELECT a.id,a.slug,a.display_name,a.description,a.icon,a.tags,a.guide,a.capabilities,a.stack_id,a.app_name,
 	a.share_scope,a.share_group_ids,a.share_extra_person_ids,a.created_at,a.updated_at,
 	COALESCE(a.group_id,''),a.created_by,a.contribution_scope,
 	COALESCE(a.management_group_id,''),COALESCE(a.personal_path,''),
-	COALESCE(a.lifecycle_operation_id,''),COALESCE(a.application_id,''),
+	COALESCE(a.lifecycle_operation_id,''),COALESCE(a.application_id,a.application_iam_target->>'app',''),a.application_iam,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',o.person_id) ORDER BY o.person_id)
 	FROM app_owners o WHERE o.app_id=a.id),'[]'::jsonb),
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'caption',s.caption,'width',s.width,'height',s.height) ORDER BY s.position)
@@ -35,7 +35,7 @@ func scanApp(row scanner) (domain.App, error) {
 	err := row.Scan(&a.ID, &a.Slug, &a.DisplayName, &a.Description, &a.Icon, pq.Array(&a.Tags), &a.Guide, pq.Array(&a.Capabilities), &a.StackID, &a.AppName,
 		&a.Share.Scope, pq.Array(&a.Share.GroupIDs), pq.Array(&a.Share.ExtraPersonIDs), &a.CreatedAt, &a.UpdatedAt,
 		&a.Group.ID, &a.CreatedBy.ID, &a.Contribution.Scope, &a.ManagementGroupID, &a.CanonicalPath,
-		&a.LifecycleOperationID, &a.ApplicationID, &owners, &screenshots)
+		&a.LifecycleOperationID, &a.ApplicationID, &a.ApplicationIAM, &owners, &screenshots)
 	if err == nil {
 		err = json.Unmarshal(owners, &a.Owners)
 	}
@@ -135,7 +135,7 @@ func collectApps(rows *sql.Rows, err error) ([]domain.App, error) {
 func (t *Tx) Apps(actor domain.Actor, scope, groupPath, query string) ([]domain.App, error) {
 	apps, err := collectApps(t.SQL.QueryContext(t.Context, appSelect+` WHERE (`+visibleSQL+`)
 		AND ($4<>'mine' OR EXISTS(SELECT 1 FROM app_owners o WHERE o.app_id=a.id AND o.person_id=$1))
-		AND ($4<>'company' OR a.share_scope IN ('company','public'))
+		AND ($4<>'company' OR (a.application_iam='' AND a.share_scope IN ('company','public')))
 		ORDER BY a.updated_at DESC,a.id`, actor.PersonID, actor.IsConsoleAdmin, pq.Array(actor.ShareGroupIDs), scope))
 	return t.filterApps(apps, err, groupPath, query)
 }

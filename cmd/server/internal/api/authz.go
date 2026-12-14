@@ -69,6 +69,10 @@ func (a *API) authz(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if !app.LegacyAccess() {
+			// A retired edge must fail closed even for the former owner.
+			return httpx.Forbidden()
+		}
 		effectiveGroups, err := a.directory.EffectiveGroups(ctx, bearer, person.ID)
 		if err != nil {
 			return err

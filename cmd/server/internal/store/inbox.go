@@ -14,7 +14,8 @@ func (t *Tx) MarkCommentsSeen(appID, personID string) error {
 
 func (t *Tx) InboxActivity(appIDs []string, personID string) ([]domain.InboxActivity, error) {
 	rows, err := t.SQL.QueryContext(t.Context, `SELECT r.app_id,'accessRequest',r.requester_id,r.status,r.requested_at,NULL::timestamptz
-		FROM app_access_requests r WHERE r.app_id=ANY($1::text[]) AND r.status='pending'
+		FROM app_access_requests r JOIN apps a ON a.id=r.app_id
+		WHERE r.app_id=ANY($1::text[]) AND a.application_iam='' AND r.status='pending'
 		UNION ALL
 		SELECT c.app_id,'feedback',c.author_id,'',c.created_at,s.last_seen_at
 		FROM app_comments c LEFT JOIN app_comment_seen s ON s.app_id=c.app_id AND s.person_id=$2

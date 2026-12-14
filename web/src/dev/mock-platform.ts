@@ -154,6 +154,7 @@ import { dataModeFailure, findTable, resetDatabaseData, selectRows, state as dat
 import { dataWriteRoutes } from './mock-database-rows'
 import { mockLifecycleRoutes, seedLifecycle } from './mock-lifecycle'
 import { mockLifecycleAccess, mockOwnerSubjects, mockProposalRefusal, mockSubject } from './mock-console'
+import { mockApplicationIamRoutes, resetApplicationIam } from './mock-application-iam'
 
 export const MOCK_PROJECT_ID = 'commerce'
 const TEAM_SLUG = 'commerce-team'
@@ -1426,6 +1427,7 @@ function toApplication(name: string, stack?: MockStack): Application {
     projectId: MOCK_PROJECT_ID,
     name,
     defaultBranchId: 'production',
+    defaultUrl: '', defaultUrlReason: 'NotPublished', defaultPublishServing: false, managedBy: 'User',
     status: { phase: stack?.broken ? 'degraded' : stack?.stage === 3 ? 'healthy' : 'progressing', conditions: [] },
     sourceKind: root ? 'application' : 'applicationStack',
     sourceId: root ? name : stack?.id,
@@ -1791,6 +1793,8 @@ export type MockRoute = [method: string, pattern: RegExp, handler: Handler]
 
 const routes: MockRoute[] = [
   ...mockLifecycleRoutes(lifecyclePlatform),
+  // Application IAM (audience policy, users, requests, invitations): ./mock-application-iam.ts.
+  ...mockApplicationIamRoutes(),
   ['GET', new RegExp(`^${P}/releases$`), () => json(list([...state.stacks.values()].flatMap((stack) => stack.releases.map((item) => ({ ...toRelease(stack, item), projectId: MOCK_PROJECT_ID })))))],
   ['POST', new RegExp(`^${P}/dev-workspaces$`), async (m, request) => {
     if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot create workspaces')
@@ -1880,6 +1884,7 @@ const routes: MockRoute[] = [
   ['POST', /^\/api\/v1\/__mock\/reset$/, () => {
     state = seedPlatform()
     resetDatabaseData()
+    resetApplicationIam()
     return json({ reset: true })
   }],
   ['POST', /^\/api\/v1\/__mock\/access-forbidden$/, async (_, request) => {

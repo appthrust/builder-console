@@ -134,6 +134,11 @@ export interface BusinessApp {
   lifecycleOperationId?: string
   /** The Platform Application this app is bound to, once known. */
   applicationId?: string
+  /**
+   * Who governs the app's users: absent = the console (legacy); `frozen` = moving
+   * to the Platform, nothing writes them; `platform` = only the Platform API does.
+   */
+  applicationIAM?: ConsoleValue<'frozen' | 'platform'>
   owners: PersonRef[]
   stackId: string | null
   appName: string | null

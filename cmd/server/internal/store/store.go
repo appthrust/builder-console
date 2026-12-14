@@ -40,6 +40,9 @@ func translate(err error) error {
 	}
 	var pg *pq.Error
 	if errors.As(err, &pg) {
+		if pg.Constraint == "console_application_iam" {
+			return httpx.Conflict("Application access migration protects this record")
+		}
 		switch pg.Code {
 		case "23505":
 			if pg.Constraint == "groups_path_key" || pg.Constraint == "apps_group_id_slug_key" || pg.Constraint == "apps_personal_path_key" || pg.Constraint == "redirects_pkey" {

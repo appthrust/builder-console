@@ -267,7 +267,7 @@ func TestAccessRequestApprovalTransaction(t *testing.T) {
 	}
 }
 
-func TestAccessRequestCascadeDeletion(t *testing.T) {
+func TestAccessRequestHistorySurvivesRetirement(t *testing.T) {
 	for _, target := range []string{"app", "requester"} {
 		t.Run(target, func(t *testing.T) {
 			database, people := accessRequestFixture(t)
@@ -276,29 +276,55 @@ func TestAccessRequestCascadeDeletion(t *testing.T) {
 				if err := tx.CreateAccessRequest(domain.AppAccessRequest{ID: "request", AppID: "app", Requester: people[1], Status: domain.RequestPending, RequestedAt: time.Now().UTC()}); err != nil {
 					return err
 				}
-				if target == "app" {
-					return tx.DeleteApp("app")
-				}
-				database.people = []domain.Person{people[0], people[2], people[3]}
 				return nil
 			}); err != nil {
 				t.Fatal(err)
 			}
+			if target == "app" {
+				err := database.Do(ctx, true, func(tx *store.Tx) error {
+					if err := tx.CreateAccessRequest(domain.AppAccessRequest{ID: "decided", AppID: "app", Requester: people[2], Status: domain.RequestPending, RequestedAt: time.Now().UTC()}); err != nil {
+						return err
+					}
+					if err := tx.DecideAccessRequest("decided", domain.RequestDeclined, people[0].ID, time.Now().UTC()); err != nil {
+						return err
+					}
+					return tx.DeleteApp("app")
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := database.Do(ctx, false, func(tx *store.Tx) error {
+					var preserved int
+					if err := tx.SQL.QueryRowContext(ctx, `SELECT count(*) FROM retired_app_access_decisions WHERE app_id='app'
+						AND ((request_id='request' AND outcome='cancelled' AND decided_by IS NULL)
+						OR (request_id='decided' AND outcome='declined' AND decided_by='owner'))`).Scan(&preserved); err != nil {
+						return err
+					}
+					if preserved != 2 {
+						t.Fatalf("preserved %d decisions, want final decision and cancelled request", preserved)
+					}
+					n, err := tx.CountPendingAccessRequests(people[1].ID)
+					if n != 0 {
+						t.Fatal("retired app still counts against pending limit")
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			database.people = []domain.Person{people[0], people[2], people[3]}
 			if err := database.Do(ctx, false, func(tx *store.Tx) error {
 				request, found, err := tx.LatestAccessRequest("app", people[1].ID)
-				if err != nil || found != (target == "requester") {
+				if err != nil || !found {
 					t.Fatalf("latest found=%v err=%v", found, err)
 				}
-				if found && !request.Requester.Unknown {
+				if target == "requester" && !request.Requester.Unknown {
 					t.Fatal("deleted Directory person was not unknown")
 				}
 				count, err := tx.CountPendingAccessRequests(people[1].ID)
-				want := 0
-				if target == "requester" {
-					want = 1
-				}
-				if err != nil || count != want {
-					t.Fatalf("pending count=%d want=%d err=%v", count, want, err)
+				if err != nil || count != 1 {
+					t.Fatalf("pending count=%d want=1 err=%v", count, err)
 				}
 				return nil
 			}); err != nil {
