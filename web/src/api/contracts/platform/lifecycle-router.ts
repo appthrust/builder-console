@@ -57,7 +57,18 @@ export const lifecycleValidation = fingerprintOnly.extend({
 export const lifecycleExecution = fingerprintOnly.extend({ plan: lifecyclePlan, clientRequestId: z.string().trim().min(1).max(128) })
 export const retirementInput = z.strictObject({ stackId: DnsLabelName, detachOnly: z.boolean().optional() })
 export const retirementRequest = retirementInput.extend(fingerprintOnly.shape)
-export const retirementPlan = fingerprintOnly.extend({ remove: z.array(nonblank), retain: z.array(nonblank), blockers: z.array(nonblank) })
+export const retirementPlan = fingerprintOnly.extend({
+  remove: z.array(nonblank), retain: z.array(nonblank), blockers: z.array(nonblank),
+  databases: z.array(z.strictObject({
+    componentId: DnsLabelName,
+    protection: z.enum(['unverified', 'retainedTenant', 'finalSnapshot']),
+    custodian: z.enum(['unknown', 'project', 'tenant', 'platform']),
+    retentionSeconds: z.number().int().positive().optional(),
+    restore: z.enum(['unavailable', 'available']),
+    costEstimate: z.enum(['unknown', 'included']),
+    reason: z.enum(['protectionUnverified', 'recoveryUnsupported', 'backupPolicyPresent']).optional(),
+  })).optional(),
+})
 
 // Operation IDs are opaque path segments. Keep Go's UTC strings intact (a Date
 // would discard sub-millisecond precision). Never carry private request data.
