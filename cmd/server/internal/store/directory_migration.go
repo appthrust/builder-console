@@ -1,12 +1,24 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 
 	"github.com/appthrust/appserver-go/appserver/contract/directory"
 )
+
+// RecordAccessSource pins the first verified deployment's Project and issuer.
+// Never rebind a restored database to another tenant just because it booted
+// with different environment variables. A mismatch blocks migration.
+func (s *Store) RecordAccessSource(ctx context.Context, project, issuer string) error {
+	return s.Do(ctx, true, func(tx *Tx) error {
+		return tx.Exec(`INSERT INTO console_migrations(name,result)
+			VALUES('application_iam_source',jsonb_build_object('project',$1::text,'issuer',$2::text))
+			ON CONFLICT(name) DO NOTHING`, project, issuer)
+	})
+}
 
 type MigrationStatus struct {
 	Pending bool `json:"pending"`

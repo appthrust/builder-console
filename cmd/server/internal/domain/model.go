@@ -132,6 +132,7 @@ type App struct {
 	AppName              *string            `json:"appName"`
 	LifecycleOperationID string             `json:"lifecycleOperationId,omitempty"`
 	ApplicationID        string             `json:"applicationId,omitempty"`
+	ApplicationIAM       string             `json:"applicationIAM,omitempty"`
 	Share                SharePolicy        `json:"share"`
 	Contribution         ContributionPolicy `json:"contribution"`
 	Permissions          Permissions        `json:"permissions"`
@@ -141,6 +142,10 @@ type App struct {
 }
 
 const PersonalAppPathPrefix = "-/personal/"
+
+// A frozen app has drained its legacy writer. Only the migration job may
+// transfer it to Platform; neither state permits a Console access decision.
+func (a App) LegacyAccess() bool { return a.ApplicationIAM == "" }
 
 // SetCreationDefaults is only for new records. An assigned department is not
 // evidence of a management grant on an existing app.
@@ -455,7 +460,7 @@ func (a Actor) DirectoryVisible(app App) bool {
 // Data stays separate even while its interim policy equals maintain.
 func Capabilities(actor Actor, app App) Permissions {
 	maintain := actor.EditApp(app)
-	use := maintain || actor.Visible(app)
+	use := app.LegacyAccess() && (maintain || actor.Visible(app))
 	inScope := app.Contribution.Scope == "company" ||
 		(app.Contribution.Scope == "group" && !app.Personal() && actor.GroupRoles[app.ManagementGroupID] != "")
 	return Permissions{
@@ -469,7 +474,13 @@ func (a Actor) DeleteComment(app App, c AppComment) bool {
 }
 
 func (a Actor) Visible(app App) bool {
-	if a.IsConsoleAdmin || app.OwnedBy(a.PersonID) || slices.Contains(app.Share.ExtraPersonIDs, a.PersonID) {
+	if a.IsConsoleAdmin || app.OwnedBy(a.PersonID) {
+		return true
+	}
+	if !app.LegacyAccess() {
+		return false // Archived shares cannot expose private Console records.
+	}
+	if slices.Contains(app.Share.ExtraPersonIDs, a.PersonID) {
 		return true
 	}
 	switch app.Share.Scope {

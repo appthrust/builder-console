@@ -39,6 +39,7 @@ const application: Application = {
   projectId: 'pj',
   name: 'shop',
   defaultBranchId: 'production',
+  defaultUrl: '', defaultUrlReason: 'NotPublished', defaultPublishServing: false, managedBy: 'User',
   status: { phase: 'healthy', conditions: [] },
   sourceKind: 'applicationStack',
   sourceId: 'shop-stack',

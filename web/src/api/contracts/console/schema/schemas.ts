@@ -16,6 +16,7 @@ export const requestStatuses = ['pending', 'approved', 'declined'] as const
 export const requestStates = ['none', 'granted', 'pending', 'declined'] as const
 export const contributionScopes = ['off', 'group', 'company'] as const
 export const views = ['user', 'maker'] as const
+export const applicationIamModes = ['frozen', 'platform'] as const
 export const inboxKinds = ['accessRequest', 'feedback'] as const
 
 export const person = z.object({ id, subject: text.nullable(), pending: z.boolean(), email: text, displayName: text, avatarVersion: text.nullable() })
@@ -38,11 +39,13 @@ export const app = z.strictObject({
   managementGroupId: observed(id),
   // The Platform lifecycle operation that creates this app, and the Application it settled on; absent until known.
   lifecycleOperationId: observed(id), applicationId: observed(id),
+  // Who governs the app's users; absent = the console's legacy sharing and requests.
+  applicationIAM: observed(z.enum(applicationIamModes)),
   stackId: text.nullable(), appName: text.nullable(), share, createdBy: personRef, createdAt: text, updatedAt: text,
   contribution, permissions: observed(permissions),
 })
 export const directoryEntry = app.omit({
-  slug: true, guide: true, share: true, createdBy: true, managementGroupId: true, lifecycleOperationId: true, applicationId: true,
+  slug: true, guide: true, share: true, createdBy: true, managementGroupId: true, lifecycleOperationId: true, applicationId: true, applicationIAM: true,
 }).extend({ canOpen: z.boolean() })
 export const group = z.object({
   id, parentId: id.nullable(), name: text, slug: text, path: text, description: text, about: text,

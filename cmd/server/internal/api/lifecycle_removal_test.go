@@ -5,6 +5,7 @@ import (
 
 	"github.com/appthrust/appserver-go/appserver/httpx"
 	"github.com/appthrust/builder-console/cmd/server/internal/domain"
+	"github.com/appthrust/builder-console/cmd/server/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,6 +43,10 @@ func TestLifecycleRemovalRequiresExactSuccessorRetirement(t *testing.T) {
 	call[domain.App](h, "builder", "POST", path+"/bind", platform.binding(), 200)
 	successor := h.directory.person("editor")
 	call[domain.App](h, "builder", "PATCH", path, map[string]any{"ownerIds": []string{app.CreatedBy.ID, successor.ID}}, 200)
+	require.NoError(t, h.database.Do(t.Context(), true, func(tx *store.Tx) error {
+		return tx.Exec(`INSERT INTO app_access_requests(id,app_id,requester_id,status,requested_at)
+			VALUES('pending-before-retirement',$1,'requester','pending',now())`, app.ID)
+	}))
 	proof := path + "?retirementOperationId=retire-1"
 	call[httpx.Error](h, "builder", "DELETE", proof, nil, 409)
 	call[httpx.Error](h, "editor", "DELETE", path, nil, 409)

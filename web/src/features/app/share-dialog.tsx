@@ -18,14 +18,25 @@ import { ensurePerson, useApproveAccessRequest, useDeclineAccessRequest, useUpda
 import { PersonSearch } from './settings/parts'
 import { PendingBadge } from './pending-badge'
 import { UnconfirmedNotice, useWriteConfirmation } from './notices'
+import { applicationIamMode } from '../../model/application-iam'
+import { AudienceShareDialog } from './audience-dialog'
 
 const SCOPES: readonly ShareScope[] = ['private', 'group', 'company', 'public']
 const ICONS = { private: Lock, group: Users, company: Building2, public: Globe }
 
-export function ShareDialog({ app, me, canEdit, publishId, url, access, open, onOpenChange, onAccessError }: {
+type ShareDialogProps = {
   app: BusinessApp; me: Me; canEdit: boolean; publishId?: string; url?: string; access: AccessDisplay
   open: boolean; onOpenChange: (open: boolean) => void; onAccessError: (error: unknown) => void
-}) {
+}
+
+/** An app whose users the Platform governs (or is moving to it) never reaches the console's own share writes. */
+export function ShareDialog(props: ShareDialogProps) {
+  const mode = applicationIamMode(props.app)
+  if (mode === 'legacy') return <LegacyShareDialog {...props} />
+  return <AudienceShareDialog app={props.app} projectId={props.me.projectId} url={props.url} mode={mode} open={props.open} onOpenChange={props.onOpenChange} />
+}
+
+function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onOpenChange, onAccessError }: ShareDialogProps) {
   const groups = useGroups().data
   const flatGroups = useMemo(() => flattenGroupTree(buildGroupTree(groups)), [groups])
   const extraIds = app.share.extraPersonIds.filter((id) => !app.owners.some((owner) => owner.id === id))

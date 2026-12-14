@@ -1,4 +1,4 @@
-import { test, expect, seed, withExpectedFailures, type ExpectedFailure } from '../support/fixtures'
+import { captureWrite, test, expect, seed, withExpectedFailures, type ExpectedFailure } from '../support/fixtures'
 
 /** A deep link resolves its path; the console answers a non-member with 403 not_project_member. */
 const refusedResolve: ExpectedFailure = { method: 'GET', path: '/api/console/resolve', status: 403, count: 1, reason: 'a non-member cannot resolve app paths' }
@@ -59,4 +59,25 @@ test('explains Project non-membership with its Team, hides app actions, and lets
   await logout.click()
   await expect(page).toHaveURL('/logout')
   await expect(page.getByText('Signed out', { exact: true })).toBeVisible()
+})
+
+test('a Project non-member can still request a Platform-governed app for themselves, and nothing else @mock @story', async ({ page, mock }) => {
+  const app = seed.apps.mitsumori
+  await mock.console('application-iam', { appId: app.id, mode: 'platform' })
+  await mock.console('caller', { personId: 'p-kobayashi' })
+  await mock.console('not-member', { teamSlug: 'owning-project-team' })
+  await page.goto(`/-/request-access/${app.slug}`)
+  await expect(page.getByRole('heading', { name: 'アクセス権が必要です', exact: true })).toBeVisible()
+  // No Project navigation on the person's own page.
+  await expect(page.getByRole('navigation', { name: 'メインメニュー' })).toHaveCount(0)
+  const target = `https://${app.slug}.${new URL(page.url()).hostname}`
+  const sent = await captureWrite(page, 'POST', '/api/v1/application-access-requests', () => page.getByRole('button', { name: 'アクセスをリクエスト', exact: true }).click())
+  expect(sent.body).toEqual({ target })
+  await expect(page.getByRole('heading', { name: 'リクエストを送りました', exact: true })).toBeVisible()
+  // The app's management stays closed: the app page explains non-membership instead.
+  await withExpectedFailures([refusedResolve], async () => {
+    await page.goto(`/${app.groupPath}/${app.slug}`)
+    await expect(page.getByRole('main').getByRole('heading', { name: 'この基盤（Project）のメンバーではありません', exact: true })).toBeVisible()
+  })
+  await expect(page.getByRole('button', { name: '共有', exact: true })).toHaveCount(0)
 })

@@ -11779,6 +11779,14 @@
             "type": "string",
             "minLength": 1
           },
+          "applicationIAM": {
+            "presence": "optionalObservation",
+            "type": "string",
+            "enum": [
+              "frozen",
+              "platform"
+            ]
+          },
           "stackId": {
             "type": [
               "string",
@@ -12152,6 +12160,14 @@
                   "presence": "optionalObservation",
                   "type": "string",
                   "minLength": 1
+                },
+                "applicationIAM": {
+                  "presence": "optionalObservation",
+                  "type": "string",
+                  "enum": [
+                    "frozen",
+                    "platform"
+                  ]
                 },
                 "stackId": {
                   "type": [
@@ -14364,6 +14380,14 @@
                 "presence": "optionalObservation",
                 "type": "string",
                 "minLength": 1
+              },
+              "applicationIAM": {
+                "presence": "optionalObservation",
+                "type": "string",
+                "enum": [
+                  "frozen",
+                  "platform"
+                ]
               },
               "stackId": {
                 "type": [

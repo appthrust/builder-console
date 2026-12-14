@@ -94,6 +94,12 @@ func consoleHandler(upstreamURL, projectID string) (*consoleAPI, func(), error) 
 		if err != nil {
 			return nil, err
 		}
+		if issuer := os.Getenv("PLATFORM_OIDC_ISSUER"); issuer != "" {
+			if err := database.RecordAccessSource(ctx, projectID, issuer); err != nil {
+				_ = database.Close()
+				return nil, err
+			}
+		}
 		if seed {
 			if err := database.SeedDev(ctx); err != nil {
 				_ = database.Close()

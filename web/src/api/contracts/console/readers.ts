@@ -20,6 +20,8 @@ const permissionsReader: z.ZodType<AppPermissions> = z.unknown().optional().tran
 export const appReader: z.ZodType<BusinessApp> = wire.app.strip().extend({
   group: appGroupReader, screenshots: z.array(screenshotReader), owners: z.array(personRefReader), createdBy: personRefReader, share: shareReader,
   contribution: contributionReader, permissions: permissionsReader,
+  // A marker this console does not know stays unknown: never the legacy flow (model/application-iam.ts).
+  applicationIAM: openEnum(wire.applicationIamModes).optional(),
 })
 export const entryReader: z.ZodType<DirectoryEntry> = wire.directoryEntry.strip().extend({
   group: appGroupReader, screenshots: z.array(screenshotReader), owners: z.array(personRefReader), contribution: contributionReader, permissions: permissionsReader,

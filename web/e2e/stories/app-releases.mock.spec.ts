@@ -65,6 +65,7 @@ test.describe('App releases @app-releases', () => {
 
     const application: Application = {
       id: applicationId, name: applicationId, projectId: seed.projectId, defaultBranchId: 'production',
+      defaultUrl: 'https://quality-issues.example.test/', defaultUrlReason: 'Automatic', defaultPublishServing: true, managedBy: 'User',
       status: { phase: 'healthy', conditions: [] }, sourceKind: 'applicationStack', sourceId: oldStackId, pendingSync: false,
     }
     const stack: ApplicationStack = {

@@ -119,7 +119,7 @@ func (a *API) verifyRemoval(s *request, app domain.App) error {
 		return httpx.Invalid("Specify one retirementOperationId for a bound lifecycle app")
 	}
 	if app.LifecycleOperationID == "" {
-		if app.Bound() && (app.Personal() || app.ApplicationID != "") {
+		if app.Bound() && (app.Personal() || (app.ApplicationID != "" && app.LegacyAccess())) {
 			return httpx.Conflict("The app has no verified lifecycle link")
 		}
 		return nil

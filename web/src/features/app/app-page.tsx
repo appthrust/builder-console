@@ -2,9 +2,13 @@
 // tabs 概要 / つかいかた / データ / 更新履歴 / 設定 / ログ; everyone else gets the tab-less intro page for every tab URL.
 // The route resolves `/<group-path>/<slug>` to the BusinessApp; the platform side is joined by `stackId` (src/model/app.ts).
 import { ExternalLink, Lock, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { appAccessRequestsQuery, useGroups, useMe } from '../../api/queries/console'
+import { accessRequestsQuery } from '../../api/queries/application-iam'
+import { audienceCopy } from '../../copy/audience'
+import { applicationIamMode, platformApplicationName } from '../../model/application-iam'
+import { knownValue } from '../../model/contracts/build'
 import { databaseTablesQuery, isDataForbidden, isDataMembershipUnbound } from '../../api/queries/data'
 import { isLogsForbidden, useComponentLogs } from '../../api/queries/app'
 import { useSourceRepositories } from '../../api/queries/catalog'
@@ -76,16 +80,26 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   const views = useAppViews(projectId)
   const repositories = useSourceRepositories(projectId)
   const view = views.viewFor(app)
-  const creationAccess = useCreatedAppAccess(projectId, view.unreadableStack || view.unreadableBuild ? undefined : app, view.platform?.publish)
+  // The console writes URL access only for apps whose users it still governs; the Platform owns the others.
+  const iamMode = applicationIamMode(app)
+  const legacy = iamMode === 'legacy'
+  const creationAccess = useCreatedAppAccess(projectId, !legacy || view.unreadableStack || view.unreadableBuild ? undefined : app, view.platform?.publish)
   const [manualAccessError, setManualAccessError] = useState<unknown>(null)
   const accessError = manualAccessError ?? creationAccess.error
-  const access = deriveAccess(view.platform?.publish?.access, app, groups, accessError instanceof AccessForbiddenError ? 'forbidden' : accessError ? 'failed' : undefined)
+  const access = legacy
+    ? deriveAccess(view.platform?.publish?.access, app, groups, accessError instanceof AccessForbiddenError ? 'forbidden' : accessError ? 'failed' : undefined)
+    : { state: 'applied' as const, applied: true, label: audienceCopy.status[iamMode] }
   const logs = useComponentLogs(projectId, view.platform?.webComponentId, view.platform?.branchId, tab === 'logs')
   const logsForbidden = isLogsForbidden(logs.error)
-  const sharing = shareSentence(app.share, groups, app.group)
+  const sharing = legacy ? shareSentence(app.share, groups, app.group) : access.label
   const canEdit = !view.unreadableStack && !view.unreadableBuild && app.permissions.maintain
-  const requests = useQuery({ ...appAccessRequestsQuery(app.id), enabled: canEdit })
-  const pendingCount = canEdit ? requests.data?.filter((request) => isOneOf(request.status, 'pending')).length ?? 0 : 0
+  const requests = useQuery({ ...appAccessRequestsQuery(app.id), enabled: canEdit && legacy })
+  // The badge only counts; deciding stays the Platform's (access:manage) inside the dialog.
+  const platformName = platformApplicationName(app)
+  const platformRequests = useInfiniteQuery({ ...accessRequestsQuery({ projectId, app: platformName ?? '' }), enabled: canEdit && iamMode === 'platform' && platformName !== undefined })
+  const pendingCount = !canEdit ? 0
+    : legacy ? requests.data?.filter((request) => isOneOf(request.status, 'pending')).length ?? 0
+      : platformRequests.data?.pages.flatMap((page) => page.data).filter((request) => knownValue(request.state) === 'pending').length ?? 0
   // Phase 1: the データ tab exposes every row, so only people who may edit the app see it (design "Authorization and privacy").
   const databaseId = canEdit ? view.stack?.databaseComponentId : undefined
   // A data URL for an app without the tab shows the overview once the stacks are known.

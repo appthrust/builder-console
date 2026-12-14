@@ -492,6 +492,7 @@
           },
           "lifecycleOperationId": {"type": "string", "description": "Creation progress reference, not a grant."},
           "applicationId": {"type": "string", "description": "Application linked at binding, not a grant."},
+          "applicationIAM": {"type": "string", "enum": ["frozen", "platform"], "description": "Console access changes are closed. Platform takes over only after migration completes."},
           "group": {
             "$ref": "#/components/schemas/AppGroup"
           },

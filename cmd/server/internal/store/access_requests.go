@@ -78,7 +78,8 @@ func (t *Tx) PendingAccessRequests(appIDs []string) ([]domain.AppAccessRequest, 
 		return []domain.AppAccessRequest{}, nil
 	}
 	return t.collectAccessRequests(t.SQL.QueryContext(t.Context, accessRequestSelect+`
-		WHERE r.app_id=ANY($1::text[]) AND r.status='pending' ORDER BY r.requested_at ASC,r.id`, pq.Array(appIDs)))
+		JOIN apps a ON a.id=r.app_id
+		WHERE r.app_id=ANY($1::text[]) AND a.application_iam='' AND r.status='pending' ORDER BY r.requested_at ASC,r.id`, pq.Array(appIDs)))
 }
 
 func (t *Tx) AccessRequests(appID string, limit int) ([]domain.AppAccessRequest, error) {
@@ -90,7 +91,8 @@ func (t *Tx) AccessRequests(appID string, limit int) ([]domain.AppAccessRequest,
 
 func (t *Tx) CountPendingAccessRequests(personID string) (int, error) {
 	var count int
-	err := t.SQL.QueryRowContext(t.Context, `SELECT count(*) FROM app_access_requests WHERE requester_id=$1 AND status='pending'`, personID).Scan(&count)
+	err := t.SQL.QueryRowContext(t.Context, `SELECT count(*) FROM app_access_requests r JOIN apps a ON a.id=r.app_id
+		WHERE r.requester_id=$1 AND r.status='pending' AND a.application_iam=''`, personID).Scan(&count)
 	return count, err
 }
 

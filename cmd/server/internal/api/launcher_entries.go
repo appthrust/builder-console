@@ -43,7 +43,7 @@ func (s appEntrySource) Entries(ctx context.Context, principal launcher.Principa
 				continue
 			}
 			visible[app.ID] = true
-			entries = append(entries, s.entry(state, app, urls[*app.StackID], false))
+			entries = append(entries, s.entry(state, app, urls[*app.StackID], !app.LegacyAccess()))
 		}
 		for _, app := range directoryApps {
 			if !app.Bound() || visible[app.ID] {

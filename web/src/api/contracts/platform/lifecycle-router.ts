@@ -1,56 +1,23 @@
-// The seven beta procedures are not in @appthrust/api-schema 0.1.7. Keep this
-// extension separate from the published router and use its leaf schemas.
+// Reuse the Platform plan and keep only Console's narrower receipt checks.
 import {
-  ApplicationSourceRepositoryExisting,
-  ApplicationStackApplicationRef,
-  ApplicationStackDefinitionRef,
-  CreateApplicationSourceRepositoryRequest,
-  CreateApplicationStackRequest,
+  ApplicationLifecyclePlan,
   DnsLabelName,
   ProjectChildParams,
   ProjectScopedParams,
   PublicOperation,
-  PublishIntentRequest,
 } from '@appthrust/api-schema/platform-api'
-import { oc } from '@orpc/contract'
 import { z } from 'zod'
 
-// Only the catalog defaults. The direct Stack request requires a source ID,
-// whereas this workflow creates and binds its own source after the root grant.
 const nonblank = z.string().regex(/\S/)
 const authenticated = z.literal('Authenticated')
-const catalogSource = z.strictObject({
-  template: z.strictObject({ repository: ApplicationSourceRepositoryExisting.shape.repository, ref: nonblank }),
-  destination: z.strictObject({ repositoryName: DnsLabelName, visibility: z.literal('private') }),
-  destinationRevision: CreateApplicationSourceRepositoryRequest.shape.destinationRevision.unwrap().regex(/\S/),
-  build: z.strictObject({ mode: z.literal('observed-image'), ref: nonblank }),
-})
-const catalogStack = z.strictObject({
-  templateId: CreateApplicationStackRequest.shape.templateId,
-  definitionRef: ApplicationStackDefinitionRef.strict(),
-  application: ApplicationStackApplicationRef.pick({ name: true }),
-  branch: z.strictObject({ id: z.literal('production'), role: z.literal('production'), createIfMissing: z.literal(true) }),
-  source: z.strictObject({ kind: z.literal('application-source-repository') }),
-  web: z.strictObject({ componentName: z.literal('web') }),
-  database: z.strictObject({ componentName: z.literal('db') }),
-  connection: CreateApplicationStackRequest.shape.connection.strict(),
-  publish: z.strictObject({
-    enabled: z.literal(true), hostnamePattern: z.literal('wildcard'), subdomain: DnsLabelName,
-    customDomain: PublishIntentRequest.shape.customDomain.unwrap().refine((domain) => domain === domain.toLowerCase() && !domain.endsWith('.')),
-    access: z.strictObject({ mode: authenticated }).optional(),
-  }),
-})
-export const lifecyclePlan = z.strictObject({
-  source: catalogSource, stack: catalogStack, authorizer: z.literal('builder-console'),
-}).refine(({ source, stack }) => source.template.ref === source.build.ref
-  && source.destination.repositoryName === stack.application.name && stack.publish.subdomain === stack.application.name)
+export const lifecyclePlan = ApplicationLifecyclePlan
 
 // Approval conditions are a Platform answer, never evidence supplied by the caller.
 const fingerprintOnly = z.strictObject({ fingerprint: nonblank })
 export const lifecycleValidation = fingerprintOnly.extend({
   conditions: z.strictObject({
     templateId: nonblank, templateRef: nonblank, repositoryNamespace: nonblank, repositoryName: DnsLabelName,
-    destinationRevision: catalogSource.shape.destinationRevision, branchId: DnsLabelName, hostname: nonblank,
+    destinationRevision: lifecyclePlan.shape.source.shape.destinationRevision, branchId: DnsLabelName, hostname: nonblank,
     database: z.literal('postgresql'), access: authenticated, authorizer: lifecyclePlan.shape.authorizer,
   }),
 })
@@ -135,13 +102,4 @@ export const lifecycleRoutes = {
   retire: { ...post, operationId: 'platformApiRetireApplication', path: `${application}/retirements`, successStatus: 202 },
 } as const
 
-const { validate, execute, read, resume, cancel, preview, retire } = lifecycleRoutes
-export const lifecycleRouter = {
-  [validate.operationId]: oc.route(validate).input(lifecycleInputs.validate).output(lifecycleValidation),
-  [execute.operationId]: oc.route(execute).input(lifecycleInputs.execute).output(lifecycleResult),
-  [read.operationId]: oc.route(read).input(lifecycleInputs.read).output(lifecycleResult),
-  [resume.operationId]: oc.route(resume).input(lifecycleInputs.continuation).output(lifecycleResult),
-  [cancel.operationId]: oc.route(cancel).input(lifecycleInputs.continuation).output(lifecycleResult),
-  [preview.operationId]: oc.route(preview).input(lifecycleInputs.preview).output(retirementPlan),
-  [retire.operationId]: oc.route(retire).input(lifecycleInputs.retire).output(lifecycleResult),
-}
+export const lifecycleOperations = new Set<string>(Object.values(lifecycleRoutes).map((route) => route.operationId))

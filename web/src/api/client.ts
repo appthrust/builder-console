@@ -5,15 +5,12 @@
 // The console is served same-origin with a reverse proxy: `/api/*` goes to the
 // Platform API, and the Authorization header is attached by the OIDC edge
 // (Envoy) in front of the console. The SPA never sees or requests a token.
-import { platformApiRouter } from '@appthrust/api-schema/platform-api-router'
+import { platformApiRouter as router } from '@appthrust/api-schema/platform-api-router'
 import { createORPCClient } from '@orpc/client'
 import type { ContractRouterClient } from '@orpc/contract'
 import { OpenAPILink } from '@orpc/openapi-client/fetch'
-import { lifecycleRouter } from './contracts/platform/lifecycle-router'
+import { lifecycleOperations } from './contracts/platform/lifecycle-router'
 import { assertSessionActive, checkSessionResponse } from './session-expiry'
-
-// The published contract always wins; the beta extension only adds missing procedures.
-const router = { ...lifecycleRouter, ...platformApiRouter }
 
 /** Per-call context: the caller's idempotency key, and an observer of the HTTP status (the gateway checks success statuses). */
 export type PlatformClientContext = { idempotencyKey?: string; onResponseStatus?: (status: number) => void }
@@ -55,7 +52,7 @@ export function createPlatformTransport(options: { fetch?: FetchImpl; origin?: (
     headers: ({ context }) => context.idempotencyKey ? { 'Idempotency-Key': context.idempotencyKey } : {},
     // Lifecycle writes require a caller-held key in their detailed inputs;
     // their read-only POST previews must not acquire a fresh key either.
-    fetch: (request, _init, _options, path) => send(request, !Object.hasOwn(lifecycleRouter, path[0])),
+    fetch: (request, _init, _options, path) => send(request, !lifecycleOperations.has(path[0])),
     clientInterceptors: [
       async ({ next, context }) => {
         const response = await next()

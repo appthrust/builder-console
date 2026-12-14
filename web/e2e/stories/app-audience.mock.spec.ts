@@ -1,0 +1,228 @@
+import { captureWrite, expect, seed, test, withExpectedFailures, type ExpectedFailure } from '../support/fixtures'
+
+// Apps whose users the Platform governs (Application IAM): the console shows the Platform's
+// audience policy, users, requests and guest invitations and sends every write to it; the
+// legacy share, people and request writes never leave the browser for these apps.
+const app = seed.apps.mitsumori
+const A = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/access`
+const ANY_A = '/api/v1/projects/{projectId}/applications/{app}/access'
+
+async function governByPlatform(mock: { console(name: string, body?: unknown): Promise<void> }, mode: 'platform' | 'frozen' = 'platform') {
+  await mock.console('application-iam', { appId: app.id, mode })
+}
+
+test('an owner approves a request, widens the policy and invites a guest through the Platform only @mock @story', async ({ page, mock }, testInfo) => {
+  await governByPlatform(mock)
+  const legacyWrites: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    const shareWrite = method === 'PATCH' && path === `/api/console/apps/${app.id}`
+    const requestWrite = method === 'POST' && (path.startsWith('/api/console/access-requests') || path.startsWith(`/api/console/apps/${app.id}/access-requests`))
+    const accessWrite = method === 'PUT' && path.includes('/publishes/')
+    if (shareWrite || requestWrite || accessWrite) legacyWrites.push(`${method} ${path}`)
+  })
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await expect(page.getByTestId('header-access-status')).toHaveText('利用者をアプリごとに管理')
+  const share = page.getByRole('button', { name: '共有', exact: true })
+  await expect(share.getByTestId('access-request-pending-badge')).toHaveText('1')
+  await share.click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  await expect(dialog.getByTestId('share-access-status')).toHaveText('利用者をアプリごとに管理')
+  // The console's own scope and people controls are not offered.
+  await expect(dialog.getByRole('radio', { name: /^指定した人のみ/ })).toHaveCount(0)
+  await expect(dialog.getByRole('textbox', { name: '名前やメールアドレスで追加' })).toHaveCount(0)
+
+  const requests = dialog.getByRole('region', { name: 'アクセスのリクエスト', exact: true })
+  await expect(requests.getByText('sub-tanaka', { exact: true })).toBeVisible()
+  await expect(requests.getByText('発行元 https://id.appthrust.test/realms/commerce', { exact: true })).toBeVisible()
+  await expect(requests.getByText('田中 美咲', { exact: true })).toHaveCount(0)
+  await expect(requests.getByText('総務でも見積を確認したいです', { exact: true })).toBeVisible()
+  await expect(requests.getByText('承認するのはアプリの利用だけです。管理権や業務上の編集権は付きません。', { exact: true })).toBeVisible()
+  const approved = await captureWrite(page, 'POST', new RegExp(`^${A}/requests/[^/]+/approve$`), () => requests.getByRole('button', { name: '利用を承認', exact: true }).click())
+  expect(approved.body).toEqual({})
+  expect(approved.request.headers()['idempotency-key']).toBeTruthy()
+  await expect(requests.getByRole('button', { name: '利用を承認', exact: true })).toHaveCount(0)
+  await expect(requests.getByRole('button', { name: '以前のリクエスト', exact: true })).toBeVisible()
+  const users = dialog.getByRole('region', { name: '今すぐ開ける人', exact: true })
+  await expect(users.getByText('sub-tanaka', { exact: true })).toBeVisible()
+  await expect(users.getByText('sub-yamada', { exact: true })).toBeVisible()
+
+  const policy = dialog.getByRole('region', { name: '利用できる人', exact: true })
+  await policy.getByRole('radio', { name: /^招待したゲストも可/ }).click()
+  await policy.getByRole('button', { name: '利用できる人を保存', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '利用できる人を変更しますか？', exact: true })
+  await expect(confirm.getByTestId('audience-policy-impact')).toHaveText('招待したゲストが、このアプリの名前と利用期限を確認できるようになります。')
+  const saved = await captureWrite(page, 'PUT', `${A}/audience-policy`, () => confirm.getByRole('button', { name: '変更する', exact: true }).click())
+  expect(saved.body).toEqual({ allowGuests: true, acceptRequests: true, guestMaxDays: 30 })
+  expect(saved.request.headers()['if-match']).toBe('"p-1"')
+  await expect(confirm).not.toBeVisible()
+
+  const invite = dialog.getByRole('region', { name: 'ゲストを招待', exact: true })
+  await invite.getByRole('textbox', { name: '招待先のメールアドレス', exact: true }).fill('partner@example.org')
+  await expect(invite.getByRole('spinbutton', { name: '利用期間（日）', exact: true })).toHaveValue('30')
+  await invite.getByRole('button', { name: '招待を確認', exact: true }).click()
+  const review = page.getByRole('dialog', { name: 'ゲストを招待しますか？', exact: true })
+  await expect(review.getByText(/partner@example\.org を、受諾から 30 日間/)).toBeVisible()
+  const invited = await captureWrite(page, 'POST', `${A}/invitations`, () => review.getByRole('button', { name: '招待を送る', exact: true }).click())
+  expect(invited.body).toEqual({ email: 'partner@example.org', days: 30 })
+  await expect(invite.getByText('partner@example.org に招待を送りました。', { exact: true })).toBeVisible()
+  const pendingInvitation = invite.getByRole('list', { name: '招待', exact: true }).getByRole('listitem')
+  await expect(pendingInvitation).toContainText('受諾待ち')
+  await expect(pendingInvitation).toContainText('受諾期限')
+  // An owner's invitation is never counted as a pending request.
+  await expect(share.getByTestId('access-request-pending-badge')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('audience-invited.png'), fullPage: true })
+  const cancelled = await captureWrite(page, 'POST', new RegExp(`^${A}/invitations/[^/]+/cancel$`), () => pendingInvitation.getByRole('button', { name: '招待を取り消す', exact: true }).click())
+  expect(cancelled.body).toEqual({})
+  await expect(invite.getByRole('button', { name: '以前の招待', exact: true })).toBeVisible()
+  expect(legacyWrites).toEqual([])
+})
+
+test('an accepted guest can be renewed and revoked; the guest is never re-approved @mock @story', async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  const etag = (await (await request.get(`${A}/audience-policy`)).json()).etag as string
+  const put = await request.put(`${A}/audience-policy`, { headers: { 'Idempotency-Key': 'story-policy', 'If-Match': `"${etag}"` }, data: { allowGuests: true, acceptRequests: true, guestMaxDays: 60 } })
+  expect(put.status()).toBe(200)
+  const created = await request.post(`${A}/invitations`, { headers: { 'Idempotency-Key': 'story-invite' }, data: { email: 'guest@example.org', days: 14 } })
+  expect(created.status()).toBe(201)
+  await mock.platform('application-iam/accept', { invitationId: (await created.json()).resource.id, subject: 'sub-partner' })
+
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  const guest = dialog.getByRole('region', { name: '今すぐ開ける人', exact: true }).getByRole('listitem').filter({ hasText: 'sub-partner' })
+  await expect(guest).toContainText('ゲスト')
+  await expect(guest).toContainText('利用期限')
+  const renewed = await captureWrite(page, 'POST', new RegExp(`^${A}/guests/[^/]+/renew$`), () => guest.getByRole('button', { name: '期限を 60 日後に更新', exact: true }).click())
+  expect(renewed.body).toEqual({ days: 60 })
+  await guest.getByRole('button', { name: '利用を取り消す', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: 'ゲストの利用を取り消しますか？', exact: true })
+  const revoked = await captureWrite(page, 'POST', new RegExp(`^${A}/guests/[^/]+/revoke$`), () => confirm.getByRole('button', { name: '利用を取り消す', exact: true }).click())
+  expect(revoked.body).toEqual({})
+  await expect(guest).toContainText('無効')
+  await expect(guest.getByRole('button')).toHaveCount(0)
+})
+
+test('a higher policy denies guests per audience while internal requests stay open @mock @story', async ({ page, mock, request }, testInfo) => {
+  await governByPlatform(mock)
+  await mock.platform('application-iam', { organizationAllowsGuests: false, reason: 'GuestIsolationUnverified' })
+  const etag = (await (await request.get(`${A}/audience-policy`)).json()).etag as string
+  expect((await request.put(`${A}/audience-policy`, { headers: { 'Idempotency-Key': 'story-guests', 'If-Match': `"${etag}"` }, data: { allowGuests: true, acceptRequests: true, guestMaxDays: 30 } })).status()).toBe(200)
+
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  const reason = 'ゲストから他のアプリや管理画面が見えないことを確認できていないため、ゲストを受け入れていません。'
+  const policy = dialog.getByRole('region', { name: '利用できる人', exact: true })
+  await expect(policy.getByText('上位の方針により、ゲストは招待できません。', { exact: true })).toBeVisible()
+  await expect(policy.getByText(reason, { exact: true })).toBeVisible()
+  const invite = dialog.getByRole('region', { name: 'ゲストを招待', exact: true })
+  await expect(invite.getByText(reason, { exact: true })).toBeVisible()
+  await expect(invite.getByRole('button', { name: '招待を確認' })).toHaveCount(0)
+  // Requests are a different audience: still decidable.
+  await expect(dialog.getByRole('region', { name: 'アクセスのリクエスト', exact: true }).getByRole('button', { name: '利用を承認', exact: true })).toBeEnabled()
+  await page.screenshot({ path: testInfo.outputPath('audience-guests-denied.png'), fullPage: true })
+
+  // Closing requests: the person outside the decision sees "not found", never a form or history.
+  await policy.getByRole('radio', { name: /^受け付けない/ }).click()
+  await policy.getByRole('button', { name: '利用できる人を保存', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '利用できる人を変更しますか？', exact: true })
+  await expect(confirm.getByTestId('audience-policy-impact')).toHaveText('新しい申請を止めます。保留中の申請が 1 件あります。')
+  await confirm.getByRole('button', { name: '変更する', exact: true }).click()
+  await expect(confirm).not.toBeVisible()
+  await mock.console('caller', { personId: 'p-kobayashi' })
+  await page.goto(`/-/request-access/${app.slug}?reason=not_visible`)
+  await expect(page.getByRole('heading', { name: 'このアプリは見つかりません', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+})
+
+test('without access:manage the console offers no user management, whatever its own role @mock @story', async ({ page, mock }) => {
+  await governByPlatform(mock)
+  await mock.platform('application-iam', { manage: false })
+  const refused = (path: string, reason: string): ExpectedFailure => ({ method: 'GET', path: `${ANY_A}${path}`, status: 403, count: 1, reason })
+  await withExpectedFailures([
+    refused('/audience-policy', 'the Platform refuses the policy without access:manage'),
+    refused('/requests', 'the Platform refuses the request list without access:manage'),
+    refused('/users', 'the Platform refuses the user list without access:manage'),
+    refused('/invitations', 'the Platform refuses the invitation list without access:manage'),
+  ], async () => {
+    await page.goto(`/${app.groupPath}/${app.slug}`)
+    await page.getByRole('button', { name: '共有', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+    await expect(dialog.getByText('このアプリの利用者を管理する権限（access:manage）がありません。', { exact: true })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '利用を承認' })).toHaveCount(0)
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
+  })
+})
+
+test('a frozen app offers neither legacy nor Platform writes while it moves @mock @story', async ({ page, mock }) => {
+  await governByPlatform(mock, 'frozen')
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await expect(page.getByTestId('header-access-status')).toHaveText('利用者の管理を移行中')
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  await expect(dialog.getByText('利用者の管理を基盤（Platform）に移しています。移行が終わるまで、共有先の変更と申請の決裁はできません。', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('radio')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: /承認/ })).toHaveCount(0)
+})
+
+test('a person requests a Platform-governed app from its normal URL, withdraws and opens it once granted @mock @story', async ({ page, mock }, testInfo) => {
+  await governByPlatform(mock)
+  await mock.console('caller', { personId: 'p-kobayashi' })
+  const legacy: string[] = []
+  page.on('request', (request) => { if (new URL(request.url()).pathname.startsWith('/api/console/access-requests')) legacy.push(request.method()) })
+  await page.goto(`/-/request-access/${app.slug}?reason=not_visible`)
+  const target = `https://${app.slug}.${new URL(page.url()).hostname}`
+  await expect(page.getByRole('heading', { name: 'アクセス権が必要です', exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'メインメニュー' })).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'メッセージ（任意、500 字まで）', exact: true }).fill('見積の確認に使います')
+  const submitted = await captureWrite(page, 'POST', '/api/v1/application-access-requests', () => page.getByRole('button', { name: 'アクセスをリクエスト', exact: true }).click())
+  expect(submitted.body).toEqual({ target, message: '見積の確認に使います' })
+  expect(submitted.request.headers()['idempotency-key']).toBeTruthy()
+  await expect(page.getByRole('heading', { name: 'リクエストを送りました', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('audience-request-pending.png'), fullPage: true })
+
+  const withdrawn = await captureWrite(page, 'POST', /^\/api\/v1\/application-access-requests\/[^/]+\/withdraw$/, () => page.getByRole('button', { name: 'リクエストを取り下げる', exact: true }).click())
+  expect(withdrawn.body).toEqual({})
+  await expect(page.getByRole('heading', { name: 'リクエストを取り下げました', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'もう一度リクエスト', exact: true })).toBeEnabled()
+  // Another reason in the URL changes nothing the Platform answered.
+  await page.goto(`/-/request-access/${app.slug}?reason=granted`)
+  await expect(page.getByRole('heading', { name: 'リクエストを取り下げました', exact: true })).toBeVisible()
+
+  await mock.console('caller', { personId: seed.me.id, role: 'Admin' })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'このアプリは開けます', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'アプリを開く', exact: true })).toHaveAttribute('href', new RegExp(`^${target.replace(/\./g, '\\.')}/?$`))
+  expect(legacy).toEqual([])
+
+  // Only a granted answer with the verified return URL opens the app: an approval is history, and an unverified grant is not followed.
+  const answer = (body: unknown) => page.route((url) => url.pathname === '/api/v1/application-access-requests' && url.searchParams.has('target'), (route) => route.fulfill({ json: body }))
+  await answer({ exists: true, state: 'approved', id: 'r-old', returnUrl: `${target}/` })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '承認済みですが、まだ開けません', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'アプリを開く' })).toHaveCount(0)
+  await page.unrouteAll()
+  await answer({ exists: true, state: 'granted' })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'このアプリは開けます', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'アプリを開く' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: target })).toHaveCount(0)
+})
+
+test('a person the console path refuses is sent to the Dashboard’s standard request page @mock @story', async ({ page, mock }) => {
+  await mock.console('not-member', { teamSlug: 'owning-project-team' })
+  await page.route((url) => url.pathname === '/config', (route) => route.fulfill({ json: { projectId: seed.projectId, newAppConversation: false, dashboardUrl: 'https://dashboard.appthrust.test/teams/acme/settings' } }))
+  await page.route((url) => url.pathname === '/api/v1/application-access-requests' && url.searchParams.has('target'), (route) => route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'not available on this path' } } }))
+  await withExpectedFailures([{ method: 'GET', path: '/api/v1/application-access-requests', status: 403, count: 1, reason: 'the console path refuses a person outside the Project' }], async () => {
+    await page.goto(`/-/request-access/${app.slug}`)
+    await expect(page.getByRole('heading', { name: 'Dashboard で申請してください', exact: true })).toBeVisible()
+  })
+  const target = `https://${app.slug}.${new URL(page.url()).hostname}`
+  const expected = new URL('https://dashboard.appthrust.test/application-access/request')
+  expected.searchParams.set('target', target)
+  await expect(page.getByRole('link', { name: 'Dashboard で申請する', exact: true })).toHaveAttribute('href', expected.href)
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+})

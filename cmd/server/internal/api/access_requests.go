@@ -32,7 +32,7 @@ func (a *API) myAccessRequest(s *request) (any, int, error) {
 	}
 	result := myAccessRequestResponse{AppName: name}
 	app, err := s.tx.AppByAppName(name)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!app.URLRegistered() || (app.Personal() && !s.actor.Visible(app)))) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!app.LegacyAccess() || !app.URLRegistered() || (app.Personal() && !s.actor.Visible(app)))) {
 		return result, http.StatusOK, nil
 	}
 	if err != nil {
@@ -76,7 +76,7 @@ func (a *API) createAccessRequest(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if !app.URLRegistered() {
+	if !app.LegacyAccess() || !app.URLRegistered() {
 		return nil, 0, httpx.NotFound()
 	}
 	if s.actor.Visible(app) {
@@ -138,6 +138,9 @@ func (s *request) accessRequestApp() (domain.App, error) {
 			return app, httpx.NotFound()
 		}
 		return app, httpx.Forbidden()
+	}
+	if !app.LegacyAccess() {
+		return app, httpx.Conflict("Console access requests are closed for this app")
 	}
 	return app, nil
 }
