@@ -165,9 +165,21 @@ export const resolveQuery = (path: string) =>
     refetchInterval: false,
   })
 
-/** Realm accounts for the person pickers; idle until something is typed. */
+/** Realm accounts for the person pickers; idle until something is typed. A typed search is not polled. */
 export const directoryUsersQuery = (q: string) =>
-  queryOptions({ queryKey: consoleKeys.directoryUsers(q), queryFn: () => apiGateway.console(directoryUsersContract, q), enabled: q.length > 0 })
+  queryOptions({ queryKey: consoleKeys.directoryUsers(q), queryFn: () => apiGateway.console(directoryUsersContract, q), enabled: q.length > 0, refetchInterval: false })
+
+/** People already registered in the Directory, by name or email, for pickers whose caller may not search realm accounts. */
+export const peopleSearchQuery = (q: string) =>
+  queryOptions({ queryKey: consoleKeys.peopleSearch(q), queryFn: () => searchPeople(q), enabled: q.length > 0, refetchInterval: false })
+
+/**
+ * The Directory refused the caller's realm-account search itself (403 `identity_search_forbidden`). Only this
+ * answer switches a picker to registered people; any other 403, a 401 or an outage stays a failure.
+ */
+export function isIdentitySearchForbidden(error: unknown): boolean {
+  return isConsoleError(error, 'identity_search_forbidden') && error.status === 403
+}
 
 export const platformSettingsQuery = queryOptions({ queryKey: consoleKeys.platform, queryFn: () => apiGateway.console(settingsContract, undefined) })
 

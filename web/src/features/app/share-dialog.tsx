@@ -15,7 +15,7 @@ import { locale } from '../../shell/language'
 import { ActionError, Avatar, Button, ConfirmDialog, CopyButton, Dialog, Disclosure, GroupChecklist, LoadFailed, Notice, RadioCards, Select, Tooltip } from '../../ui'
 import { text } from './copy'
 import { ensurePerson, useApproveAccessRequest, useDeclineAccessRequest, useUpdateApp } from './mutations'
-import { PersonSearch } from './settings/parts'
+import { PersonSearch, personPickKey, type PersonPick } from './settings/parts'
 import { PendingBadge } from './pending-badge'
 import { UnconfirmedNotice, useWriteConfirmation } from './notices'
 import { applicationIamMode } from '../../model/application-iam'
@@ -74,10 +74,10 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
     },
   })
   const add = useMutation({
-    mutationFn: async (entry: Parameters<typeof ensurePerson>[0]) => {
+    mutationFn: async (pick: PersonPick) => {
       if (!canEdit) throw new Error(copy.common.loadFailed)
       if (!share) throw new Error(text.unsupported.share)
-      const person = await ensurePerson(entry)
+      const person = await ensurePerson(pick)
       await update.mutateAsync(movePerson({ owners: app.owners, share }, person.id, 'viewer'))
       return person
     },
@@ -160,7 +160,7 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
           ) : null}
           <section aria-label={words.people}>
             <h3 className="mb-3 font-medium text-stone-900">{words.people}</h3>
-            {canEdit ? <PersonSearch id="share-person" label={words.search} actionLabel={words.add} takenLabel={words.already} takenEmails={reachable.map((person) => person.email.toLowerCase())} pendingId={add.isPending ? add.variables.id : undefined} onPick={(person) => add.mutate(person)} allowEmail disabled={busy || !share || people.isLoading || people.isLoadingError} /> : null}
+            {canEdit ? <PersonSearch id="share-person" label={words.search} actionLabel={words.add} takenLabel={words.already} takenEmails={reachable.map((person) => person.email.toLowerCase())} pending={add.isPending ? personPickKey(add.variables) : undefined} onPick={(pick) => add.mutate(pick)} allowEmail disabled={busy || !share || people.isLoading || people.isLoadingError} /> : null}
             {people.isLoadingError ? <LoadFailed error={people.error} onRetry={() => void people.refetch()} /> : null}
             <ul className="mt-3 divide-y divide-stone-100">
               {members.map((person) => {

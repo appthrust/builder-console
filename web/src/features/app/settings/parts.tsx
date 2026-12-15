@@ -3,10 +3,11 @@ import { Search } from 'lucide-react'
 import { useDeferredValue, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { sharingCopy } from '../../../copy/sharing'
-import type { DirectoryUser } from '../../../model/contracts/console'
-import { directoryUsersQuery } from '../../../api/queries/console'
+import type { DirectoryUser, Person } from '../../../model/contracts/console'
+import { isConsoleError } from '../../../api/console'
+import { directoryUsersQuery, isIdentitySearchForbidden, peopleSearchQuery } from '../../../api/queries/console'
 import { copy } from '../../../copy'
-import { Avatar, Button, Card, CardBody, CardHeader, LoadFailed, Loading, TextInput } from '../../../ui'
+import { Avatar, Button, Card, CardBody, CardHeader, cn, LoadFailed, Loading, Notice, TextInput } from '../../../ui'
 import { text } from '../copy'
 
 /** First message among TanStack Form field errors (strings or Standard Schema issues). */
@@ -60,7 +61,38 @@ export function SaveRow({ pending, disabled, saved, label = copy.app.settings.sa
 
 const DIRECTORY_LIMIT = 6
 
-/** Search the Directory's realm accounts by name or email and act on a hit (make owner, add viewer). */
+/**
+ * What a person picker hands back. A registered Directory person is used as it is; a realm account or a typed
+ * email still has to become a Directory person (`ensurePerson`). Person ids and realm account ids are different
+ * namespaces and are never compared with each other.
+ */
+export type PersonPick =
+  | { kind: 'person'; person: Person }
+  | { kind: 'account'; account: DirectoryUser }
+  | { kind: 'email'; email: string }
+
+/** One key per pick, namespaced by kind, for "this action is in flight". */
+export function personPickKey(pick: PersonPick): string {
+  return pick.kind === 'person' ? `person:${pick.person.id}` : pick.kind === 'account' ? `account:${pick.account.id}` : `email:${pick.email}`
+}
+
+interface Candidate {
+  pick: PersonPick
+  name: string
+  email: string
+  avatar: { id: string; displayName: string; avatarVersion: string | null }
+}
+
+const fromPerson = (person: Person): Candidate => ({ pick: { kind: 'person', person }, name: person.displayName, email: person.email, avatar: person })
+const fromAccount = (account: DirectoryUser): Candidate =>
+  ({ pick: { kind: 'account', account }, name: account.displayName, email: account.email, avatar: { id: account.id, displayName: account.displayName, avatarVersion: null } })
+
+/**
+ * Search people by name or email and act on a hit (make owner, add viewer). Realm accounts are searched first;
+ * when the Directory refuses this caller that search (403 `identity_search_forbidden`), the picker switches, for the
+ * rest of its life, to the people already registered in the Directory, read with the same sign-in. Any other
+ * refusal or outage is shown as such, never as "no match".
+ */
 export function PersonSearch({
   id,
   label,
@@ -68,7 +100,7 @@ export function PersonSearch({
   actionLabel,
   takenEmails,
   takenLabel,
-  pendingId,
+  pending,
   onPick,
   allowEmail = false,
   disabled = false,
@@ -77,21 +109,32 @@ export function PersonSearch({
   label: string
   hint?: string
   actionLabel: string
-  /** Emails already chosen (shown with `takenLabel` instead of the action); realm account ids differ from Directory person ids. */
+  /** Emails already chosen (shown with `takenLabel` instead of the action). */
   takenEmails: readonly string[]
   takenLabel: string
-  /** Realm account id (or the typed email for an invitation) whose action is in flight. */
-  pendingId?: string
-  onPick: (entry: DirectoryUser) => void
+  /** `personPickKey` of the pick whose action is in flight; '' holds every action without marking one. */
+  pending?: string
+  onPick: (pick: PersonPick) => void
   allowEmail?: boolean
   disabled?: boolean
 }) {
   const [query, setQuery] = useState('')
   const term = useDeferredValue(query.trim())
-  const directory = useQuery(directoryUsersQuery(term))
+  const [restricted, setRestricted] = useState(false)
+  const accounts = useQuery({ ...directoryUsersQuery(term), enabled: !restricted && term.length > 0 })
+  // The refusal is the caller's, not the term's: later terms go straight to registered people.
+  if (!restricted && isIdentitySearchForbidden(accounts.error)) setRestricted(true)
+  const people = useQuery({ ...peopleSearchQuery(term), enabled: restricted && term.length > 0 })
+  const search = restricted ? people : accounts
+  const candidates = restricted ? people.data?.map(fromPerson) : accounts.data?.map(fromAccount)
+  // The shown answer belongs to an earlier term while the typed one is still being taken up.
+  const stale = query.trim() !== term
+  const searching = term.length > 0 && !search.isError && candidates === undefined
+  const held = disabled || pending !== undefined || stale
   const email = query.trim().toLowerCase()
   const validEmail = z.email().safeParse(email).success
-  const emailKnown = takenEmails.includes(email) || directory.data?.some((person) => person.email.toLowerCase() === email)
+  const emailKnown = takenEmails.includes(email) || candidates?.some((entry) => entry.email.toLowerCase() === email)
+  const invite: PersonPick = { kind: 'email', email }
 
   return (
     <div>
@@ -110,50 +153,65 @@ export function PersonSearch({
           autoComplete="off"
           className="pl-9"
           disabled={disabled}
+          aria-describedby={restricted ? `${id}-restricted` : undefined}
         />
       </div>
+      {restricted ? <p id={`${id}-restricted`} data-testid="person-search-restricted" className="mt-1.5 text-xs text-stone-600">{text.settings.personRestricted}</p> : null}
       {term ? (
-        <div className="mt-2" aria-live="polite">
-          {directory.isPending ? (
-            <Loading className="py-3" />
-          ) : directory.isError ? (
-            <LoadFailed error={directory.error} onRetry={() => void directory.refetch()} />
-          ) : directory.data.length === 0 ? (
-            <p className="py-2 text-sm text-stone-500">{text.settings.ownerNoMatch}</p>
+        <div className="mt-2" aria-live="polite" aria-busy={searching || stale}>
+          {search.isError ? (
+            // A refusal cannot be retried away; an outage or an unreadable answer can.
+            isConsoleError(search.error) && search.error.status === 403 ? (
+              <Notice tone="error">{text.settings.personSearchForbidden}</Notice>
+            ) : (
+              <LoadFailed error={search.error} onRetry={() => void search.refetch()} />
+            )
+          ) : candidates === undefined ? (
+            <Loading className="py-3" label={text.settings.personSearching} />
+          ) : candidates.length === 0 ? (
+            <p className={cn('py-2 text-sm text-stone-500', stale && 'opacity-60')}>
+              {restricted ? text.settings.personRestrictedNoMatch : text.settings.ownerNoMatch}
+              {restricted && allowEmail && !validEmail ? <span className="mt-0.5 block text-xs">{text.settings.personInviteHint}</span> : null}
+            </p>
           ) : (
-            <ul className="divide-y divide-stone-100 rounded-md border border-stone-200 bg-white">
-              {directory.data.slice(0, DIRECTORY_LIMIT).map((entry) => (
-                <li key={entry.id} className="flex items-center gap-3 px-3 py-2">
-                  <Avatar person={{ id: entry.id, displayName: entry.displayName, avatarVersion: null }} size="sm" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm text-stone-900">{entry.displayName}</span>
-                    <span className="block truncate text-xs text-stone-500">{entry.email}</span>
-                  </span>
-                  {takenEmails.includes(entry.email.toLowerCase()) ? (
-                    <span className="text-xs text-stone-500">{takenLabel}</span>
-                  ) : (
-                    <Button
-                      size="sm"
-                      loading={pendingId === entry.id}
-                      disabled={disabled || pendingId !== undefined}
-                      onClick={() => onPick(entry)}
-                      aria-label={text.settings.personAction(entry.displayName, actionLabel)}
-                    >
-                      {actionLabel}
-                    </Button>
-                  )}
-                </li>
-              ))}
+            <ul data-testid="person-search-results" className={cn('divide-y divide-stone-100 rounded-md border border-stone-200 bg-white transition-opacity', stale && 'opacity-60')}>
+              {candidates.slice(0, DIRECTORY_LIMIT).map((entry) => {
+                const key = personPickKey(entry.pick)
+                return (
+                  <li key={key} className="flex min-h-12 items-center gap-3 px-3 py-2">
+                    <Avatar person={entry.avatar} size="sm" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-stone-900">{entry.name}</span>
+                      <span className="block truncate text-xs text-stone-500">{entry.email}</span>
+                    </span>
+                    {takenEmails.includes(entry.email.toLowerCase()) ? (
+                      <span className="shrink-0 text-xs text-stone-500">{takenLabel}</span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="shrink-0"
+                        loading={pending === key}
+                        disabled={held}
+                        onClick={() => onPick(entry.pick)}
+                        aria-label={text.settings.personAction(entry.name, actionLabel)}
+                      >
+                        {actionLabel}
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </div>
       ) : null}
-      {allowEmail && email && !emailKnown ? (
+      {allowEmail && email.includes('@') && !emailKnown ? (
         <div className="mt-2">
-          <Button disabled={disabled || pendingId !== undefined || !validEmail} onClick={() => onPick({ id: email, email, displayName: email })}>
+          {/* Offered once the search has answered, so a registered match is seen before an invitation. */}
+          <Button loading={pending === personPickKey(invite)} disabled={held || searching || !validEmail} onClick={() => onPick(invite)}>
             {sharingCopy.invite}
           </Button>
-          {!validEmail && email.includes('@') ? <p className="mt-1 text-xs text-bad-ink">{sharingCopy.invalidEmail}</p> : null}
+          {!validEmail ? <p className="mt-1 text-xs text-bad-ink">{sharingCopy.invalidEmail}</p> : null}
         </div>
       ) : null}
     </div>

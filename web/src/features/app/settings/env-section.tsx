@@ -1,12 +1,13 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/react-table'
-import { KeyRound, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { KeyRound, Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { envVarsKey, updateEnvVars, useEnvVars, type ComponentScope } from '../../../api/queries/app'
+import { envVarsKey, envWriteRefusal, isEnvReadForbidden, updateEnvVars, useEnvVars, type ComponentScope } from '../../../api/queries/app'
+import { isTransientError } from '../../../api/platform-error'
 import { isOneOf } from '../../../model/contracts/build'
 import { copy } from '../../../copy'
-import { ActionError, Button, Checkbox, cn, DataTable, Disclosure, EmptyState, Field, LoadFailed, Loading, Notice, TextInput, useUnsavedChangesGuard } from '../../../ui'
+import { Button, Checkbox, cn, DataTable, Disclosure, EmptyState, Field, LoadFailed, Loading, Notice, TextInput, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
 import { hasUnsupportedEntry, isUserOwned, pendingRows, rebaseChanges, stageAdd, stageEdit, stageRemove, unstage, variablesToSave, type EnvChanges, type EnvRow, type EnvVariable } from './env-changes'
 import { StaleNotice, UnconfirmedNotice, useWriteConfirmation } from '../notices'
@@ -145,14 +146,22 @@ const NO_CHANGES: EnvChanges = {}
 /**
  * 設定値 (branch config of the web component). Adds, edits and removals are
  * staged and marked in the table; 保存 sends them as one PUT of the full
- * user-owned list, like every other settings section.
+ * user-owned list, like every other settings section, conditional on the
+ * revision they were made on. Maintaining the app in the console does not
+ * mean the Platform lets this person write the branch's configuration: a
+ * refusal keeps every staged change and says what to ask for.
  */
 export function EnvSection({ scope, canEdit }: { scope: ComponentScope | undefined; canEdit: boolean }) {
+  return <EnvEditor key={envVarsKey(scope).join(':')} scope={scope} canEdit={canEdit} />
+}
+
+function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canEdit: boolean }) {
   const queryClient = useQueryClient()
   const [columns] = useState(createColumns)
   const config = useEnvVars(scope)
   const entries = useMemo(() => config.data?.variables ?? [], [config.data])
   const [staged, setStaged] = useState<EnvChanges>(NO_CHANGES)
+  const [editRevision, setEditRevision] = useState<string>()
   // Staged changes are always read against the saved list as it is now (a save whose answer could not be read may have happened).
   const changes = useMemo(() => rebaseChanges(entries, staged), [entries, staged])
   const restage = (next: (current: EnvChanges) => EnvChanges) => setStaged((current) => next(rebaseChanges(entries, current)))
@@ -163,21 +172,32 @@ export function EnvSection({ scope, canEdit }: { scope: ComponentScope | undefin
   const unsupported = hasUnsupportedEntry(entries)
 
   const mutation = useMutation({
-    // PUT replaces the user-owned set.
-    mutationFn: (variables: EnvVariable[]) => {
-      if (!scope) throw new Error('env vars require a web component')
-      return updateEnvVars(scope, variables)
-    },
-    onSuccess: async (written) => {
-      if (scope) {
-        // A read that started before the write must not land over the written configuration.
-        await queryClient.cancelQueries({ queryKey: envVarsKey(scope), exact: true })
-        queryClient.setQueryData(envVarsKey(scope), written)
-      }
+    // PUT replaces the user-owned set of the branch the changes were made on.
+    mutationFn: (write: { scope: ComponentScope; variables: EnvVariable[]; revision: string }) => updateEnvVars(write.scope, write.variables, write.revision),
+    onSuccess: async (written, write) => {
+      // A read that started before the write must not land over the written configuration.
+      await queryClient.cancelQueries({ queryKey: envVarsKey(write.scope), exact: true })
+      queryClient.setQueryData(envVarsKey(write.scope), written)
       setStaged(NO_CHANGES)
       setEditing(undefined)
     },
   })
+  const refusal = envWriteRefusal(mutation.error)
+  const [reloading, setReloading] = useState(false)
+  // Someone else's change came first: read it, keep the staged changes on top, and only then offer 保存 again.
+  const reloadAfterConflict = async () => {
+    setReloading(true)
+    try {
+      // A failed read keeps the notice: the next 保存 must not go out on the revision that was refused.
+      const refreshed = await config.refetch()
+      if (refreshed.isSuccess) {
+        setEditRevision(refreshed.data.revision)
+        mutation.reset()
+      }
+    } finally {
+      setReloading(false)
+    }
+  }
   // A save whose answer could not be read may have happened: the staged changes stay, and the saved list is read back first.
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, () => queryClient.refetchQueries({ queryKey: envVarsKey(scope), exact: true }))
 
@@ -226,7 +246,14 @@ export function EnvSection({ scope, canEdit }: { scope: ComponentScope | undefin
   const edited = editing ? rows.find((entry) => entry.key === editing.key) : undefined
   const editingDirty = Boolean(editing && editing.value !== (edited?.sensitive ? '' : edited?.value ?? ''))
   const pendingCount = Object.keys(changes).length
-  useUnsavedChangesGuard(canEdit && (pendingCount > 0 || addingDirty || editingDirty), text.settings.unsaved(text.settings.sections.env))
+  const dirty = pendingCount > 0 || addingDirty || editingDirty
+  useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(text.settings.sections.env))
+
+  // A background refresh is not the user's approval to overwrite a newer value.
+  const editingConfig = dirty || editing !== undefined
+  if (editingConfig && !editRevision && config.data) setEditRevision(config.data.revision)
+  if (!editingConfig && editRevision) setEditRevision(undefined)
+  const conflict = refusal === 'changed' || (editingConfig && editRevision !== undefined && editRevision !== config.data?.revision)
 
   const discard = () => {
     setStaged(NO_CHANGES)
@@ -234,7 +261,14 @@ export function EnvSection({ scope, canEdit }: { scope: ComponentScope | undefin
     form.reset()
     mutation.reset()
   }
-  // Shown data stays through a failed refresh (with the staged input); saving needs the current list.
+  // A revoked read must hide the previous answer, including generated keys.
+  if (config.isError && isEnvReadForbidden(config.error)) {
+    return (
+      <SettingsCard id="env" title={copy.app.settings.env} lead={copy.app.settings.envHelp}>
+        <Notice tone="error">{text.settings.envReadForbidden}</Notice>
+      </SettingsCard>
+    )
+  }
   const ready = scope !== undefined && config.data !== undefined
   const stale = config.isError && config.data !== undefined
 
@@ -346,15 +380,16 @@ export function EnvSection({ scope, canEdit }: { scope: ComponentScope | undefin
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
+            if (!scope || !config.data || busy || stale || unsupported || conflict || (!pendingCount && !editingDirty)) return
             // An open inline edit is part of what the user sees as their change.
             const staged = editing && editingDirty ? stageEdit(entries, changes, editing.key, editing.value) : changes
-            mutation.mutate(variablesToSave(entries, staged))
+            mutation.mutate({ scope, variables: variablesToSave(entries, staged), revision: config.data.revision })
           }}
           className="mt-5 space-y-3"
         >
           {pendingCount > 0 ? <p className="text-sm text-stone-600">{text.settings.envPending(pendingCount)}</p> : null}
           <div className="flex flex-wrap items-center gap-3">
-            <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || (pendingCount === 0 && !editingDirty)} saved={mutation.isSuccess && pendingCount === 0} />
+            <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || conflict || (pendingCount === 0 && !editingDirty)} saved={mutation.isSuccess && !dirty} />
             {pendingCount > 0 || editingDirty ? (
               <Button tone="ghost" disabled={busy} onClick={discard}>
                 {text.settings.envDiscard}
@@ -363,7 +398,20 @@ export function EnvSection({ scope, canEdit }: { scope: ComponentScope | undefin
           </div>
           {confirmation.unconfirmed ? (
             <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />
-          ) : mutation.isError ? <ActionError error={mutation.error} /> : null}
+          ) : conflict ? (
+            <Notice
+              tone="warning"
+              title={text.settings.envConflictTitle}
+              actions={<Button size="sm" icon={<RotateCw />} loading={reloading} onClick={() => void reloadAfterConflict()}>{text.settings.envConflictReload}</Button>}
+            >
+              {text.settings.envConflictBody}
+            </Notice>
+          ) : refusal === 'forbidden' ? (
+            <Notice tone="error" title={text.settings.envForbiddenTitle}>{text.settings.envForbiddenBody}</Notice>
+          ) : mutation.isError ? (
+            // Any other failure: what happened to the input and what to do, never the Platform's own wording.
+            <Notice tone="error" title={isTransientError(mutation.error) ? copy.errors.transient : copy.common.actionFailed}>{text.settings.envSaveFailedBody}</Notice>
+          ) : null}
         </form>
       ) : null}
 

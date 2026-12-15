@@ -4,10 +4,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { conversationSettingApi, isConversationSettingConflict } from '../../api/conversation-setting'
 import { consoleKeys, conversationSettingQuery, searchPeople } from '../../api/queries/console'
 import { copy, relativeTime } from '../../copy'
-import { isUnknownPerson, type ConversationSetting, type ConversationSettingInput, type DirectoryUser } from '../../model/contracts/console'
+import { isUnknownPerson, type ConversationSetting, type ConversationSettingInput } from '../../model/contracts/console'
 import { ActionError, Avatar, Button, Card, CardBody, CardHeader, Notice, RadioCards, ResourceBoundary, Skeleton, useUnsavedChangesGuard } from '../../ui'
 import { UnconfirmedNotice, useWriteConfirmation } from '../app/notices'
-import { PersonSearch, SaveRow } from '../app/settings/parts'
+import { PersonSearch, personPickKey, SaveRow, type PersonPick } from '../app/settings/parts'
 import { text } from './copy'
 
 type ConversationMode = ConversationSettingInput['mode']
@@ -195,14 +195,16 @@ function ConversationForm({ setting, stale }: { setting: ConversationSetting; st
     save.reset()
   }
   const lookup = useMutation({
-    // The Directory person behind the picked account: the setting lists sign-in subjects.
-    mutationFn: async (entry: DirectoryUser) => {
-      const email = entry.email.toLowerCase()
-      return (await searchPeople(entry.email)).find((person) => person.email.toLowerCase() === email)
+    // The Directory person behind the pick (a registered person is that person): the setting lists sign-in subjects.
+    mutationFn: async (pick: PersonPick) => {
+      if (pick.kind === 'person') return pick.person
+      const address = pick.kind === 'account' ? pick.account.email : pick.email
+      const email = address.toLowerCase()
+      return (await searchPeople(address)).find((person) => person.email.toLowerCase() === email)
     },
-    onSuccess: (person, entry) => {
+    onSuccess: (person, pick) => {
       if (!person?.subject) {
-        setNotSignedIn(words.notSignedIn(entry.displayName))
+        setNotSignedIn(words.notSignedIn(pick.kind === 'person' ? pick.person.displayName : pick.kind === 'account' ? pick.account.displayName : pick.email))
         return
       }
       const subject = person.subject
@@ -294,8 +296,8 @@ function ConversationForm({ setting, stale }: { setting: ConversationSetting; st
                 actionLabel={words.add}
                 takenEmails={people.flatMap((entry) => emails[entry.subject] ? [emails[entry.subject]!] : [])}
                 takenLabel={words.added}
-                pendingId={lookup.isPending ? lookup.variables.id : undefined}
-                onPick={(entry) => lookup.mutate(entry)}
+                pending={lookup.isPending ? personPickKey(lookup.variables) : undefined}
+                onPick={(pick) => lookup.mutate(pick)}
                 disabled={locked || atLimit}
               />
               {atLimit ? <p className="mt-2 text-xs text-stone-600" role="status">{words.limit(CONVERSATION_ALLOWLIST_LIMIT)}</p> : null}

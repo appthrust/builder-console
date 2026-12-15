@@ -133,6 +133,36 @@ func TestDirectoryProxyForwardsOnlySafeHeaders(t *testing.T) {
 	require.JSONEq(t, `{"id":"p1"}`, w.Body.String())
 }
 
+func TestDirectoryProxyDistinguishesSearchDenialFromOutage(t *testing.T) {
+	for _, tc := range []struct {
+		upstream int
+		code     string
+		status   int
+		want     string
+	}{
+		{403, "identity_search_forbidden", 403, "identity_search_forbidden"},
+		{403, "forbidden", 403, "forbidden"},
+		{401, "unauthenticated", 401, "unauthenticated"},
+		{502, "upstream_unavailable", 503, "console_link_unavailable"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				httpx.WriteError(w, httpx.Fail(tc.upstream, tc.code, "Search failed"), "directory")
+			}))
+			defer upstream.Close()
+			handler := New(nil, nil, nil, directoryLinks(upstream.URL, ""), "")
+			r := httptest.NewRequest(http.MethodGet, "/api/console/directory/directory-users?q=person", nil)
+			r.Header.Set("Authorization", "Bearer "+token("viewer"))
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			require.Equal(t, tc.status, w.Code)
+			var failure httpx.Error
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &failure))
+			require.Equal(t, tc.want, failure.Code)
+		})
+	}
+}
+
 func TestDirectoryMigrationPayloadMarkerAndReplay(t *testing.T) {
 	h := newHarness(t)
 	db := h.server.Config.Handler.(*API).store
