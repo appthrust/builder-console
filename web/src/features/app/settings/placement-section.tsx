@@ -12,7 +12,7 @@ import { knownShare } from '../../../model/share'
 import { ActionError, Avatar, Button, Field, GroupSelect, Notice, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
 import { ensurePerson, useUpdateApp } from '../mutations'
-import { PersonSearch, SaveRow, SettingsCard } from './parts'
+import { PersonSearch, personPickKey, SaveRow, SettingsCard } from './parts'
 import { UnconfirmedNotice, useWriteConfirmation } from '../notices'
 
 /**
@@ -138,8 +138,8 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
               actionLabel={text.settings.ownerAddShort}
               takenEmails={reachable.map((owner) => owner.email.toLowerCase())}
               takenLabel={text.settings.ownerAlready}
-              pendingId={ownersBusy ? add.variables?.id ?? '' : undefined}
-              onPick={(entry) => add.mutate(entry)}
+              pending={ownersBusy ? add.variables ? personPickKey(add.variables) : '' : undefined}
+              onPick={(pick) => add.mutate(pick)}
               disabled={confirmation.unconfirmed || !share}
             />
           </div>

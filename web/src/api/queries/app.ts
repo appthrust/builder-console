@@ -19,6 +19,9 @@ import {
   updateComponentConfigContract,
 } from '../contracts/platform/app'
 import { apiGateway, type ApiGateway } from '../gateway'
+import { platformStatus } from '../application-iam'
+import { platformErrorEnvelope } from '../platform-error'
+import { ifMatch } from '../../model/application-iam'
 import { keys, POLL_INTERVAL_MS } from './shared'
 
 async function listAllComponentSummaries(projectId: string, signal?: AbortSignal): Promise<ComponentSummary[]> {
@@ -113,9 +116,28 @@ export function useEnvVars(scope: ComponentScope | undefined) {
 /** The PUT body's shape: sensitive values are write-only, so retained secrets go without a value and the server keeps them. */
 export type EnvVariable = { key: string; value?: string; sensitive: boolean }
 
-/** Replaces the user-owned variables; answers the written configuration. */
-export function updateEnvVars(scope: ComponentScope, variables: EnvVariable[]): Promise<ComponentConfig> {
-  return apiGateway.platform(updateComponentConfigContract, { params: scope, body: { variables } })
+/**
+ * Replaces the user-owned variables of exactly this branch's component; answers the written configuration.
+ * `revision` is the one the changes were made on (If-Match): a configuration changed since then answers 412
+ * without a write instead of being overwritten.
+ */
+export function updateEnvVars(scope: ComponentScope, variables: EnvVariable[], revision: string): Promise<ComponentConfig> {
+  return apiGateway.platform(updateComponentConfigContract, { params: scope, headers: { 'If-Match': ifMatch(revision) }, body: { variables } })
+}
+
+/** Why the Platform refused a configuration write, when the refusal has its own guidance. */
+export type EnvWriteRefusal = 'forbidden' | 'changed'
+
+export function envWriteRefusal(error: unknown): EnvWriteRefusal | undefined {
+  const status = platformStatus(error)
+  if (status === 403) return 'forbidden'
+  if (status === 412 && platformErrorEnvelope(error)?.details?.reason === 'config_revision_conflict') return 'changed'
+  return undefined
+}
+
+/** The configuration read was refused for this caller: retrying cannot help. */
+export function isEnvReadForbidden(error: unknown): boolean {
+  return platformStatus(error) === 403
 }
 
 export function deleteApplicationStack(projectId: string, id: string): Promise<DeletionAccepted> {

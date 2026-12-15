@@ -200,11 +200,7 @@ export interface MockStack {
   broken: boolean
   releases: MockRelease[]
   env: ApplicationBranchComponentConfigEntry[]
-}
-
-/** An opaque config revision that changes with the variables (Go: dto_component.go `revision`, required). */
-function envRevision(env: readonly { key: string; value?: string; updatedAt?: string }[]): string {
-  return `rev-${env.map((entry) => `${entry.key}:${entry.updatedAt ?? ''}`).join('|').length}-${env.length}`
+  envRevision: number
 }
 
 /** `mitsumori-db`'s changes: the first migration applied three days ago, the second waiting for approval. */
@@ -273,6 +269,7 @@ function newStack(appName: string, init: Partial<MockStack> = {}): MockStack {
     broken: false,
     releases: [],
     env: [{ key: 'DATABASE_URL', state: 'generated', source: 'generated', sensitive: true }],
+    envRevision: 1,
     ...init,
   }
 }
@@ -2857,7 +2854,7 @@ const routes: MockRoute[] = [
       const stack = state.stacks.get(m[2]!)
       if (!stack) return error(404, 'not_found', 'application not found')
       // Go writes the revision on every read (platform-api internal/api/dto_component.go:685).
-      return json({ projectId: MOCK_PROJECT_ID, applicationId: stack.appName, branchId: m[3], componentId: m[4], revision: envRevision(stack.env), variables: stack.env })
+      return json({ projectId: MOCK_PROJECT_ID, applicationId: stack.appName, branchId: m[3], componentId: m[4], revision: `rev-${stack.envRevision}`, variables: stack.env })
     },
   ],
   [
@@ -2866,6 +2863,11 @@ const routes: MockRoute[] = [
     async (m, request) => {
       const stack = state.stacks.get(m[2]!)
       if (!stack) return error(404, 'not_found', 'application not found')
+      // A stale If-Match answers 412 without a write (application_branch_config.go:208); omitted = unconditional.
+      const expected = request.headers.get('If-Match')
+      if (expected !== null && expected !== `"rev-${stack.envRevision}"`) {
+        return error(412, 'failed_precondition', 'Configuration changed. Reload before saving again.', { reason: 'config_revision_conflict' })
+      }
       const body = (await request.json()) as { variables: Array<{ key: string; value?: string; sensitive: boolean }> }
       const previous = stack.env
       stack.env = [
@@ -2880,7 +2882,8 @@ const routes: MockRoute[] = [
           updatedAt: stamp(),
         })),
       ]
-      const resource = { projectId: MOCK_PROJECT_ID, applicationId: stack.appName, branchId: m[3]!, componentId: m[4]!, revision: envRevision(stack.env), variables: stack.env }
+      stack.envRevision++
+      const resource = { projectId: MOCK_PROJECT_ID, applicationId: stack.appName, branchId: m[3]!, componentId: m[4]!, revision: `rev-${stack.envRevision}`, variables: stack.env }
       // 202 like platform-api internal/handler/application_branch_config.go:295,301.
       return json(mutation('ApplicationBranchComponentConfig', m[4]!, resource), 202)
     },

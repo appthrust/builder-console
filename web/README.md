@@ -554,6 +554,12 @@ non-engineers, with engineering words only under 「詳しい人向け」
   `Application.sourceId` identifies the Application's creation source, not
   the Console app's binding. The recreated-stack release story exercises
   both the HTTP scope and the version label in the app header.
+- 設定値 saves `PUT …/branches/{branchId}/components/{componentId}/env-vars`
+  with `If-Match: "<revision>"` of the list the changes were made on. Console
+  `maintain` does not imply the Platform allows that write: a 403 keeps the
+  staged changes and asks for the permission; a 412
+  `config_revision_conflict` reads the list back with the staged changes on
+  top before 保存 is offered again (`settings/env-section.tsx`).
 - Platform API 409s carry `details.reason`; `delivery_pending` means "retry
   the same request", not "name taken". Read envelopes through
   `platformErrorEnvelope`.
@@ -1021,6 +1027,12 @@ non-engineers, with engineering words only under 「詳しい人向け」
   `migration`. Group pages, members and the left tree are read-only and link
   to the Directory (「ディレクトリで管理」); the person pickers search
   `directory-users` and pre-register unknown emails with `POST people`.
+  When the Directory refuses the caller that realm-account search (exactly
+  `403 identity_search_forbidden`), the picker says so and searches
+  `people?q=` with the same sign-in for the rest of its life; a picked
+  registered person is used as is (no lookup, no `POST people`). Any other
+  403, a 401 or an outage is shown as such, never as "no match"
+  (`settings/parts.tsx#PersonSearch`).
 - Every app belongs to a group, so the AI build needs one before it starts:
   `features/build/entry.ts` resolves `currentGroup?.id ??
   membershipRoots(me, groups)[0]?.id ?? me.effectiveGroupIds[0]` (the wizard's

@@ -25,12 +25,13 @@ import {
   type UpdateAppInput,
   writeAppCache,
 } from '../../api/queries/console'
-import type { BusinessApp, DirectoryUser, Person } from '../../model/contracts/console'
+import type { BusinessApp, Person } from '../../model/contracts/console'
 import { platformErrorEnvelope } from '../../api/platform-error'
 import { ConsoleApiError } from '../../api/console'
 import type { AppView } from '../../model/app'
 import { paths } from '../../routes/paths'
 import { sourceRepositoryIdFor } from './platform'
+import type { PersonPick } from './settings/parts'
 import {
   applyResult, awaitsLifecycleBind, confirmPlan, forgetTicket, LifecycleCreationPendingError, mayBeAccepted, readTicket, refusalBlocker, retireFailure,
   retirable, RetirementMismatchError, writeTicket,
@@ -41,8 +42,13 @@ import { copy } from '../../copy'
 /** Root of every console query key (`consoleKeys.*`): an app edit can change lists, group counts and resolved paths. */
 const CONSOLE_ROOT = [consoleKeys.me[0]] as const
 
-/** A realm account (or typed email) as a Directory person, pre-registered on first use, so it can be an owner or an extra viewer. */
-export async function ensurePerson(entry: DirectoryUser): Promise<Person> {
+/**
+ * The Directory person behind a pick, so it can be an owner or an extra viewer: a registered person as it is
+ * (nothing is looked up or created); a realm account or typed email by its address, pre-registered on first use.
+ */
+export async function ensurePerson(pick: PersonPick): Promise<Person> {
+  if (pick.kind === 'person') return pick.person
+  const entry = pick.kind === 'account' ? pick.account : { email: pick.email, displayName: pick.email }
   const email = entry.email.toLowerCase()
   const known = (await searchPeople(entry.email)).find((person) => person.email.toLowerCase() === email)
   return known ?? (await createPerson({ email: entry.email, displayName: entry.displayName }))
