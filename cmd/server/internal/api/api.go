@@ -32,6 +32,7 @@ type API struct {
 	links             *link.Client
 	publicURL         string
 	mux               *http.ServeMux
+	legacyUsage       *legacyAccessUsage
 	appByPathHandler  http.HandlerFunc
 	stackMu           sync.Mutex
 	stackURLs         map[string]cachedStackURLs
@@ -99,12 +100,8 @@ func New(database *store.Store, auth *identity.Authenticator, upstream *platform
 	a.route("POST /api/console/apps/{id}/screenshots", true, true, a.uploadScreenshot)
 	a.route("DELETE /api/console/apps/{id}/screenshots/{sid}", true, true, a.deleteScreenshot)
 	a.route("PATCH /api/console/apps/{id}/screenshots", true, true, a.reorderScreenshots)
-	a.route("GET /api/console/access-requests/mine", false, false, a.myAccessRequest)
-	a.route("POST /api/console/access-requests", true, false, a.createAccessRequest)
-	a.route("GET /api/console/access-requests", false, true, a.pendingAccessRequests)
-	a.route("GET /api/console/apps/{id}/access-requests", false, true, a.appAccessRequests)
-	a.route("POST /api/console/apps/{id}/access-requests/{rid}/approve", true, true, a.approveAccessRequest)
-	a.route("POST /api/console/apps/{id}/access-requests/{rid}/decline", true, true, a.declineAccessRequest)
+	a.legacyUsage = processLegacyUsage
+	a.registerAccessRequests()
 	a.route("GET /api/console/admin/platform", false, true, a.settings)
 	a.route("GET /api/console/admin/conversation", false, true, a.getConversationSetting)
 	a.route("PUT /api/console/admin/conversation", true, true, a.putConversationSetting)
@@ -114,7 +111,12 @@ func New(database *store.Store, auth *identity.Authenticator, upstream *platform
 }
 
 func Unavailable() http.Handler {
+	return processLegacyUsage.unavailable()
+}
+
+func (usage *legacyAccessUsage) unavailable() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		usage.recordUnavailable(r)
 		err := httpx.Fail(503, "console_store_unavailable", "The console database is not available")
 		if strings.HasPrefix(r.URL.Path, "/api/console/v1/build-sessions") {
 			w.Header().Set("Cache-Control", "no-store")
@@ -125,9 +127,15 @@ func Unavailable() http.Handler {
 	})
 }
 
+// ServeMux cannot order by-path/{path...} against {id}/access-requests or {id}/comments.
+func appByPathRequest(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/api/console/apps/by-path/")
+}
+
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if a.links == nil && strings.HasPrefix(r.URL.Path, "/api/console/") && r.URL.Path != "/api/console/openapi.json" {
+		a.legacyUsage.recordUnavailable(r)
 		if strings.HasPrefix(r.URL.Path, "/api/console/v1/build-sessions") {
 			writeBuildError(w, r, directoryError(link.ErrUnavailable))
 			return
@@ -135,8 +143,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, directoryError(link.ErrUnavailable), "console")
 		return
 	}
-	// ServeMux cannot order by-path/{path...} against {id}/access-requests or {id}/comments.
-	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/api/console/apps/by-path/") {
+	if appByPathRequest(r) {
 		r.SetPathValue("path", strings.TrimPrefix(r.URL.Path, "/api/console/apps/by-path/"))
 		a.appByPathHandler(w, r)
 		return

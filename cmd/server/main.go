@@ -13,6 +13,7 @@ import (
 
 	"github.com/appthrust/appserver-go/appserver/platformenv"
 	"github.com/appthrust/appserver-go/appserver/requestlog"
+	"github.com/appthrust/builder-console/cmd/server/internal/api"
 )
 
 func main() {
@@ -47,6 +48,7 @@ func main() {
 	server := newServer(*listen, handler)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go api.LogLegacyAccessUsage(ctx)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

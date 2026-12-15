@@ -504,6 +504,31 @@ configuration through the Go SDK. Runtime-specific settings include:
 readiness. `/config`, `/launcher`, `/launcher/entries`, `/api/console/*`, `/authz`,
 and the `/api/*` Platform proxy retain their existing contracts.
 
+### Check legacy access-request traffic before retiring a writer
+
+Each server process logs a `legacy_access_usage` baseline and a cumulative
+snapshot every minute, including idle intervals. Collect stderr separately
+for every replica; retain the deployment revision and replica identity with
+each log stream. To extract the samples:
+
+```sh
+jq -Rc 'fromjson? | select(.service=="builder-console" and .msg=="legacy_access_usage")'
+```
+
+`operations` contains `mine`, `create`, `pending`, `history`, `approve` and
+`decline`. Each counts attempts before authentication, including denied
+requests and dependency failures. A concealed lookup is a refusal. Platform
+IAM traffic is separate. An attempt is still outstanding until accounted for
+by `ok`, `refused` or `failed`.
+
+Require uninterrupted coverage of the agreed window on every replica, no
+change in any attempt counter, and no outstanding attempts at either boundary.
+Compare samples only within one `since` epoch. Missing samples, an unobserved
+replica, a restart or a shutdown tail without a closing sample are unknown,
+not zero. A zero interval is not permission to delete history or remove routes:
+also reconcile the read-only `cmd/server/internal/store/testdata/retirement_inventory.sql`
+inventory with the Platform receipts, retention obligations and recovery proof.
+
 ## Publication
 
 Only a `v<semver>` tag starts publication. The initial standalone release is
