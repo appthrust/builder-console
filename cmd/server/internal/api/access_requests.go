@@ -12,6 +12,36 @@ import (
 	"github.com/google/uuid"
 )
 
+// Keep the operational names tied to the exact routes, never to request data.
+var legacyAccessRoutes = [...]struct {
+	name, pattern        string
+	mutation, needsRoles bool
+	handle               func(*API, *request) (any, int, error)
+}{
+	{"mine", "GET /api/console/access-requests/mine", false, false, (*API).myAccessRequest},
+	{"create", "POST /api/console/access-requests", true, false, (*API).createAccessRequest},
+	{"pending", "GET /api/console/access-requests", false, true, (*API).pendingAccessRequests},
+	{"history", "GET /api/console/apps/{id}/access-requests", false, true, (*API).appAccessRequests},
+	{"approve", "POST /api/console/apps/{id}/access-requests/{rid}/approve", true, true, (*API).approveAccessRequest},
+	{"decline", "POST /api/console/apps/{id}/access-requests/{rid}/decline", true, true, (*API).declineAccessRequest},
+}
+
+func (a *API) registerAccessRequests() {
+	for i, route := range legacyAccessRoutes {
+		next := a.routeHandler(route.mutation, route.needsRoles, func(s *request) (any, int, error) {
+			body, status, err := route.handle(a, s)
+			// A concealed target and an unknown one have the same 200 response.
+			if mine, ok := body.(myAccessRequestResponse); ok {
+				s.w.(*legacyAccessResponse).hidden = !mine.Exists
+			}
+			return body, status, err
+		})
+		a.mux.HandleFunc(route.pattern, func(w http.ResponseWriter, r *http.Request) {
+			a.legacyUsage.serve(i, w, r, next)
+		})
+	}
+}
+
 type myAccessRequestResponse struct {
 	AppName     string              `json:"appName"`
 	Exists      bool                `json:"exists"`
