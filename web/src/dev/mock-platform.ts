@@ -89,6 +89,8 @@
 // - `POST /api/v1/__mock/lifecycle` controls explicit creation/retirement re-entry (./mock-lifecycle.ts).
 // - `POST /api/v1/__mock/lifecycle-admin {application, personId}` hands a lifecycle Application's Platform Admin to that
 //   person (explicit succession); Console owners and sharing are unchanged.
+// - `POST /api/v1/__mock/adoption` controls first-manager adoption (coverage 503, re-created UID, 409, refusals):
+//   ./mock-application-adoption.ts.
 // - `POST /api/v1/__mock/reset` returns {reset: true} and reseeds the entire mock,
 //   reapplying MOCK_ROLE (default Editor), MOCK_REGISTRY and MOCK_CODEX.
 import { createHash, randomBytes } from 'node:crypto'
@@ -155,6 +157,7 @@ import { dataWriteRoutes } from './mock-database-rows'
 import { mockLifecycleRoutes, seedLifecycle } from './mock-lifecycle'
 import { mockLifecycleAccess, mockOwnerSubjects, mockProposalRefusal, mockSubject } from './mock-console'
 import { mockApplicationIamRoutes, resetApplicationIam } from './mock-application-iam'
+import { mockApplicationAdoptionRoutes, resetApplicationAdoption } from './mock-application-adoption'
 
 export const MOCK_PROJECT_ID = 'commerce'
 const TEAM_SLUG = 'commerce-team'
@@ -1792,6 +1795,8 @@ const routes: MockRoute[] = [
   ...mockLifecycleRoutes(lifecyclePlatform),
   // Application IAM (audience policy, users, requests, invitations): ./mock-application-iam.ts.
   ...mockApplicationIamRoutes(),
+  // First-manager adoption (coverage, authority bindings, identity search, groups): ./mock-application-adoption.ts.
+  ...mockApplicationAdoptionRoutes(seededPlatformApps.map((app) => app.appName)),
   ['GET', new RegExp(`^${P}/releases$`), () => json(list([...state.stacks.values()].flatMap((stack) => stack.releases.map((item) => ({ ...toRelease(stack, item), projectId: MOCK_PROJECT_ID })))))],
   ['POST', new RegExp(`^${P}/dev-workspaces$`), async (m, request) => {
     if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot create workspaces')
@@ -1882,6 +1887,7 @@ const routes: MockRoute[] = [
     state = seedPlatform()
     resetDatabaseData()
     resetApplicationIam()
+    resetApplicationAdoption()
     return json({ reset: true })
   }],
   ['POST', /^\/api\/v1\/__mock\/access-forbidden$/, async (_, request) => {

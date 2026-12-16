@@ -352,6 +352,11 @@ export function mockApplicationIamApp(appName: string): { mode: 'frozen' | 'plat
 }
 /** Requests of an app the Platform governs are not console work (the server leaves them out). */
 const iamMarked = (appId: string): boolean => Boolean(state.apps.find((app) => app.id === appId)?.applicationIAM)
+/** Signed-in people and realm-only users as the identity provider knows them (subject, email, name), for the Platform identity search. */
+export const mockIdentities = (): Array<{ subject: string; email: string; displayName: string }> => [
+  ...state.people.flatMap((entry) => (entry.subject && !entry.pending ? [{ subject: entry.subject, email: entry.email, displayName: entry.displayName }] : [])),
+  ...state.directoryOnly.map((entry) => ({ subject: `sub-${entry.id.replace(/^d-/, '')}`, email: entry.email, displayName: entry.displayName })),
+]
 /** Whether a subject is a signed-in person of the organization (the mock's verified members). */
 export const mockIsMember = (subject: string): boolean => state.people.some((entry) => entry.subject === subject && !entry.pending)
 export const mockOwnerSubjects = (stackId: string): string[] =>

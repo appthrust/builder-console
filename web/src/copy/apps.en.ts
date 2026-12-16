@@ -43,6 +43,7 @@ export const appsEn: typeof apps = {
     WaitingPromotion: 'Awaiting approval',
     Failed: 'Failed',
     Succeeded: 'Complete',
+    Cancelled: 'Cancelled',
   },
   share: {
     private: 'Shared only with you',

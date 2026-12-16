@@ -29,6 +29,7 @@ export const paths = {
   account: () => '/-/account',
   help: '/help',
   adminPlatform: '/-/admin/platform',
+  adminAppManagers: '/-/admin/app-managers',
   new: ({ group, resume, template, intent }: NewAppSearch = {}) => withSearch('/new', { group, resume, template, intent }),
   excel2app: (draft?: string) => withSearch('/-/excel2app', { draft }),
   build: (draftId: string) => `/-/build/${encodeURIComponent(draftId)}`,

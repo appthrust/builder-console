@@ -85,9 +85,14 @@ export const summaryReader: z.ZodType<ComponentSummary> = z.object({
 }).extend({ statusKey: openCanonical(ComponentSummaryStatusKey), reasonKey: openCanonical(ComponentSummaryStatusReasonKey) })
   .transform(({ statusKey, reasonKey, ...identity }) => ({ ...identity, status: statusKey, reason: reasonKey }))
 
-export const releaseReader: z.ZodType<AppRelease> = ApplicationRelease.pick({
-  id: true, applicationId: true, branchId: true, componentId: true, version: true, failureReason: true, createdAt: true, startedAt: true, finishedAt: true,
-}).extend({ phase: openCanonical(ReleasePhase) })
+// The canonical release carries a cross-field refinement (cancellation vs failure), so zod refuses `.pick`;
+// the kept fields are taken from its shape instead.
+const release = ApplicationRelease.shape
+export const releaseReader: z.ZodType<AppRelease> = z.object({
+  id: release.id, applicationId: release.applicationId, branchId: release.branchId, componentId: release.componentId, version: release.version,
+  failureReason: release.failureReason, createdAt: release.createdAt, startedAt: release.startedAt, finishedAt: release.finishedAt,
+  phase: openCanonical(ReleasePhase),
+})
 
 export const overviewReader: z.ZodType<ReleaseOverview> = ApplicationReleaseOverview.pick({ applicationId: true, branchId: true }).extend({
   components: z.array(z.object({ id: DnsLabelName, latestRelease: releaseReader.optional(), releases: z.array(releaseReader) })),
