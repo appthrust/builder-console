@@ -81,8 +81,16 @@ function Adoption({ projectId }: { projectId: string }) {
     else next.delete(app)
     return next
   })
-  /** Re-reads coverage; undefined when it cannot be read (the page then shows the unavailable state, D12). */
-  const reread = () => queryClient.fetchQuery({ ...coverageQuery(projectId), staleTime: 0 }).catch(() => undefined)
+  /**
+   * Re-reads coverage with a read that begins now: a read already in flight (it may have started before a
+   * write) is cancelled, never joined. Undefined when it cannot be read (the page then shows the unavailable
+   * state, D12).
+   */
+  const reread = async () => {
+    const options = coverageQuery(projectId)
+    await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true })
+    return queryClient.fetchQuery({ ...options, staleTime: 0 }).catch(() => undefined)
+  }
   /**
    * One POST, then the state from the re-read coverage. `stop` when a batch must not go on: the Platform
    * refused or is unavailable, coverage cannot be re-read, or a 409 could not be confirmed (D11).
@@ -91,8 +99,11 @@ function Adoption({ projectId }: { projectId: string }) {
     setOutcome(row.application, { state: 'running', label: choice.label })
     try {
       await assignFirstAdmin(projectId, row, choice.subject)
+      // D13: the row stays in progress until the post-write read lands; the outcome then reads that coverage.
+      // A failed read shows the page-level unavailable state (D12) and stops a batch.
+      const current = await reread()
       setOutcome(row.application, { state: 'created', label: choice.label })
-      return (await reread()) ? 'next' : 'stop'
+      return current ? 'next' : 'stop'
     } catch (error) {
       const status = platformStatus(error)
       if (status === 409) {
@@ -123,7 +134,8 @@ function Adoption({ projectId }: { projectId: string }) {
     await assign(row, choice)
   }
 
-  const busy = bulk !== undefined || [...outcomes.values()].some((outcome) => outcome.state === 'running')
+  // While coverage is being read, every row may be about to change: nothing is assigned until it lands.
+  const busy = coverage.isFetching || bulk !== undefined || [...outcomes.values()].some((outcome) => outcome.state === 'running')
   const assignable = (row: AdoptionRow) => needsManager(row) && !BLOCKING[outcomes.get(row.application)?.state ?? 'failed']
   // Only a protected Platform candidate joins the batch (D5); recorded candidates and Console hints never do.
   const bulkTargets = rows.flatMap((row): Planned[] => {
@@ -221,7 +233,7 @@ function Adoption({ projectId }: { projectId: string }) {
                 userName={userName}
                 canAssign={!busy && assignable(row)}
                 onAssign={() => setAssigning(row)}
-                onReload={() => { setOutcome(row.application, undefined); void reread() }}
+                onReload={() => void reread().then((current) => { if (current) setOutcome(row.application, undefined) })}
                 reloading={coverage.isFetching}
               />
             ))}

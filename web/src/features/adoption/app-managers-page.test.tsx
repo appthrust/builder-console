@@ -19,12 +19,21 @@ import { AppManagersPage } from './app-managers-page'
 
 const ISSUER = 'https://id.appthrust.test/realms/commerce'
 const BINDINGS = /^\/api\/v1\/projects\/commerce\/applications\/([^/]+)\/authority-bindings$/
+const COVERAGE = /^\/api\/v1\/projects\/commerce\/application-authority-coverage$/
+const COVERAGE_KEY = ['application-adoption', 'commerce', 'coverage']
 
 let mock: ConsoleMockFetch
 let client: QueryClient
 let root: Root | undefined
 let container: HTMLDivElement
 const restore: (() => void)[] = []
+/** The next coverage read is answered from the mock at once (its data as of that moment) but delivered only on release. */
+let heldCoverage: { promise: Promise<void>; resolve: () => void } | undefined
+let holdArmed = false
+/** Bodies of the binding POSTs the page sent, by Application. */
+let posted: Array<{ app: string; body: unknown }> = []
+/** When set, the next binding POST reaches the mock (and is applied) only when this resolves. */
+let heldPost: { promise: Promise<void>; resolve: () => void } | undefined
 const originalFetch = globalThis.fetch
 
 beforeEach(async () => {
@@ -32,7 +41,29 @@ beforeEach(async () => {
   setLanguage('ja')
   await resetMocks()
   mock = createConsoleMockFetch()
-  globalThis.fetch = mock.fetch as typeof globalThis.fetch
+  heldCoverage = undefined
+  holdArmed = false
+  posted = []
+  heldPost = undefined
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(new URL(String(input), window.location.href), init)
+    const path = new URL(request.url).pathname
+    const write = request.method === 'POST' ? BINDINGS.exec(path) : null
+    if (write) posted.push({ app: write[1]!, body: await request.clone().json() })
+    if (write && heldPost) {
+      const gate = heldPost
+      heldPost = undefined
+      await gate.promise
+    }
+    if (request.method === 'GET' && COVERAGE.test(path) && holdArmed) {
+      holdArmed = false
+      const gate = heldCoverage!
+      const response = await mock.fetch(request)
+      await gate.promise
+      return response
+    }
+    return mock.fetch(request)
+  }) as typeof globalThis.fetch
   const warn = spyOn(console, 'warn').mockImplementation(() => {})
   restore.push(() => warn.mockRestore())
   const form = Object.getOwnPropertyDescriptor(globalThis, 'HTMLFormElement')
@@ -52,6 +83,16 @@ afterEach(async () => {
 
 async function settle(rounds = 16) {
   for (let tick = 0; tick < rounds; tick++) await act(async () => { await Bun.sleep(5) })
+}
+
+/** Holds the next coverage read (one read only); `release` delivers it. */
+function holdNextCoverage() {
+  heldCoverage = Promise.withResolvers<void>()
+  holdArmed = true
+}
+async function release() {
+  heldCoverage?.resolve()
+  await settle()
 }
 
 async function control(name: string, body: unknown) {
@@ -293,5 +334,119 @@ describe('person resolution without identity.search', () => {
     expect(checked()).toEqual([expect.stringContaining('sub-tanaka')])
     await submitAssign()
     expect(posts()).toEqual(['kintai'])
+  })
+})
+
+describe('A1/A2: the outcome after a 201 comes only from a coverage read that began after the write', () => {
+  const outcome = (app: string) => row(app).querySelector('[data-testid="adoption-outcome"]')?.textContent ?? ''
+
+  test('while the post-write re-read is delayed, the row stays in progress and never shows the "created but unmanaged" warning', async () => {
+    await renderPage()
+    await openAssign('keihi')
+    holdNextCoverage()
+    await submitAssign()
+    expect(posts()).toEqual(['keihi'])
+    expect(outcome('keihi')).not.toContain('管理できる相手は増えていません')
+    expect(outcome('keihi')).toContain('割り当てています')
+    await release()
+    expect(outcome('keihi')).toBe('山田 太郎 を割り当てました（管理できる相手の数: 1）')
+  })
+
+  test('a coverage read started after the POST was sent but before its 201, resolving with pre-write data, does not decide the outcome', async () => {
+    await renderPage()
+    await openAssign('keihi')
+    const post = Promise.withResolvers<void>()
+    heldPost = post
+    await submitAssign()
+    expect(posted.map((entry) => entry.app)).toEqual(['keihi'])
+    // While the POST is on its way, a refresh starts; its answer is the pre-write list (keihi unmanaged).
+    holdNextCoverage()
+    void client.refetchQueries({ queryKey: COVERAGE_KEY, exact: true })
+    await settle()
+    post.resolve()
+    await settle()
+    await release()
+    expect(outcome('keihi')).not.toContain('管理できる相手は増えていません')
+    expect(outcome('keihi')).toBe('山田 太郎 を割り当てました（管理できる相手の数: 1）')
+    expect(row('keihi').textContent).toContain('管理できる相手の数: 1')
+  })
+})
+
+describe('A3: nothing is assigned until a re-read has landed', () => {
+  test('reloading a re-created row keeps it un-assignable until the re-read lands', async () => {
+    await renderPage()
+    // Re-created after the list was read: the row still carries the old UID.
+    await control('adoption', { recreate: 'keihi' })
+    await openAssign('keihi')
+    await submitAssign()
+    expect(outcome412()).toContain('作り直されています')
+    holdNextCoverage()
+    await click(button('読み込み直す', row('keihi')))
+    expect(button('管理者を割り当てる', row('keihi')).disabled).toBe(true)
+    await release()
+    expect(row('keihi').querySelector('[data-testid="adoption-outcome"]')).toBeNull()
+    expect(button('管理者を割り当てる', row('keihi')).disabled).toBe(false)
+  })
+
+  test('an already open assign dialog cannot send while coverage is being fetched', async () => {
+    await renderPage()
+    await openAssign('keihi')
+    expect(button('割り当てる', dialog()!).disabled).toBe(false)
+    holdNextCoverage()
+    void client.refetchQueries({ queryKey: COVERAGE_KEY, exact: true })
+    await settle()
+    expect(button('割り当てる', dialog()!).disabled).toBe(true)
+    await release()
+    expect(button('割り当てる', dialog()!).disabled).toBe(false)
+  })
+
+  test('an already open assign-all confirmation cannot send while coverage is being fetched', async () => {
+    await renderPage()
+    await click(button(/おすすめの相手で割り当てる/))
+    expect(button(/件を割り当てる/, dialog()!).disabled).toBe(false)
+    holdNextCoverage()
+    void client.refetchQueries({ queryKey: COVERAGE_KEY, exact: true })
+    await settle()
+    expect(button(/件を割り当てる/, dialog()!).disabled).toBe(true)
+    await release()
+    expect(button(/件を割り当てる/, dialog()!).disabled).toBe(false)
+  })
+
+  test('while coverage is being fetched, no row can be assigned and assign all is off', async () => {
+    await renderPage()
+    holdNextCoverage()
+    void client.refetchQueries({ queryKey: COVERAGE_KEY, exact: true })
+    await settle()
+    expect(buttons().filter((item) => item.textContent?.trim() === '管理者を割り当てる').map((item) => item.disabled)).toEqual([true, true, true, true, true, true])
+    expect(button(/おすすめの相手で割り当てる/).disabled).toBe(true)
+    await release()
+    expect(button('管理者を割り当てる', row('keihi')).disabled).toBe(false)
+  })
+
+  const outcome412 = () => row('keihi').querySelector('[data-testid="adoption-outcome"]')?.textContent ?? ''
+})
+
+describe('A4: what is sent, and refusals in a batch', () => {
+  test('a Console hint person is sent as the Platform profile’s issuer and subject, never Console ids', async () => {
+    await renderPage()
+    await openAssign('kaigishitsu')
+    await click(radio(/田中 美咲（担当者・Console の目安）/))
+    await submitAssign()
+    expect(posted).toHaveLength(1)
+    expect(posted[0]!.body).toMatchObject({ role: 'Admin', subjects: [{ kind: 'User', issuer: ISSUER, subject: 'sub-tanaka' }] })
+    expect(JSON.stringify(posted[0]!.body)).not.toContain('p-tanaka')
+  })
+
+  test.each([
+    [403, '割り当てる権限がありません'],
+    [503, '基盤がいま使えないため、割り当てを止めました'],
+  ])('a %i on a POST stops assign all and is raised for the whole page', async (status, title) => {
+    await renderPage()
+    await control('adoption', { refuse: status })
+    await click(button(/おすすめの相手で割り当てる/))
+    await click(button(/件を割り当てる/, dialog()!))
+    expect(posts()).toEqual(['kintai'])
+    expect(row('keihi').querySelector('[data-testid="adoption-outcome"]')).toBeNull()
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(title)
   })
 })
