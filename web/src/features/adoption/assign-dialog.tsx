@@ -29,9 +29,11 @@ const profileKey = (profile: Pick<IdentityProfile, 'issuer' | 'subject'>) => `${
  * group (D9) are picked by the administrator. Before assigning it says which use-plane roles the
  * assignee would gain through bindings naming "whoever can manage the Project" (H4).
  */
-export function AssignDialog({ projectId, row, userName, onClose, onAssign }: {
+export function AssignDialog({ projectId, row, coverageReading, userName, onClose, onAssign }: {
   projectId: string
   row: AdoptionRow
+  /** Coverage is being re-read: nothing is sent until it lands (03 §5.2 「読み込み直すまで、割り当てない」). */
+  coverageReading: boolean
   userName: (user: PlatformUser) => string
   onClose: () => void
   onAssign: (choice: AssignChoice) => void
@@ -154,7 +156,7 @@ export function AssignDialog({ projectId, row, userName, onClose, onAssign }: {
       footer={
         <>
           <Button onClick={onClose}>{copy.common.cancel}</Button>
-          <Button tone="primary" disabled={!choice || usePlane.isPending} onClick={() => { if (choice) onAssign(choice) }}>{words.submit}</Button>
+          <Button tone="primary" disabled={!choice || usePlane.isPending || coverageReading} onClick={() => { if (choice) onAssign(choice) }}>{words.submit}</Button>
         </>
       }
     >

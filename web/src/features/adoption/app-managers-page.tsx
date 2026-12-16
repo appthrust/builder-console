@@ -262,6 +262,7 @@ function Adoption({ projectId }: { projectId: string }) {
         <AssignDialog
           projectId={projectId}
           row={assigning}
+          coverageReading={coverage.isFetching}
           userName={userName}
           onClose={() => setAssigning(undefined)}
           onAssign={(choice) => void assignOne(assigning, choice)}
@@ -273,7 +274,7 @@ function Adoption({ projectId }: { projectId: string }) {
         returnFocusRef={bulkButton}
         title={text.bulk.title}
         confirmLabel={text.bulk.confirm(review?.length ?? 0)}
-        disabled={reviewRoles.some((read) => read.isPending)}
+        disabled={coverage.isFetching || reviewRoles.some((read) => read.isPending)}
         onConfirm={() => { if (review) void assignAll(review) }}
         body={
           <div className="space-y-3">
