@@ -40,6 +40,8 @@ const PHASE_STATUS: Record<ReleasePhase, ConsoleStatus> = {
   Pending: 'deploying',
   InProgress: 'deploying',
   WaitingPromotion: 'deploying',
+  // Stopped before it took effect: neither live nor a failure.
+  Cancelled: 'unknown',
 }
 
 /** A phase this console does not know is neither done nor failed. */

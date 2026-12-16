@@ -27,6 +27,7 @@ export const shellEn: typeof shell = {
     directory: 'Directory',
     people: 'Groups & people',
     platform: 'Workspace settings',
+    appManagers: 'App managers',
     help: 'Help',
     create: '+ New app',
     account: 'Account settings',

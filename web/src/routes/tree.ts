@@ -1,5 +1,6 @@
 // The only place the route tree is assembled.
 import { accountRoute } from './account'
+import { adminAppManagersRoute } from './admin-app-managers'
 import { adminPlatformRoute } from './admin-platform'
 import { appByIdRoute } from './app-by-id'
 import { buildRoute } from './build'
@@ -31,6 +32,7 @@ export const routeTree = rootRoute.addChildren([
   proposalRoute,
   proposalsRoute,
   adminPlatformRoute,
+  adminAppManagersRoute,
   appByIdRoute,
   personRoute,
   requestAccessRoute,

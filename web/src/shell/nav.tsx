@@ -3,7 +3,7 @@
 // the group tree under 組織のアプリ, 組織と人 and the console admin item, with
 // badges from `useInbox`. `RailNav` is the folded form: the fixed items as icons
 // with their names as tooltips, badges reduced to a dot; the group tree needs the full width.
-import { Building2, ChevronRight, CircleHelp, Globe, House, PencilLine, Settings2, UserRound, UsersRound } from 'lucide-react'
+import { Building2, ChevronRight, CircleHelp, Globe, House, PencilLine, Settings2, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { buildGroupTree, pathPrefixes, type GroupNode } from '../model/contracts/console'
 import { directoryLinks } from '../api/console'
@@ -88,6 +88,7 @@ function MakerRailNav() {
         </a>
       ) : null}
       {me.isConsoleAdmin ? railItem(paths.adminPlatform, copy.nav.platform, <Settings2 aria-hidden />) : null}
+      {me.isConsoleAdmin ? railItem(paths.adminAppManagers, copy.nav.appManagers, <ShieldCheck aria-hidden />) : null}
       {railItem(paths.help, copy.nav.help, <CircleHelp aria-hidden />)}
     </nav>
   )
@@ -244,6 +245,12 @@ function MakerNav() {
         <HrefLink href={paths.adminPlatform} className={itemClasses}>
           <Settings2 aria-hidden />
           {copy.nav.platform}
+        </HrefLink>
+      ) : null}
+      {me.isConsoleAdmin ? (
+        <HrefLink href={paths.adminAppManagers} className={itemClasses}>
+          <ShieldCheck aria-hidden />
+          {copy.nav.appManagers}
         </HrefLink>
       ) : null}
       <HrefLink href={paths.help} className={itemClasses}>

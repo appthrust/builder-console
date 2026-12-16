@@ -28,6 +28,7 @@ export const shell = {
     directory: 'ディレクトリ',
     people: '組織と人',
     platform: '基盤の設定',
+    appManagers: 'アプリの管理者',
     help: 'ヘルプ',
     create: '＋ 新しいアプリ',
     account: 'アカウントの設定',

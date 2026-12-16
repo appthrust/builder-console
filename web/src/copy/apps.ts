@@ -54,6 +54,7 @@ export const apps = {
     WaitingPromotion: '承認待ち',
     Failed: '失敗',
     Succeeded: '完了',
+    Cancelled: '取り消し',
   },
   share: {
     private: '自分だけに公開',
