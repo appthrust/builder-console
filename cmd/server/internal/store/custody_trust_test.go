@@ -70,13 +70,13 @@ func TestCustodyReceiptSizeAndEncoding(t *testing.T) {
 	for _, n := range []int{limit - 2, limit - 1, limit} {
 		der := padded(n - overhead)
 		require.Len(t, der, n)
-		trust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(der)), ids)
+		trust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(der)), ids, "separate-source-custody")
 		require.NoError(t, err)
 		require.Equal(t, prefix+base64.StdEncoding.EncodeToString(der), trust.receipt)
 	}
 	oversize := padded(limit + 1 - overhead)
 	require.Len(t, oversize, limit+1)
-	trust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(oversize)), ids)
+	trust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(oversize)), ids, "separate-source-custody")
 	require.ErrorIs(t, err, errCustodyTrust)
 	require.Nil(t, trust)
 }
@@ -113,7 +113,7 @@ func TestCustodyReceiptRejectsUntrustedBundles(t *testing.T) {
 	}
 	for name, data := range bundles {
 		t.Run(name, func(t *testing.T) {
-			trust, err := readCustodyTrust(custodyCAFile(t, data), [2]uuid.UUID{uuid.New(), uuid.New()})
+			trust, err := readCustodyTrust(custodyCAFile(t, data), [2]uuid.UUID{uuid.New(), uuid.New()}, "separate-source-custody")
 			require.Nil(t, trust)
 			require.ErrorIs(t, err, errCustodyTrust)
 		})
@@ -125,7 +125,7 @@ func TestCustodyTrustRejectsChangesThroughCommit(t *testing.T) {
 	data := custodyPEM(ca.Raw)
 	for _, replace := range []bool{false, true} {
 		file := custodyCAFile(t, data)
-		trust, err := readCustodyTrust(file, [2]uuid.UUID{uuid.New(), uuid.New()})
+		trust, err := readCustodyTrust(file, [2]uuid.UUID{uuid.New(), uuid.New()}, "separate-source-custody")
 		require.NoError(t, err)
 		require.True(t, trust.current())
 		if replace {
@@ -143,7 +143,7 @@ func TestCustodyTrustRejectsChangesThroughCommit(t *testing.T) {
 
 func TestCustodyTLSRequiresPinnedCAAndPeerName(t *testing.T) {
 	ca, signer := testCustodyCA(t, nil)
-	trust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(ca.Raw)), [2]uuid.UUID{uuid.New(), uuid.New()})
+	trust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(ca.Raw)), [2]uuid.UUID{uuid.New(), uuid.New()}, "separate-source-custody")
 	require.NoError(t, err)
 	const primary = "builder-console-database-rw.tenant.svc"
 	const replica = "builder-console-database-ro.tenant.svc"
@@ -172,7 +172,7 @@ func TestCustodyTLSRequiresPinnedCAAndPeerName(t *testing.T) {
 	require.NoError(t, dial(trust.tlsConfig(), replica))
 	require.Error(t, dial(trust.tlsConfig(), "builder-console-database-rw.other.svc"))
 	other, _ := testCustodyCA(t, nil)
-	otherTrust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(other.Raw)), [2]uuid.UUID{uuid.New(), uuid.New()})
+	otherTrust, err := readCustodyTrust(custodyCAFile(t, custodyPEM(other.Raw)), [2]uuid.UUID{uuid.New(), uuid.New()}, "separate-source-custody")
 	require.NoError(t, err)
 	// A driver-supplied ambient pool must not authorize an unrelated root.
 	ambient := otherTrust.tlsConfig()

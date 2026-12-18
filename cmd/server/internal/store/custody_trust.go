@@ -29,9 +29,9 @@ type custodyTrust struct {
 	receipt string
 }
 
-// Prepare the entire message before either connection can drain sessions. The
-// original descriptor stays open through commit, including during volume swaps.
-func readCustodyTrust(file *os.File, ids [2]uuid.UUID) (*custodyTrust, error) {
+// Bind the receipt to the offline command before opening either connection.
+// The original descriptor stays open through commit, including volume swaps.
+func readCustodyTrust(file *os.File, ids [2]uuid.UUID, command string) (*custodyTrust, error) {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxCustodyPEM {
 		return nil, errCustodyTrust
@@ -49,7 +49,7 @@ func readCustodyTrust(file *os.File, ids [2]uuid.UUID) (*custodyTrust, error) {
 	if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(rest) != 0 {
 		return nil, errCustodyTrust
 	}
-	prefix := ids[0].String() + ":" + ids[1].String() + ":separate-source-custody:ok:"
+	prefix := ids[0].String() + ":" + ids[1].String() + ":" + command + ":ok:"
 	if len(prefix)+base64.StdEncoding.EncodedLen(len(block.Bytes)) > maxCustodyReceipt {
 		return nil, errCustodyTrust
 	}

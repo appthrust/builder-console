@@ -72,6 +72,12 @@ func custodyConfigs(dsn, project, primary, replica string) ([2]pq.Config, error)
 // rotated the owner password. No runtime login or cluster administration is
 // needed to install, validate or replay the Console grants.
 func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica string, ids [2]uuid.UUID) (string, error) {
+	return withCustodyPeers(ctx, dsn, project, primary, replica, ids, "separate-source-custody", func(nodes [2]*sql.Conn, trust *custodyTrust) error {
+		return applySourceCustody(ctx, nodes, project, primary, replica, trust)
+	})
+}
+
+func withCustodyPeers(ctx context.Context, dsn, project, primary, replica string, ids [2]uuid.UUID, command string, use func([2]*sql.Conn, *custodyTrust) error) (string, error) {
 	configs, err := custodyConfigs(dsn, project, primary, replica)
 	if err != nil {
 		return "", err
@@ -81,11 +87,11 @@ func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica s
 		return "", errCustodyTrust
 	}
 	defer ca.Close()
-	trust, err := readCustodyTrust(ca, ids)
+	trust, err := readCustodyTrust(ca, ids, command)
 	if err != nil {
 		return "", err
 	}
-	if err := applySourceCustody(ctx, configs, project, primary, replica, trust); err != nil {
+	if err := useCustodyConnections(ctx, configs, trust, use); err != nil {
 		return "", err
 	}
 	if !trust.current() {
@@ -94,7 +100,7 @@ func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica s
 	return trust.receipt, nil
 }
 
-func applySourceCustody(ctx context.Context, configs [2]pq.Config, project, primary, replica string, trust *custodyTrust) error {
+func useCustodyConnections(ctx context.Context, configs [2]pq.Config, trust *custodyTrust, use func([2]*sql.Conn, *custodyTrust) error) error {
 	// Give both verify-full handshakes the same parsed root. A projected
 	// volume can switch generations between two independent pq file reads.
 	key := uuid.NewString()
@@ -118,6 +124,10 @@ func applySourceCustody(ctx context.Context, configs [2]pq.Config, project, prim
 		}
 		defer nodes[i].Close()
 	}
+	return use(nodes, trust)
+}
+
+func applySourceCustody(ctx context.Context, nodes [2]*sql.Conn, project, primary, replica string, trust *custodyTrust) error {
 	writer, err := nodes[0].BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err

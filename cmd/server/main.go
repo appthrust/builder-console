@@ -19,12 +19,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const (
+	separateCustodyCommand = "separate-source-custody"
+	verifyCustodyCommand   = "verify-source-custody"
+	custodyIssuerEnv       = "BUILDER_CONSOLE_CUSTODY_ISSUER"
+)
+
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "separate-source-custody" {
-		if !separateSourceCustody() {
+	if len(os.Args) > 1 && (os.Args[1] == separateCustodyCommand || os.Args[1] == verifyCustodyCommand) {
+		if len(os.Args) != 2 || !runSourceCustody(os.Args[1]) {
 			os.Exit(1)
 		}
 		return
+	}
+	// Verification inputs cannot be repurposed by the legacy migrator or Web.
+	if _, set := os.LookupEnv(custodyIssuerEnv); set {
+		os.Exit(1)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "migrate-source-custody" {
 		dsn := os.Getenv("BUILDER_CONSOLE_SCHEMA_DATABASE_URL")
@@ -88,19 +98,46 @@ func main() {
 	}
 }
 
-// Only the controller's offline Job mounts these identities and the provider
-// CA. Never include a driver error (which can contain a DSN) in its receipt.
-func separateSourceCustody() bool {
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if key == "BUILDER_CONSOLE_SCHEMA_DATABASE_URL" || key == "BUILDER_CONSOLE_CUSTODY_PROJECT" ||
-			key == "BUILDER_CONSOLE_CUSTODY_PRIMARY" || key == "BUILDER_CONSOLE_CUSTODY_REPLICA" {
+type custodyInputs struct{ dsn, project, primary, replica, issuer string }
+
+func sourceCustodyInputs(command string, env []string) (custodyInputs, bool) {
+	var in custodyInputs
+	for _, entry := range env {
+		key, value, _ := strings.Cut(entry, "=")
+		var field *string
+		switch key {
+		case "BUILDER_CONSOLE_SCHEMA_DATABASE_URL":
+			field = &in.dsn
+		case "BUILDER_CONSOLE_CUSTODY_PROJECT":
+			field = &in.project
+		case "BUILDER_CONSOLE_CUSTODY_PRIMARY":
+			field = &in.primary
+		case "BUILDER_CONSOLE_CUSTODY_REPLICA":
+			field = &in.replica
+		case custodyIssuerEnv:
+			field = &in.issuer
+		default:
+			if key == "DATABASE_URL" || strings.HasPrefix(key, "BUILDER_CONSOLE_") || strings.HasPrefix(key, "PLATFORM_") ||
+				strings.HasPrefix(key, "PG") || strings.HasPrefix(key, "SSLPG") {
+				return custodyInputs{}, false
+			}
 			continue
 		}
-		if key == "DATABASE_URL" || strings.HasPrefix(key, "BUILDER_CONSOLE_") || strings.HasPrefix(key, "PLATFORM_") ||
-			strings.HasPrefix(key, "PG") || strings.HasPrefix(key, "SSLPG") {
-			return false
+		if value == "" || *field != "" {
+			return custodyInputs{}, false
 		}
+		*field = value
+	}
+	return in, in.dsn != "" && in.project != "" && in.primary != "" && in.replica != "" &&
+		(command == separateCustodyCommand && in.issuer == "" || command == verifyCustodyCommand && in.issuer != "")
+}
+
+// Only the controller's offline Job mounts these identities and the provider
+// CA. Never include a driver error (which can contain a DSN) in its receipt.
+func runSourceCustody(command string) bool {
+	in, ok := sourceCustodyInputs(command, os.Environ())
+	if !ok {
+		return false
 	}
 	var ids [2]uuid.UUID
 	for i, path := range []string{"/identity/job-uid", "/identity/pod-uid"} {
@@ -123,8 +160,12 @@ func separateSourceCustody() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	message, err := store.SeparateSourceCustody(ctx, os.Getenv("BUILDER_CONSOLE_SCHEMA_DATABASE_URL"), os.Getenv("BUILDER_CONSOLE_CUSTODY_PROJECT"),
-		os.Getenv("BUILDER_CONSOLE_CUSTODY_PRIMARY"), os.Getenv("BUILDER_CONSOLE_CUSTODY_REPLICA"), ids)
+	var message string
+	if command == separateCustodyCommand {
+		message, err = store.SeparateSourceCustody(ctx, in.dsn, in.project, in.primary, in.replica, ids)
+	} else {
+		message, err = store.VerifySourceCustody(ctx, in.dsn, in.project, in.primary, in.replica, in.issuer, ids)
+	}
 	if err == nil {
 		err = receipt.Truncate(0)
 	}
