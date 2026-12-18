@@ -14,9 +14,26 @@ import (
 	"github.com/appthrust/appserver-go/appserver/platformenv"
 	"github.com/appthrust/appserver-go/appserver/requestlog"
 	"github.com/appthrust/builder-console/cmd/server/internal/api"
+	"github.com/appthrust/builder-console/cmd/server/internal/store"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "migrate-source-custody" {
+		dsn := os.Getenv("BUILDER_CONSOLE_SCHEMA_DATABASE_URL")
+		if dsn == "" || os.Getenv("BUILDER_CONSOLE_DATABASE_URL") != "" || os.Getenv("DATABASE_URL") != "" {
+			log.Fatal("source custody requires a separate offline schema owner")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		db, err := store.OpenForSourceCustody(ctx, dsn)
+		cancel()
+		if err != nil || db.Close() != nil {
+			log.Fatal("source custody schema installation failed")
+		}
+		return
+	}
+	if os.Getenv("BUILDER_CONSOLE_SCHEMA_DATABASE_URL") != "" {
+		log.Fatal("the Console server cannot use a schema owner connection")
+	}
 	listen := flag.String("listen", ":8080", "HTTP listen address")
 	defaultStaticDir := os.Getenv("BUILDER_CONSOLE_STATIC_DIR")
 	if defaultStaticDir == "" {

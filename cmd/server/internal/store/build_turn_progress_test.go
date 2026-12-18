@@ -86,7 +86,7 @@ func TestBuildProgressMigrationFrom007PreservesAttempts(t *testing.T) {
 	old, dsn := testutil.Database(t, func(ctx context.Context, dsn string) (*pgstore.Store, error) {
 		return pgstore.Open(ctx, dsn, previous, "console_schema_migrations")
 	})
-	f := &buildFixture{db: &Store{Store: old}, create: buildEffectFixture("create_draft")}
+	f := &buildFixture{db: &Store{transactions: old}, create: buildEffectFixture("create_draft")}
 	require.NoError(t, f.db.Do(t.Context(), true, func(tx *Tx) error {
 		if err := tx.RegisterBuildPromptVersion(BuildPromptVersion{ID: "prompt/1", SchemaVersion: 1, TemplateSHA256: domain.BuildSHA256([]byte("template")), SchemaSHA256: domain.BuildSHA256([]byte("schema")), ReleaseRevision: "release", CreatedAt: buildTestAt}); err != nil {
 			return err

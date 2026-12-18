@@ -518,6 +518,40 @@ configuration through the Go SDK. Runtime-specific settings include:
 readiness. `/config`, `/launcher`, `/launcher/entries`, `/api/console/*`, `/authz`,
 and the `/api/*` Platform proxy retain their existing contracts.
 
+### Freeze a single personal app for Platform IAM
+
+The web process does not install migration 014. Do not enable custody by
+starting the server with a schema-owner connection. First verify the backup
+by restoring it into another database and comparing the owner, sharing
+settings and **all** requests, not just the recent decisions shown in the UI.
+
+Drain old owner-backed processes and disable their logins before switching
+roles. Run `builder-console-server migrate-source-custody` offline as the
+schema owner using `BUILDER_CONSOLE_SCHEMA_DATABASE_URL` alone. Do not pass
+this connection to the web server. On a custody-enabled database, future
+schema upgrades also run offline. The old binary cannot restart with a
+restricted connection because its startup always runs DDL.
+
+Use separate PostgreSQL 17 logins with no role-switching rights:
+
+- **Serving**: allow normal app operations, schema version reads and required
+  access to Console data. On `apps` grant insert/update only for ordinary
+  columns, never `application_iam`, `application_iam_hold`,
+  `application_iam_target` or `application_iam_plan`. Do not grant schema
+  creation, ownership, trigger control, hold table access or custody functions.
+- **Source custodian**: schema usage and execution only on
+  `console_begin_access_hold`, `console_pin_access_hold` and
+  `console_revoke_access_hold`. Use the Platform source-hold command, not
+  direct database writes. It verifies the target and sole owner, stores the
+  proof UID and records revocation intent before deleting the external proof.
+- **History importer**: use a separately authorized connection limited to the
+  reviewed source and the three migration state columns. No ownership,
+  custody functions, serving credentials or signing keys.
+
+An expired or uncertain hold still blocks changes. Reconcile the protected
+receipt and the exact external UID before resuming. A completed transfer
+cannot be undone by revoking a hold or starting an old Console.
+
 ### Check legacy access-request traffic before retiring a writer
 
 Each server process logs a `legacy_access_usage` baseline and a cumulative

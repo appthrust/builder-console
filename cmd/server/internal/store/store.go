@@ -14,24 +14,30 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Store owns the console's queries and schema over the shared transaction runner.
-type Store struct{ *pgstore.Store }
+type transactions interface {
+	Close() error
+	Do(context.Context, bool, func(*pgstore.Tx) error) error
+}
+
+// Store keeps the same writer lock for auto-migrated and externally owned databases.
+type Store struct{ transactions }
 type Tx struct {
 	*pgstore.Tx
 	DirectoryGroups []domain.Group
 	HydratePeople   func([]string) (map[string]domain.Person, error)
 }
 
-func Open(ctx context.Context, dsn string) (*Store, error) {
+// OpenForSourceCustody runs only in the offline owner process, never the web server.
+func OpenForSourceCustody(ctx context.Context, dsn string) (*Store, error) {
 	database, err := pgstore.Open(ctx, dsn, migrations, "console_schema_migrations")
 	if err != nil {
 		return nil, err
 	}
-	return &Store{Store: database}, nil
+	return &Store{transactions: database}, nil
 }
 
 func (s *Store) Do(ctx context.Context, write bool, fn func(*Tx) error) error {
-	return translate(s.Store.Do(ctx, write, func(tx *pgstore.Tx) error { return fn(&Tx{Tx: tx}) }))
+	return translate(s.transactions.Do(ctx, write, func(tx *pgstore.Tx) error { return fn(&Tx{Tx: tx}) }))
 }
 
 func translate(err error) error {
