@@ -117,16 +117,19 @@ func separateSourceCustody() bool {
 	if ids[0] == ids[1] {
 		return false
 	}
-	receipt, err := os.OpenFile("/dev/termination-log", os.O_WRONLY|os.O_TRUNC, 0)
+	receipt, err := os.OpenFile("/dev/termination-log", os.O_WRONLY, 0)
 	if err != nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	err = store.SeparateSourceCustody(ctx, os.Getenv("BUILDER_CONSOLE_SCHEMA_DATABASE_URL"), os.Getenv("BUILDER_CONSOLE_CUSTODY_PROJECT"),
-		os.Getenv("BUILDER_CONSOLE_CUSTODY_PRIMARY"), os.Getenv("BUILDER_CONSOLE_CUSTODY_REPLICA"))
+	message, err := store.SeparateSourceCustody(ctx, os.Getenv("BUILDER_CONSOLE_SCHEMA_DATABASE_URL"), os.Getenv("BUILDER_CONSOLE_CUSTODY_PROJECT"),
+		os.Getenv("BUILDER_CONSOLE_CUSTODY_PRIMARY"), os.Getenv("BUILDER_CONSOLE_CUSTODY_REPLICA"), ids)
 	if err == nil {
-		_, err = receipt.WriteString(ids[0].String() + ":" + ids[1].String() + ":separate-source-custody:ok")
+		err = receipt.Truncate(0)
+	}
+	if err == nil {
+		_, err = receipt.WriteString(message)
 	}
 	return receipt.Close() == nil && err == nil
 }

@@ -20,6 +20,7 @@ func TestCustodyOwnerTransport(t *testing.T) {
 	const project = "tenant"
 	dsn := "postgresql://app:" + strings.Repeat("a", 64) + "@builder-console-database-rw.tenant.svc:5432/app?sslmode=verify-full&sslrootcert=%2Ftrust%2Fca.crt"
 	const primary, replica = "10.1.0.8", "10.1.0.9"
+	ids := [2]uuid.UUID{uuid.New(), uuid.New()}
 	configs, err := custodyConfigs(dsn, project, primary, replica)
 	require.NoError(t, err)
 	for i, cfg := range configs {
@@ -32,8 +33,9 @@ func TestCustodyOwnerTransport(t *testing.T) {
 		{"", replica}, {primary, ""}, {primary, primary}, {primary, "127.0.0.1"}, {"8.8.8.8", replica},
 		{primary, "::ffff:10.1.0.9"}, {"10.1.0.8:5432", replica}, {primary, "10.1.0.9,10.1.0.10"},
 	} {
-		err := SeparateSourceCustody(t.Context(), dsn, project, invalid[0], invalid[1])
+		receipt, err := SeparateSourceCustody(t.Context(), dsn, project, invalid[0], invalid[1], ids)
 		require.ErrorIs(t, err, errCustodyOwner)
+		require.Empty(t, receipt)
 	}
 	for _, invalid := range []string{
 		strings.Replace(dsn, "verify-full", "require", 1),
@@ -44,8 +46,9 @@ func TestCustodyOwnerTransport(t *testing.T) {
 		strings.Replace(dsn, "app:", "console_web:", 1),
 		dsn + "&sslmode=disable", dsn + "&hostaddr=127.0.0.1", dsn + "&options=-crole%3Dpostgres",
 	} {
-		err := SeparateSourceCustody(t.Context(), invalid, project, primary, replica)
+		receipt, err := SeparateSourceCustody(t.Context(), invalid, project, primary, replica, ids)
 		require.ErrorIs(t, err, errCustodyOwner)
+		require.Empty(t, receipt)
 		require.NotContains(t, err.Error(), strings.Repeat("a", 64))
 	}
 }

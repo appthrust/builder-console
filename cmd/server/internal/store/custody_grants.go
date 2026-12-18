@@ -7,11 +7,13 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
@@ -69,13 +71,41 @@ func custodyConfigs(dsn, project, primary, replica string) ([2]pq.Config, error)
 // SeparateSourceCustody runs only in the offline Job, after the provider has
 // rotated the owner password. No runtime login or cluster administration is
 // needed to install, validate or replay the Console grants.
-func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica string) error {
+func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica string, ids [2]uuid.UUID) (string, error) {
 	configs, err := custodyConfigs(dsn, project, primary, replica)
 	if err != nil {
-		return err
+		return "", err
 	}
+	ca, err := os.Open(configs[0].SSLRootCert)
+	if err != nil {
+		return "", errCustodyTrust
+	}
+	defer ca.Close()
+	trust, err := readCustodyTrust(ca, ids)
+	if err != nil {
+		return "", err
+	}
+	if err := applySourceCustody(ctx, configs, project, primary, replica, trust); err != nil {
+		return "", err
+	}
+	if !trust.current() {
+		return "", errCustodyTrust
+	}
+	return trust.receipt, nil
+}
+
+func applySourceCustody(ctx context.Context, configs [2]pq.Config, project, primary, replica string, trust *custodyTrust) error {
+	// Give both verify-full handshakes the same parsed root. A projected
+	// volume can switch generations between two independent pq file reads.
+	key := uuid.NewString()
+	if err := pq.RegisterTLSConfig(key, trust.tlsConfig()); err != nil {
+		return errCustodyTrust
+	}
+	defer pq.RegisterTLSConfig(key, nil)
 	var nodes [2]*sql.Conn
 	for i, cfg := range configs {
+		cfg.SSLMode = pq.SSLMode("pqgo-" + key)
+		cfg.SSLRootCert = ""
 		connector, err := pq.NewConnectorConfig(cfg)
 		if err != nil {
 			return errCustodyOwner
@@ -110,6 +140,9 @@ func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica s
 	if err != nil {
 		return err
 	}
+	if !trust.current() {
+		return errCustodyTrust
+	}
 	if err := drainCustodyOwner(ctx, standby); err != nil {
 		return err
 	}
@@ -117,6 +150,9 @@ func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica s
 	// physical connection, not a pool handle that can silently reconnect.
 	if err := standby.Commit(); err != nil {
 		return err
+	}
+	if !trust.current() {
+		return errCustodyTrust
 	}
 	if err := installCustody(ctx, writer, project, issuer); err != nil {
 		return err
@@ -129,6 +165,9 @@ func SeparateSourceCustody(ctx context.Context, dsn, project, primary, replica s
 	}
 	if err := exclusiveCustodyOwner(ctx, writer); err != nil {
 		return err
+	}
+	if !trust.current() {
+		return errCustodyTrust
 	}
 	return writer.Commit()
 }
