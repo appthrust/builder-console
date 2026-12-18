@@ -187,5 +187,5 @@ func TestResolverDoesNotDowngradeInaccessibleBinding(t *testing.T) {
 	}
 	id, err := f.s.Resolve(t.Context(), f.c, "draft")
 	require.NoError(t, err)
-	require.Equal(t, f.a.Session.ID, id)
+	require.Equal(t, f.a.Session.ID, id.SessionID)
 }

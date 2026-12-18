@@ -64,7 +64,7 @@ function pageQuery(path: string, query: BuildListQuery): string {
 const writeHeaders = (write: BuildWrite) => ({ 'Idempotency-Key': write.key, 'If-Match': sessionETag(write.version) })
 
 function operation<I, D>(contract: ResponseContract<D>, request: (input: I) => ConsoleRequest): ConsoleOperationContract<I, D> {
-  return { ...contract, source: 'console', request }
+  return { ...contract, source: 'console', request: contract.method === 'GET' ? (input) => ({ ...request(input), cache: 'no-store' }) : request }
 }
 
 type Write<B> = { id: string; body: B; write: BuildWrite }

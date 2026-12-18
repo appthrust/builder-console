@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import type { ApplicationDraft, ApplicationDraftConversationTurn, ApplicationDraftCreationPlan } from '@appthrust/api-schema/platform-api'
 import { draftOf, readEachFirst, readFirst, turnOf } from '../../api/testing/build-domain'
+import { decodeResponse } from '../../api/boundary'
+import { getApplicationDraftContract } from '../../api/contracts/platform/build'
 import * as model from './messages'
 import * as questions from './questions'
 
@@ -352,9 +354,16 @@ describe('recreated workspace notice (APT-1264)', () => {
     const read = draftOf({ ...draft, conversationTurns: [again, switched], creationPlanGenerations: [replacing] })
     expect([...model.recreatingRecords([...read.conversationTurns, ...read.creationPlanGenerations])].map((record) => record.id)).toEqual(['turn-2', 'turn-3'])
   })
-  test('nothing is shown without the field (an older Platform) or for an empty one', () => {
+  test('nothing is shown when an older Platform omits the retired workspace', () => {
     expect(notices({ ...draft, conversationTurns: [earlier, later], creationPlanGenerations: [generation] })).toEqual([])
-    expect(notices({ ...draft, conversationTurns: [{ ...switched, replacedDevWorkspaceId: '' }] })).toEqual([])
+  })
+  test('an empty retired workspace is not an omission: the draft reader rejects it on turns and generations', () => {
+    for (const [field, record] of [['conversationTurns', switched], ['creationPlanGenerations', generation]] as const) {
+      const wire = { ...draft, [field]: [{ ...record, replacedDevWorkspaceId: '' }] }
+      expect(decodeResponse(getApplicationDraftContract, wire)).toMatchObject({
+        ok: false, error: { issues: [{ path: `/${field}/*/replacedDevWorkspaceId`, code: 'invalid_value' }] },
+      })
+    }
   })
   test('decisions read past it: the newest actionable message is the one before it', () => {
     // A device clock behind the server's sorts the server-timed notice after the local generation-limit notice.

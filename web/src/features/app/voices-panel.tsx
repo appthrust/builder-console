@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { commentsQuery, useMe } from '../../api/queries/console'
+import { capabilitiesOptions } from '../../api/queries/build'
+import { canImprove } from '../build/ai-access'
 import { copy, relativeTime } from '../../copy'
 import { isUnknownPerson, type AppComment, type BusinessApp } from '../../model/contracts/console'
 import { paths } from '../../routes/paths'
@@ -21,6 +23,8 @@ const SHOWN = 2
  */
 export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; projectId: string; stackId: string | undefined }) {
   const comments = useQuery(commentsQuery(app.id))
+  const access = useQuery({ ...capabilitiesOptions(projectId, stackId), enabled: !!stackId })
+  const allowed = app.permissions.maintain && access.isSuccess && canImprove(access.data)
   const { data: me } = useMe()
   const inbox = useInbox()
   const unread = inbox.items.find((item) => item.kind === 'feedback' && item.app.id === app.id)?.count ?? 0
@@ -80,7 +84,7 @@ export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; pro
                               <p className="mt-1 line-clamp-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
                             </div>
                           </div>
-                          {stackId ? (
+                          {stackId && allowed ? (
                             <Button size="sm" icon={<Sparkles />} className="self-start sm:shrink-0" onClick={() => setFixing(comment)}>
                               {text.maintainer.voicesFix}
                             </Button>
@@ -95,7 +99,7 @@ export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; pro
           </ResourceBoundary>
         </CardBody>
       </Card>
-      {stackId ? (
+      {stackId && allowed ? (
         <ImproveDialog
           app={app}
           stackId={stackId}

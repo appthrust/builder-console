@@ -48,7 +48,10 @@ func (a *API) NewAppConversation(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	return a.builds.Offered(r.Context(), domain.BuildScope{InstallationID: a.installationID, ProjectID: a.platform.ProjectID, OwnerIssuer: issuer, OwnerSubject: claims.Principal.Subject})
+	// Only the legacy engine needs a generic workspace. A scoped creator
+	// uses platform-v1 (the Platform's draft-owned conversation endpoints).
+	return a.builds.Offered(r.Context(), domain.BuildScope{InstallationID: a.installationID, ProjectID: a.platform.ProjectID, OwnerIssuer: issuer, OwnerSubject: claims.Principal.Subject}) &&
+		a.builds.Platform.AuthorizeLegacy(r.Context(), r.Header.Get("Authorization"), true) == nil
 }
 
 // This is claim extraction AFTER the existing authenticator has verified the
@@ -86,11 +89,22 @@ func (a *API) buildCallerAccess(s *request, authorize bool) (buildsession.Caller
 		return buildsession.Caller{}, err
 	}
 	caller := buildsession.Caller{Access: store.BuildAccess{Scope: domain.BuildScope{InstallationID: a.installationID, ProjectID: a.platform.ProjectID, OwnerIssuer: issuer, OwnerSubject: s.claims.Principal.Subject}, GroupIDs: s.effectiveGroupIDs}, PersonID: s.person.ID, Authorization: s.bearer}
-	// Never use the legacy client's cached role booleans as compute authority.
-	// This fresh action-set read runs once per request and fails closed.
 	if authorize {
-		if err := a.builds.Platform.Authorize(s.r.Context(), s.bearer, s.r.Method != "GET" && s.r.Method != "HEAD"); err != nil {
+		write := s.r.Method != http.MethodGet && s.r.Method != http.MethodHead
+		if err := a.builds.Platform.AuthorizeLegacy(s.r.Context(), s.bearer, write); err != nil {
 			return caller, err
+		}
+		// Read checks its own live draft, even for archived sessions. Check
+		// paths that can return a frozen receipt, a shared in-flight turn or
+		// a local revision before any of them can use the stored contents.
+		if s.r.PathValue("id") != "" && (write || s.r.PathValue("turnId") != "" || s.r.PathValue("revision") != "") {
+			id, err := buildID(s, "id")
+			if err != nil {
+				return caller, err
+			}
+			if err := a.builds.AuthorizeSession(s.r.Context(), caller, id, write); err != nil {
+				return caller, err
+			}
 		}
 	}
 	return caller, nil
@@ -497,6 +511,11 @@ func (a *API) createBuildSession(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
+	if result.Replay {
+		if err := a.builds.AuthorizeSession(s.r.Context(), c, result.Aggregate.Session.ID, true); err != nil {
+			return nil, 0, err
+		}
+	}
 	return a.sessionResponse(s, c, result, 202)
 }
 func (a *API) getBuildSession(s *request) (any, int, error) {
@@ -531,6 +550,10 @@ func (a *API) listBuildSessions(s *request) (any, int, error) {
 	for _, session := range page.Items {
 		aggregate, err := a.builds.Read(s.r.Context(), c, session.ID)
 		if err != nil {
+			var denied *buildsession.Failure
+			if errors.As(err, &denied) && denied.Status == http.StatusNotFound {
+				continue
+			}
 			return nil, 0, err
 		}
 		wire, err := a.buildSessionWire(s.r.Context(), c, aggregate, false)
@@ -550,12 +573,17 @@ func (a *API) resolveBuildSession(s *request) (any, int, error) {
 	if strings.TrimSpace(draft) == "" || len(draft) > 512 {
 		return nil, 0, httpx.Fail(400, "invalid_argument", "draftId is required")
 	}
-	id, err := a.builds.Resolve(s.r.Context(), c, draft)
+	resolved, err := a.builds.Resolve(s.r.Context(), c, draft)
 	if err != nil {
 		return nil, 0, err
 	}
-	if id != "" {
-		return BuildResolve{Engine: "console-v1", SessionID: &id}, 200, nil
+	if resolved.ImprovementStackID != "" {
+		if err := a.requireImprovement(s.r.Context(), s.claims, s.bearer, resolved.ImprovementStackID, true); err != nil {
+			return nil, 0, err
+		}
+	}
+	if resolved.SessionID != "" {
+		return BuildResolve{Engine: "console-v1", SessionID: &resolved.SessionID}, 200, nil
 	}
 	return BuildResolve{Engine: "platform-v1", DraftID: &draft}, 200, nil
 }

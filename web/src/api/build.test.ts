@@ -128,6 +128,22 @@ test('publish repair retries a real readiness response with the same HTTP idempo
   expect(requests.map((request) => request.headers.get('Idempotency-Key'))).toEqual([body.idempotencyKey, body.idempotencyKey])
 })
 
+test('draft capabilities use the exact target, and a scoped stop accepts only an empty 204', async () => {
+  const caps = { canCreate: true, canImprove: false, canProposeLegacy: false }
+  globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+    const request = input instanceof Request ? input : new Request(input)
+    requests.push(request)
+    return request.method === 'GET' ? Response.json(caps) : new Response(null, { status: 204 })
+  }) as unknown as typeof fetch
+  expect(await api.draftCapabilities('project-1', 'stack-1')).toEqual(caps)
+  expect(new URL(requests[0]!.url).searchParams.get('stackID')).toBe('stack-1')
+  expect(await api.stopImplementationRun('project-1', 'draft-1', 'run-1')).toBeUndefined()
+  expect(requests[1]!.method).toBe('POST')
+  expect(new URL(requests[1]!.url).pathname).toBe('/api/v1/projects/project-1/application-drafts/draft-1/implementation-runs/run-1/cancel')
+  globalThis.fetch = mock(async () => Response.json({ resource: { tasks: ['never cache this'] } }, { status: 202 })) as unknown as typeof fetch
+  await expect(api.stopImplementationRun('project-1', 'draft-1', 'run-1')).rejects.toThrow()
+})
+
 test('draft reads do not mutate or send idempotency keys', async () => {
   expect(await api.listDrafts('project-1')).toEqual({ data: [draftOf(draft)], unreadable: [] })
   expect(await api.getDraft('project-1', 'draft-1')).toEqual(draftOf(draft))
@@ -249,6 +265,19 @@ test('draft GET only exposes a load error after the initial request and all five
     expect(observer.getCurrentResult().data).toBeUndefined()
   } finally {
     unsubscribe()
+    cache.clear()
+  }
+})
+
+test('a coded 503 cannot leave a prior scoped conversation visible while authority is unavailable', async () => {
+  const cache = new QueryClient()
+  const options = buildDraftOptions('project-1', 'draft-1')
+  cache.setQueryData(options.queryKey, draftOf({ ...draft, scopedAI: true }))
+  globalThis.fetch = mock(async () => Response.json({ error: { code: 'service_unavailable', message: 'unavailable' } }, { status: 503 })) as unknown as typeof globalThis.fetch
+  try {
+    await expect(cache.fetchQuery({ ...options, retry: false })).rejects.toMatchObject({ status: 503 })
+    expect(cache.getQueryData(options.queryKey)).toBeUndefined()
+  } finally {
     cache.clear()
   }
 })

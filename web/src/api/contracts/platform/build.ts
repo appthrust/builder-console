@@ -12,6 +12,7 @@
 // may still have happened: callers read back, never resend).
 import {
   ApplicationDraft,
+  ApplicationDraftCapabilities,
   ApplicationDraftConversationTurn,
   ApplicationDraftConversationTurnKind,
   ApplicationDraftConversationTurnStatus,
@@ -24,6 +25,7 @@ import {
   ApplicationDraftCreationPlanGenerationStatus,
   ApplicationDraftCreationPlanValidation,
   DnsLabelName,
+  ApplicationDraftImplementationCancellationResponse,
   ApplicationDraftImplementationFailure,
   ApplicationDraftImplementationFailureReason,
   ApplicationDraftImplementationRun,
@@ -40,7 +42,7 @@ import {
   type BuildDraft, type BuildDraftList, type BuildExecution, type BuildExecutionStep, type BuildGeneration, type BuildTurn, type CreationPlanValidation, type DraftDeletion, type ImplementationRun, type ImplementationTask,
 } from '../../../model/contracts/build'
 import { absentMeansEmpty, appendResponseIssues, independentRows, openEnum, unreadableRowIssues, type ResponseIssue } from '../../boundary'
-import { platformContract } from '../define'
+import { platformContract, platformEmptyContract } from '../define'
 import { excelAnalysisReader, excelProgressReader, uiDesignReader } from './excel'
 import { creationApprovalReader, creationPlanReader } from './stored-plan'
 
@@ -67,23 +69,17 @@ export function openCanonical<K extends string>(canonical: { options: readonly K
 
 const DRAFT_OMITS = 'platform-api internal/api/dto_application_draft.go'
 
-// The retired workspace a turn or plan generation replaced (APT-1264): present only on the record that switched to a new
-// workspace. Restated here until the published api-schema carries it; an older Platform never sends it.
-const replacedDevWorkspaceId = z.string().optional()
-
 export const turnReader: z.ZodType<BuildTurn> = ApplicationDraftConversationTurn.extend({
   // A turn without `kind` predates the field and is a conversation turn (canonical default).
   kind: openCanonical(ApplicationDraftConversationTurnKind).default({ kind: 'known', value: 'conversation' }),
   status: openCanonical(ApplicationDraftConversationTurnStatus),
   excelProgress: excelProgressReader.optional(),
   uiDesign: uiDesignReader.optional(),
-  replacedDevWorkspaceId,
 })
 
 export const generationReader: z.ZodType<BuildGeneration> = ApplicationDraftCreationPlanGeneration.extend({
   status: openCanonical(ApplicationDraftCreationPlanGenerationStatus),
   stage: openCanonical(ApplicationDraftCreationPlanGeneration.shape.stage.unwrap()).optional(),
-  replacedDevWorkspaceId,
 })
 
 const stepReader: z.ZodType<BuildExecutionStep> = ApplicationDraftCreationExecutionStep.extend({
@@ -155,6 +151,14 @@ const resourceOf = <D>(reader: z.ZodType<D>) => z.object({ resource: reader }).t
 
 const DRAFTS = '/api/v1/projects/{projectId}/application-drafts'
 const DRAFT = `${DRAFTS}/{id}`
+
+export const draftCapabilitiesContract = platformContract({
+  operationId: 'platformApiGetApplicationDraftCapabilities',
+  method: 'GET',
+  routeTemplate: `${DRAFTS}/capabilities`,
+  successStatuses: [200],
+  reader: ApplicationDraftCapabilities,
+})
 
 export const getApplicationDraftContract = platformContract({
   operationId: 'platformApiGetApplicationDraft',
@@ -271,12 +275,22 @@ export const createImplementationRunContract = platformContract({
   reader: resourceOf(runReader),
 })
 
+/** A scoped stop must never feed the legacy cancellation resource back into a draft. */
+export const stopImplementationRunContract = platformEmptyContract({
+  operationId: 'platformApiCancelApplicationDraftImplementationRun',
+  method: 'POST',
+  routeTemplate: `${DRAFT}/implementation-runs/{runId}/cancel`,
+  successStatuses: [204],
+})
+
 export const cancelImplementationRunContract = platformContract({
   operationId: 'platformApiCancelApplicationDraftImplementationRun',
   method: 'POST',
   routeTemplate: `${DRAFT}/implementation-runs/{runId}/cancel`,
   successStatuses: [202],
-  reader: resourceOf(runReader),
+  // This operation uses oRPC detailed output because its scoped sibling has no body.
+  reader: ApplicationDraftImplementationCancellationResponse.options[0]
+    .extend({ body: resourceOf(runReader) }).transform(({ body }) => body),
 })
 
 /** Adding a workbook answers the draft with its new set and the added (or replayed) workbook's summary. */

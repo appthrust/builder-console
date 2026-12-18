@@ -27,6 +27,7 @@ import {
   buildSessionKeys, buildSessionOptions, buildTurnOptions, buildTurnsOptions, isObserving, receiveSession, receiveTurn, rereadSession, turnDecisionVersion,
 } from '../../api/queries/build-sessions'
 import { isSessionExpiredError, sessionExpiryStore } from '../../api/session-expiry'
+import { accessLost } from '../../api/queries/private-read'
 import { copy } from '../../copy'
 import type { BuildPublishInput, BuildPublishResult, BuildResolutionInput, BuildSession, BuildTurn, BuildTurnInput } from '../../model/contracts/console'
 import { readConsoleIntent, saveConsoleIntent, type ConsoleWriteIntent } from './console-session-state'
@@ -76,8 +77,9 @@ export function useConsoleBuildSession(sessionId: string, options: { api?: Build
   const client = useQueryClient()
   const query = useQuery(buildSessionOptions(sessionId, api))
   const turnsQuery = useQuery(buildTurnsOptions(sessionId, api))
-  const session = query.data
-  const activeTurnQuery = useQuery({ ...buildTurnOptions(sessionId, session?.activeTurnId, api), enabled: Boolean(session?.activeTurnId) })
+  const activeTurnQuery = useQuery({ ...buildTurnOptions(sessionId, query.data?.activeTurnId, api), enabled: Boolean(query.data?.activeTurnId) })
+  const hidden = accessLost(query.error) || accessLost(turnsQuery.error) || accessLost(activeTurnQuery.error)
+  const session = hidden ? undefined : query.data
   const activeTurn = session?.activeTurnId && activeTurnQuery.data?.id === session.activeTurnId ? activeTurnQuery.data : undefined
   const expired = useSelector(sessionExpiryStore)
   const [intent, setIntent] = useState(() => readConsoleIntent(sessionId, options.storage))
@@ -96,6 +98,10 @@ export function useConsoleBuildSession(sessionId: string, options: { api?: Build
     setIntent(next)
     saveConsoleIntent(sessionId, next, options.storage)
   }
+
+  useEffect(() => {
+    if (hidden && !expired && intentRef.current) keep(undefined)
+  }, [hidden, expired])
 
   async function dispatch(next: ConsoleWriteIntent): Promise<void> {
     switch (next.family) {
@@ -153,7 +159,7 @@ export function useConsoleBuildSession(sessionId: string, options: { api?: Build
   /** Starts a new intent unless a write is open, the session is unknown or sign-in has expired. */
   function start(build: (session: BuildSession) => ConsoleWriteIntent | undefined): boolean {
     const current = client.getQueryData<BuildSession>(buildSessionKeys.session(sessionId))
-    if (!current || inFlight.current || intentRef.current || sessionExpiryStore.state) return false
+    if (hidden || !current || inFlight.current || intentRef.current || sessionExpiryStore.state) return false
     if (current.lifecycle.kind === 'unknown' || current.nextAction.kind === 'unknown') return false
     const next = build(current)
     if (!next) return false

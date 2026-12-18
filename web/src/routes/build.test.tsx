@@ -9,6 +9,8 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { buildSessionsApi } from '../api/build-sessions'
+import { buildKeys } from '../api/queries/build'
+import { aiText } from '../features/build/ai-access'
 import { groupsContract } from '../api/contracts/console/groups'
 import { meContract } from '../api/contracts/console/me'
 import { consoleKeys } from '../api/queries/console'
@@ -109,6 +111,55 @@ async function legacyDraft() {
 }
 
 const draftReads = (draftId: string) => mock.count('GET', new RegExp(`/application-drafts/${draftId}$`))
+
+test('a scoped private plan never acquires a publish destination from the create catalog', async () => {
+  const draftId = await legacyDraft()
+  const path = `/api/v1/projects/commerce/application-drafts/${draftId}`
+  await mock.fetch(`${path}/creation-plan-generations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+  for (let i = 0; i < 4; i++) await mock.fetch('/api/v1/__mock/advance', { method: 'POST' })
+  await mock.fetch('/api/v1/__mock/stored-plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draftId, mode: 'unpublished' }) })
+  mock.rewrites.push({ method: 'GET', path: new RegExp(`${path}$`), once: false, body: (value) => ({ ...value, scopedAI: true }) })
+  const page = await open(draftId)
+  expect(page.textContent).toContain(aiText.privatePlan)
+  expect(mock.count('PATCH', new RegExp(`${path}$`))).toBe(0)
+})
+
+test('a database hold keeps a completed scoped implementation unpublished and prevents an automatic restart', async () => {
+  const id = await legacyDraft()
+  const path = `/api/v1/projects/commerce/application-drafts/${id}`
+  mock.rewrites.push({ method: 'GET', path: new RegExp(`${path}$`), once: false, body: (draft) => ({
+    ...draft, phase: 'created', scopedAI: true, holdReason: 'DatabaseMigrationPending',
+    createdApplicationId: 'mitsumori', createdApplicationStackId: 'mitsumori',
+    implementationRuns: [{
+      id: 'initial', status: 'succeeded', taskIds: ['first'], startedAt: '2026-11-13T00:00:00Z', devWorkspaceId: '',
+      tasks: [{ id: 'first', title: '見積一覧', status: 'done' }],
+    }],
+  }) })
+  const page = await open(id)
+  expect(page.textContent).toContain(aiText.hold.DatabaseMigrationPending)
+  expect(page.querySelector('[data-testid="build-state"] [data-status="live"]')).toBeNull()
+  expect(page.querySelector('[data-testid="build-outcome"]')).toBeNull()
+  expect(page.querySelector('#build-reply')).toBeNull()
+  expect(mock.requests.filter((request) => request.method !== 'GET')).toEqual([])
+})
+
+test('a denied refresh forgets the last conversation, not just the controls, and a saved tab cannot reopen it', async () => {
+  const id = await legacyDraft()
+  const path = new RegExp(`/application-drafts/${id}$`)
+  const page = await open(id)
+  const client = mounted[0]!.client
+  const key = buildKeys.draft('commerce', id)
+  expect(page.querySelector('[role="log"]')).not.toBeNull()
+  mock.rewrites.push({ method: 'GET', path, once: false, response: () => Response.json({ error: { code: 'not_found', message: 'hidden' } }, { status: 404 }) })
+  await act(async () => { await client.refetchQueries({ queryKey: key, exact: true }) })
+  await settle()
+  expect(page.querySelector('[role="log"]')).toBeNull()
+  expect(page.textContent).toContain(aiText.denied)
+  expect(client.getQueryData(key)).toBeUndefined()
+  expect(sessionStorage.getItem(`builder-console:build:${id}`)).toBeNull()
+  await act(async () => { await expect(loadBuildRoute(client, id)).rejects.toMatchObject({ isNotFound: true }) })
+  await settle()
+})
 
 test('a legacy draft opens with the legacy engine and its Platform conversation, as before', async () => {
   const draftId = await legacyDraft()

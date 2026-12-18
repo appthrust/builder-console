@@ -1,4 +1,5 @@
-import { notFound } from '@tanstack/react-router'
+import { notFound, useParams } from '@tanstack/react-router'
+import { StopRun } from './scoped-run'
 import { FileQuestion } from 'lucide-react'
 import { isPlatformNotFound } from '../../api/platform-error'
 import { useMe } from '../../api/queries/console'
@@ -19,7 +20,11 @@ export function notFoundOnDraft404(error: unknown): never {
 /** The build/improve route's not-found page for the signed-in person. */
 export function DraftNotFoundPage() {
   const me = useMe().data
-  return <div className="p-5"><DraftNotFound email={me.person.email} /></div>
+  const { draftId } = useParams({ strict: false })
+  return <div className="space-y-3 p-5">
+    <DraftNotFound email={me.person.email} />
+    {draftId ? <StopRun draftId={draftId} /> : null}
+  </div>
 }
 
 /**

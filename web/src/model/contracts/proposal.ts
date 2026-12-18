@@ -9,17 +9,16 @@
 // them unknown means the console cannot say what a review would approve, so it
 // offers no review write (features/proposals/model.ts `reviewGate`).
 import type {
+  SourceChangeProposal,
   SourceChangeProposalDecisionKind,
+  SourceChangeProposalDecisionRequest,
+  SourceChangeProposalDiffResponse,
   SourceChangeProposalPhase,
-  SourceChangeProposalTask,
-  SourceChangeSummary,
 } from '@appthrust/api-schema/platform-api'
 import type { OpenValue, Supported } from '../../api/boundary'
 
 export type ProposalPhase = SourceChangeProposalPhase
 export type ProposalDecisionKind = SourceChangeProposalDecisionKind
-export type ProposalTask = SourceChangeProposalTask
-export type ProposalChangeSummary = SourceChangeSummary
 
 /** A source revision; only Git commits are known to this console. */
 export type ProposalRevision = Supported<{ kind: 'GitCommit'; gitCommit: { sha: string } }, Record<string, never>>
@@ -34,39 +33,25 @@ export interface ProposalDecision {
   at: string
 }
 
-export interface Proposal {
-  id: string
-  projectId: string
-  applicationId: string
-  /** Principal subject of the proposer. */
-  proposer: string
-  /** Principal subjects allowed to decide; never empty. */
-  reviewers: string[]
-  title: string
-  summary: string
-  tasks: ProposalTask[]
+export type Proposal = Pick<SourceChangeProposal,
+  'id' | 'projectId' | 'applicationId' | 'proposer' | 'reviewers' | 'title' | 'summary' | 'tasks' |
+  'change' | 'originDraftId' | 'previewWorkspaceId' | 'updatedAt' | 'scopedAI' | 'canDecide' | 'holdReason'
+> & {
   base: ProposalRevision
   head: ProposalRef
   headRevision?: ProposalRevision
-  change?: ProposalChangeSummary
   phase: OpenValue<ProposalPhase>
-  originDraftId?: string
-  previewWorkspaceId?: string
   decisions: ProposalDecision[]
-  updatedAt: string
 }
 
 export type ProposalList = { data: Proposal[] }
 
 /** The bounded unified diff; `truncated` says it is not the full patch. */
-export interface ProposalDiff {
-  summary: ProposalChangeSummary
-  unifiedDiff: string
-  truncated: boolean
-}
+export type ProposalDiff = SourceChangeProposalDiffResponse
+export type ViewedRevisions = Pick<ProposalDiff, 'viewedHeadSHA' | 'viewedBaseSHA'>
 
 /** A reviewer's decision as the console sends it (the server assigns actor and time). */
-export type ProposalDecisionCommand = { decision: ProposalDecisionKind; comment?: string }
+export type ProposalDecisionCommand = SourceChangeProposalDecisionRequest
 
 /** The list filters the console asks for. */
 export type ProposalListFilters = { applicationId?: string; phase?: ProposalPhase; reviewer?: 'me'; proposer?: 'me' }

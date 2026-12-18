@@ -11,6 +11,11 @@ export const textEn: typeof textJa = {
   comment: 'What needs changing?', commentHelp: 'These comments will guide the next changes.',
   feedback: 'Reviewer comments', continue: 'Continue improving', back: 'Back to the app',
   phaseUnknown: 'Status unknown',
+  viewFirst: 'Open the detailed changes to review what will be applied.',
+  reviewStale: 'The proposal or its destination changed. Review the latest changes again.',
+  reviewerRequired: 'No reviewer is available. Ask another administrator who can apply changes to review this proposal.',
+  reinspection: 'The changes must pass another check before they can be applied.',
+  appliedToSource: 'Applied to the code',
   unsupported: 'This proposal holds something this screen cannot handle yet. It cannot be applied, sent back or declined here.',
   phase: {
     Drafting: 'Preparing', Proposed: 'Awaiting review', ChangesRequested: 'Changes requested', Accepted: 'Apply requested',

@@ -98,6 +98,7 @@ import {
   type Application,
   type ApplicationBranchComponentConfigEntry,
   type ApplicationDraft,
+  type ApplicationDraftCapabilities,
   type ApplicationDraftConversationTurn,
   type ApplicationDraftImplementationFailure,
   ApplicationDraftImplementationFailureReason,
@@ -2145,6 +2146,9 @@ const routes: MockRoute[] = [
     },
   ],
   ['GET', new RegExp(`^${P}/application-drafts/creation-tools$`), () => json(creationTools())],
+  ['GET', new RegExp(`^${P}/application-drafts/capabilities$`), () => json({
+    canCreate: false, canImprove: false, canProposeLegacy: mockLifecycleAccess().canCreateApps,
+  } satisfies ApplicationDraftCapabilities)],
   ['GET', new RegExp(`^${P}/source-change-proposals$`), (m, _request, url) => {
     const filters = url.searchParams
     return json(list([...state.proposals.values()].filter((proposal) =>

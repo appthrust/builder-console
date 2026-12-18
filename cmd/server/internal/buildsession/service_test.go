@@ -70,7 +70,7 @@ func (p *servicePlatform) answer(kind string) error {
 	}
 	return nil
 }
-func (p *servicePlatform) Authorize(ctx context.Context, b string, w bool) error {
+func (p *servicePlatform) AuthorizeLegacy(ctx context.Context, b string, w bool) error {
 	p.call("access", b, "", w)
 	return nil
 }
@@ -462,7 +462,7 @@ func TestMissingCapabilitiesRetainAttributionAndCloseOffer(t *testing.T) {
 	require.False(t, f.s.Offered(t.Context(), f.c.Access.Scope))
 	id, err := f.s.Resolve(t.Context(), f.c, "draft")
 	require.NoError(t, err)
-	require.Equal(t, f.a.Session.ID, id)
+	require.Equal(t, f.a.Session.ID, id.SessionID)
 	for _, call := range f.p.calls {
 		require.NotContains(t, call.kind, "delete")
 	}

@@ -31,6 +31,8 @@ afterEach(async () => {
 })
 
 function spies(existing: ApplicationDraft[] = []) {
+  const access = spyOn(api, 'draftCapabilities').mockResolvedValue({ canCreate: false, canImprove: false, canProposeLegacy: true })
+  cleanups.push(() => access.mockRestore())
   const create = spyOn(api, 'createDraft').mockImplementation(async (_projectId, input) => draftOf(wire({ intent: input.intent })))
   const list = spyOn(api, 'listDrafts').mockResolvedValue({ data: existing.map(draftOf), unreadable: [] })
   const turn = spyOn(api, 'createTurn').mockImplementation(async (_projectId, _draftId, payload) => turnOf({ id: 'turn-1', kind: 'conversation', userMessage: payload.message, status: 'pending', startedAt: at, devWorkspaceId: 'workspace' }))

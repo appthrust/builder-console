@@ -303,6 +303,20 @@ of `go test ./cmd/server/... -count=1`, rather than excluding startup tests.
 
 
 
+## AI development access
+
+Install the Platform version that enforces scoped drafts before this Console.
+Keep that version in place even when pausing new drafts. Creating a scoped
+draft uses the Platform conversation engine. Improving an existing app requires
+both Console maintenance access and Platform development access to that app.
+Changing the Console assignment does not change the Platform grant. An Editor
+with proposal access can still use the existing proposal flow.
+
+When access is revoked the author can stop an active run without opening its
+contents. Reviewers must reopen a diff if either the proposal or the target
+branch has changed. An approved change may still be waiting for a database
+administrator; approval does not imply deployment.
+
 ## NEW-APP conversation server
 
 The S4 server is in `cmd/server/internal/buildsession`. It is separate from

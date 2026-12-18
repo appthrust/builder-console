@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -26,6 +25,8 @@ func (a *API) ConfigureConsoleAuthority(platform *buildsession.Client) {
 
 type authorityRoute struct {
 	required, databaseID, componentID, applicationID, branchID string
+	collection, id                                             string
+	detail                                                     bool
 }
 
 // These paths are the Platform operations used by the app panels and data API.
@@ -43,9 +44,6 @@ func consoleRoute(method, path, projectID string) authorityRoute {
 		return authorityRoute{}
 	}
 	parts = parts[5:]
-	if method == http.MethodPost && len(parts) == 1 && parts[0] == "application-drafts" {
-		return authorityRoute{required: "propose"}
-	}
 	read := method == http.MethodGet || method == http.MethodHead
 	if len(parts) >= 3 && parts[0] == "databases" {
 		data := len(parts) == 3 && method == http.MethodPost &&
@@ -97,7 +95,20 @@ func requireCapability(actor domain.Actor, app domain.App, required string) erro
 // proxy. The Platform still enforces project authority and proposal lifecycle.
 func WithConsoleAuthority(next http.Handler, projectID string, current func() *API) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		route := consoleRoute(r.Method, r.URL.EscapedPath(), projectID)
+		route := aiRoute(r.Method, r.URL.Path, projectID)
+		if route.collection != "" {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				r.Header.Del("If-None-Match")
+				r.Header.Del("If-Modified-Since")
+			}
+			if route.required == "other-project" {
+				writeAuthorityError(w, r, httpx.NotFound())
+				return
+			}
+		} else {
+			route = consoleRoute(r.Method, r.URL.EscapedPath(), projectID)
+		}
 		if route.required == "" {
 			next.ServeHTTP(w, r)
 			return
@@ -112,12 +123,12 @@ func WithConsoleAuthority(next http.Handler, projectID string, current func() *A
 				writeAuthorityError(w, r, httpx.Invalid("Request body exceeds the size limit"))
 				return
 			}
-			var kind string
-			if json.Unmarshal(payload, &body) == nil {
-				_ = json.Unmarshal(body["kind"], &kind)
-				_ = json.Unmarshal(body["applicationStackId"], &stackID)
+			body, stackID, err = parseImprovement(payload)
+			if err != nil {
+				writeAuthorityError(w, r, err)
+				return
 			}
-			if kind != "improvement" {
+			if body == nil {
 				r.Body = io.NopCloser(bytes.NewReader(payload))
 				next.ServeHTTP(w, r)
 				return
@@ -141,28 +152,21 @@ func WithConsoleAuthority(next http.Handler, projectID string, current func() *A
 			}
 			return
 		}
-		err = a.withRequest(ctx, claims, bearer, false, true, false, true, func(s *request) error {
-			s.bearer = r.Header.Get("Authorization")
-			if route.required != "propose" {
+		switch route.required {
+		case "propose":
+			err = a.admitImprovement(ctx, claims, r, stackID, body)
+		case "ai":
+			var served bool
+			served, err = a.authorizeAIResource(ctx, claims, r, w, route)
+			if served {
+				return
+			}
+		default:
+			err = a.withRequest(ctx, claims, bearer, false, true, false, true, func(s *request) error {
+				s.bearer = r.Header.Get("Authorization")
 				return a.authorizePlatformResource(ctx, s, route)
-			}
-			app, err := s.tx.AppByStackID(stackID)
-			if errors.Is(err, sql.ErrNoRows) {
-				return httpx.Forbidden()
-			}
-			if err != nil {
-				return err
-			}
-			if err := requireCapability(s.actor, app, "propose"); err != nil {
-				return err
-			}
-			reviewers := ownerSubjects(app.Owners)
-			if len(reviewers) == 0 {
-				return httpx.Fail(412, "reviewers_unavailable", "An app owner must sign in before a proposal can be created")
-			}
-			body["reviewers"], err = json.Marshal(reviewers)
-			return err
-		})
+			})
+		}
 		if err != nil {
 			writeAuthorityError(w, r, directoryError(err))
 			return

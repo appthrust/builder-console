@@ -43,6 +43,7 @@ func TestConsoleAuthorityProxy(t *testing.T) {
 	require.JSONEq(t, `{"error":{"code":"console_store_unavailable","message":"The console database is not available"}}`, unavailable.Body.String())
 	require.Nil(t, received)
 	current = h.server.Config.Handler.(*API)
+	installAIPlatform(t, current, &aiPlatform{legacy: true})
 	for _, kind := range []string{"improvement", "creation"} {
 		body := []byte(`{"kind":"` + kind + `","applicationStackId":"quotes","intent":"Filter quotes","reviewers":["attacker"]}`)
 		r := httptest.NewRequest(http.MethodPost, "/api/v1/projects/pj-test/application-drafts", bytes.NewReader(body))
@@ -54,6 +55,7 @@ func TestConsoleAuthorityProxy(t *testing.T) {
 		want := "attacker"
 		if kind == "improvement" {
 			want = "editor"
+			require.Equal(t, "true", r.Header.Get("X-AppThrust-Require-Legacy"))
 		}
 		require.Equal(t, []any{want}, received["reviewers"])
 		require.Equal(t, "Filter quotes", received["intent"])
@@ -101,8 +103,6 @@ func TestConsoleAuthorityDecisions(t *testing.T) {
 
 func TestConsoleAuthorityRoutes(t *testing.T) {
 	for _, tc := range []struct{ method, path, permission string }{
-		{"POST", "application-drafts", "propose"},
-		{"POST", "%61pplication-drafts", "propose"},
 		{"GET", "databases/db/tables/public/table/rows", "data"},
 		{"HEAD", "databases/db/tables/public/table/rows", "data"},
 		{"POST", "databases/db/tables/public/table/rows", "data"},
@@ -126,7 +126,6 @@ func TestConsoleAuthorityRoutes(t *testing.T) {
 		{"GET", "components/web/logs", "maintain"},
 		{"HEAD", "components/web/logs", "maintain"},
 		{"POST", "applications/app/branches/production/components/web/rollback", "maintain"},
-		{"GET", "application-drafts", ""},
 		{"GET", "databases/db/schema/tables", ""},
 		{"GET", "databases/db/changes/unknown", ""},
 		{"POST", "databases/db/changes/change/unknown", ""},

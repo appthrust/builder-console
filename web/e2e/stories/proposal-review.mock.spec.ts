@@ -1,5 +1,5 @@
 import type { APIRequestContext, Route } from '@playwright/test'
-import { test, expect, seed, type MockControl } from '../support/fixtures'
+import { captureWrite, test, expect, seed, type MockControl } from '../support/fixtures'
 
 // An owner reviews an improvement proposal (console wire-boundary design §5,
 // §6, X5): the proposal opens with its tasks, proposer and reviewers; a
@@ -34,6 +34,38 @@ test.describe('proposal review @proposal-review', () => {
   // `route.fetch` when the test body returns would fail the test as "Test ended".
   test.afterEach(async ({ page }) => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
+  })
+
+  test('a scoped reviewer must reopen the diff when only the base changes and submits exactly that pair @mock @story', async ({ page, request, mock }, testInfo) => {
+    const proposal = await propose(request, mock)
+    const path = `${project}/source-change-proposals/${proposal.id}`
+    const original = await (await request.get(path)).json()
+    const diff = await (await request.get(`${path}/diff`)).json()
+    const viewedHeadSHA = original.headRevision.gitCommit.sha as string
+    let viewedBaseSHA = original.base.gitCommit.sha as string
+    const changed = 'c'.repeat(40)
+    await page.route(`**${path}`, (route) => route.fulfill({ json: {
+      ...original, scopedAI: true, canDecide: true, base: { kind: 'GitCommit', gitCommit: { sha: viewedBaseSHA } },
+    } }))
+    await page.route(`**${path}/diff`, (route) => route.fulfill({ json: {
+      ...diff, unifiedDiff: viewedBaseSHA === changed ? '+updated line' : '+original line', viewedHeadSHA, viewedBaseSHA,
+    } }))
+    await page.goto(`/-/proposals/${proposal.id}`)
+    const accept = page.getByRole('button', { name: '反映する', exact: true })
+    const summary = page.getByText('詳しい変更を見る', { exact: true })
+    await expect(accept).toBeDisabled()
+    await summary.click()
+    await expect(page.getByText('+original line')).toBeVisible()
+    await expect(accept).toBeEnabled()
+    viewedBaseSHA = changed
+    await expect(page.getByText('+original line')).toHaveCount(0, { timeout: 10_000 })
+    await expect(accept).toBeDisabled()
+    await summary.click()
+    await expect(page.getByText('+updated line')).toBeVisible()
+    await expect(accept).toBeEnabled()
+    await page.screenshot({ path: testInfo.outputPath('scoped-review.png'), fullPage: true })
+    const approval = await captureWrite(page, 'POST', `${path}/decisions`, () => accept.click())
+    expect(approval.body).toEqual({ decision: 'Accept', viewedHeadSHA, viewedBaseSHA: changed })
   })
 
   test('an owner opens the proposal; a revision kind this console does not know disables every decision with the fixed explanation @mock @story', async ({ page, request, mock }, testInfo) => {

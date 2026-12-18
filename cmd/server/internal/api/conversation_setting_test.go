@@ -95,6 +95,9 @@ func TestConversationSettingChangesCreationWithoutRestart(t *testing.T) {
 	const settings = "/api/console/admin/conversation"
 	const input = `{"kind":"new-app","groupId":"group-builders","intent":"Track requests","locale":"en"}`
 	offered := func(subject string) bool {
+		previous := f.bearer
+		f.bearer = buildBearer(subject)
+		defer func() { f.bearer = previous }()
 		r := httptest.NewRequest("GET", "/config", nil)
 		r.Header.Set("Authorization", buildBearer(subject))
 		return f.api.NewAppConversation(r)

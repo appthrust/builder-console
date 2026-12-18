@@ -15,6 +15,7 @@ import type { OpenValue } from '../boundary'
 import { buildSessionsApi, type BuildSessionsApi } from '../build-sessions'
 import { ConsoleApiError } from '../console'
 import { sessionExpiryStore } from '../session-expiry'
+import { privateRead, privateReads } from './private-read'
 import type { BuildSession, BuildTurn } from '../../model/contracts/console'
 
 export const buildSessionKeys = {
@@ -84,7 +85,14 @@ function pollInterval<T>(observe: (data: T) => { nextAction: NextAction; pollAft
     const { data, dataUpdatedAt, errorUpdateCount, error } = query.state
     const target = data === undefined ? undefined : observe(data)
     // Sign-in expired: every read would fail before the network; the full-page sign-in starts over.
-    if (!target || sessionExpiryStore.state) return false
+    if (sessionExpiryStore.state) return false
+    if (!target) {
+      // Authority could not be checked. Retry on the server's schedule without retaining any session content.
+      if (!(error instanceof ConsoleApiError) || error.status !== 503) return false
+      const failures = Math.max(1, errorUpdateCount - (tracks.get(query)?.errorsAtData ?? 0))
+      const backoff = ERROR_BACKOFF_MS[Math.min(failures, ERROR_BACKOFF_MS.length) - 1]!
+      return boundedRetryAfter(error.retryAfterMs, backoff)
+    }
     const now = Date.now()
     const previous = tracks.get(query)
     const track: PollTrack = !previous || previous.phase !== target.phase
@@ -149,7 +157,8 @@ export function buildResolveOptions(draftId: string, api: BuildSessionsApi = bui
 export function buildSessionOptions(sessionId: string, api: BuildSessionsApi = buildSessionsApi) {
   return queryOptions({
     queryKey: buildSessionKeys.session(sessionId),
-    queryFn: sessionId ? () => api.get(sessionId) : skipToken,
+    ...privateReads,
+    queryFn: sessionId ? (ctx) => privateRead(ctx, () => api.get(sessionId)) : skipToken,
     retry: false,
     structuralSharing: newerSession,
     refetchIntervalInBackground: true,
@@ -162,7 +171,8 @@ export function buildSessionOptions(sessionId: string, api: BuildSessionsApi = b
 export function buildTurnsOptions(sessionId: string, api: BuildSessionsApi = buildSessionsApi) {
   return queryOptions({
     queryKey: buildSessionKeys.turns(sessionId),
-    queryFn: sessionId ? () => api.allTurns(sessionId) : skipToken,
+    ...privateReads,
+    queryFn: sessionId ? (ctx) => privateRead(ctx, () => api.allTurns(sessionId)) : skipToken,
     retry: false,
     structuralSharing: mergeTurns,
     refetchInterval: false,
@@ -172,7 +182,8 @@ export function buildTurnsOptions(sessionId: string, api: BuildSessionsApi = bui
 export function buildTurnOptions(sessionId: string, turnId: string | undefined, api: BuildSessionsApi = buildSessionsApi) {
   return queryOptions({
     queryKey: buildSessionKeys.turn(sessionId, turnId ?? ''),
-    queryFn: sessionId && turnId ? () => api.getTurn(sessionId, turnId) : skipToken,
+    ...privateReads,
+    queryFn: sessionId && turnId ? (ctx) => privateRead(ctx, () => api.getTurn(sessionId, turnId)) : skipToken,
     retry: false,
     structuralSharing: newerTurn,
     refetchIntervalInBackground: true,

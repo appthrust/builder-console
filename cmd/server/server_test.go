@@ -22,6 +22,7 @@ import (
 	platform "github.com/appthrust/appserver-go/appserver/platformclient"
 	"github.com/appthrust/appserver-go/appserver/platformenv"
 	"github.com/appthrust/builder-console/cmd/server/internal/api"
+	"github.com/appthrust/builder-console/cmd/server/internal/buildsession"
 )
 
 func testHandler(t *testing.T, upstream string) http.Handler {
@@ -257,6 +258,10 @@ func TestProxyStreamNDJSON(t *testing.T) {
 		t.Run(strconv.FormatBool(knownLength), func(t *testing.T) {
 			continueStream := make(chan struct{})
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/v1/projects/pj-demo/dev-workspaces/devws-a" {
+					writeJSON(w, 200, map[string]string{"id": "devws-a", "projectId": "pj-demo"})
+					return
+				}
 				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/projects/pj-demo/dev-workspaces/devws-a/codex/api/tasks" {
 					t.Errorf("unexpected task request: %s %s", r.Method, r.URL.Path)
 				}
@@ -274,17 +279,32 @@ func TestProxyStreamNDJSON(t *testing.T) {
 				_, _ = io.WriteString(w, last)
 			}))
 			defer upstream.Close()
-			console := httptest.NewServer(testHandler(t, upstream.URL))
+			auth, err := identity.New(identity.Trust{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := buildsession.NewClient(upstream.URL, "pj-demo", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			service := api.New(nil, auth, platform.New(upstream.URL, "pj-demo"), nil, "")
+			service.ConfigureConsoleAuthority(client)
+			handler, err := newHandler(t.TempDir(), upstream.URL, "pj-demo", service, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			console := httptest.NewServer(handler)
 			defer console.Close()
 			r, err := http.NewRequest(http.MethodPost, console.URL+"/api/v1/projects/pj-demo/dev-workspaces/devws-a/codex/api/tasks", strings.NewReader(`{"prompt":"implement"}`))
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.Header.Set("Authorization", "Bearer test")
+			token := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`)) + "." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"editor","email":"editor@example.test"}`)) + "."
+			r.Header.Set("Authorization", "Bearer "+token)
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Accept", "application/x-ndjson")
-			client := &http.Client{Timeout: 3 * time.Second}
-			response, err := client.Do(r)
+			streamClient := &http.Client{Timeout: 3 * time.Second}
+			response, err := streamClient.Do(r)
 			if err != nil {
 				t.Fatal(err)
 			}

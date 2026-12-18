@@ -119,7 +119,7 @@ export function ArtifactPane({ draft, spec, proposal, stage, progress, implement
     ? implementationCopy.previewDatabase(Boolean(draft.source))
     : undefined
   const implementing = previewDatabaseReset.busy || implementation.phase === 'starting-workspace' || implementation.phase === 'running' || implementation.phase === 'pushing'
-  const previewDatabase = databaseStatus && databaseStatus !== 'none'
+  const previewDatabase = !draft.scopedAI && databaseStatus && databaseStatus !== 'none'
     ? { status: databaseStatus, excel: Boolean(draft.source), busy: implementing, pending: previewDatabaseReset.pending, error: previewDatabaseReset.error, onReset: previewDatabaseReset.reset, onConfirm: previewDatabaseReset.confirm }
     : undefined
   const progressFailure = !built && failure && progress?.title === failure.title ? failure : undefined
@@ -142,10 +142,10 @@ export function ArtifactPane({ draft, spec, proposal, stage, progress, implement
     </Notice> : null}
     {shareStep}
     {stage === 'publish' && url ? <PublishCard url={url} shareText={shareText} published /> : null}
-    {built ? <ImplementPanel state={implementation} preparation={progress} released={Boolean(url)} published={Boolean(draft.publishedAt)} changeByReply={changeByReply} previewNotice={previewNotice} previewDatabase={previewDatabase} onOpenPreview={onOpenPreview} onRetry={onRetry} onSkipTask={onSkipTask} onConfirm={onConfirm} /> : null}
+    {built && !draft.holdReason ? <ImplementPanel state={implementation} preparation={progress} released={Boolean(url)} published={Boolean(draft.publishedAt)} changeByReply={changeByReply} previewNotice={previewNotice} previewDatabase={previewDatabase} onOpenPreview={onOpenPreview} onRetry={onRetry} onSkipTask={draft.scopedAI ? undefined : onSkipTask} onConfirm={onConfirm} /> : null}
     {built ? databaseChanges : null}
     {stage === 'build' && url ? <PublishCard url={url} shareText={shareText} /> : null}
-    {built && !url ? <p className="text-xs text-stone-500">{text.artifact.waitingForApp}</p> : null}
+    {built && !url && !draft.scopedAI ? <p className="text-xs text-stone-500">{text.artifact.waitingForApp}</p> : null}
     {built ? specCard : null}
     <Disclosure title={text.artifact.advanced}>
       <div className="space-y-4 break-all text-xs text-stone-600">

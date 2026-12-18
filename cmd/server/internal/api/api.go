@@ -243,17 +243,25 @@ func (a *API) routeHandlerMode(mutation, needsRoles, transactional, fresh bool, 
 // route's degraded-platform and non-member behavior. fresh resolves the same
 // uncached Directory view as build sessions before opening the transaction.
 func (a *API) withRequest(ctx context.Context, claims identity.Identity, bearer string, mutation, needsRoles, me, fresh bool, handler func(*request) error) error {
-	return a.withResolvedRequest(ctx, claims, bearer, needsRoles, me, fresh, func(state *request) error {
+	return a.withResolvedRequest(ctx, claims, bearer, needsRoles, me, fresh, a.inTransaction(ctx, mutation, handler))
+}
+
+func (a *API) inTransaction(ctx context.Context, mutation bool, handler func(*request) error) func(*request) error {
+	return func(state *request) error {
 		return directoryError(a.store.Do(ctx, mutation, func(tx *store.Tx) error {
 			state.tx = tx
 			tx.DirectoryGroups = state.groups
 			tx.HydratePeople = state.directory.People
 			return handler(state)
 		}))
-	})
+	}
 }
 
 func (a *API) withResolvedRequest(ctx context.Context, claims identity.Identity, bearer string, needsRoles, me, fresh bool, handler func(*request) error) error {
+	return a.resolveWithClient(ctx, claims, bearer, a.platform, needsRoles, me, fresh, handler)
+}
+
+func (a *API) resolveWithClient(ctx context.Context, claims identity.Identity, bearer string, client *platform.Client, needsRoles, me, fresh bool, handler func(*request) error) error {
 	view := a.directory
 	if fresh {
 		view = directoryview.New(a.links)
@@ -277,7 +285,7 @@ func (a *API) withResolvedRequest(ctx context.Context, claims identity.Identity,
 		return directoryError(err)
 	}
 	if needsRoles {
-		state.access, err = a.platform.Access(ctx, claims.Principal.Subject, bearer)
+		state.access, err = client.Access(ctx, claims.Principal.Subject, bearer)
 		if err != nil {
 			if me {
 				state.platformUnavailable = true

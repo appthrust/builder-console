@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { proposalOf, proposalWire } from '../../api/testing/proposal-domain'
 import { isProductLanguage } from '../../model/build/wording'
-import { improvementAdmitted, proposalTerminal, proposalWaiting, requestedChanges, reviewGate } from './model'
+import { improvementAdmitted, proposalTerminal, proposalWaiting, requestedChanges, reviewGate, viewedRevisions } from './model'
 import { textJa } from './copy'
 import { textEn } from './copy.en'
 
@@ -25,6 +25,21 @@ test('review authority uses the principal subject, and only a known Proposed adm
   expect(reviewGate(proposal(), 'proposer')).toBe('none')
   expect(reviewGate(proposal({ phase: 'Applying' }), 'owner')).toBe('none')
   expect(reviewGate(proposal({ reviewers: ['proposer'] }), 'proposer')).toBe('review')
+})
+
+test('scoped decisions require another currently eligible reviewer and the exact diff pair', () => {
+  const scoped = { scopedAI: true, canDecide: true }
+  const item = proposal(scoped)
+  expect(reviewGate(item, 'owner')).toBe('review')
+  expect(reviewGate(proposal({ scopedAI: true }), 'owner')).toBe('none')
+  expect(reviewGate(proposal({ ...scoped, reviewers: ['proposer'] }), 'proposer')).toBe('none')
+  expect(reviewGate(proposal({ ...scoped, holdReason: 'ReinspectionRequired' }), 'owner')).toBe('none')
+  const pair = { viewedHeadSHA: 'b'.repeat(40), viewedBaseSHA: 'a'.repeat(40) }
+  expect(viewedRevisions(item, pair)).toEqual(pair)
+  expect(viewedRevisions(item, { ...pair, viewedBaseSHA: 'c'.repeat(40) })).toBeUndefined()
+  expect(viewedRevisions(item, { ...pair, viewedHeadSHA: 'c'.repeat(40) })).toBeUndefined()
+  expect(viewedRevisions(item, {})).toBeUndefined()
+  expect(viewedRevisions(proposal(), pair)).toBeUndefined()
 })
 
 test('an unknown phase, decision or revision kind never admits a review write, and only for a reviewer is it explained', () => {

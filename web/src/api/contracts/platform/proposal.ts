@@ -53,6 +53,7 @@ export const decisionReader: z.ZodType<ProposalDecision> = SourceChangeProposalD
 export const proposalReader: z.ZodType<Proposal> = SourceChangeProposal.pick({
   id: true, projectId: true, applicationId: true, proposer: true, reviewers: true, title: true, summary: true, tasks: true,
   change: true, originDraftId: true, previewWorkspaceId: true, updatedAt: true,
+  scopedAI: true, canDecide: true, holdReason: true,
 }).extend({
   base: revisionReader,
   head: refReader,

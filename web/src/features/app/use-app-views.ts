@@ -5,7 +5,7 @@ import { useApplicationReleases, useProjectReadModels } from '../../api/queries/
 import { useSourceRepositories } from '../../api/queries/catalog'
 import { draftsOptions } from '../../api/queries/build'
 import { applicationForStack, deriveAppView, stackForApplication, type AppView, type ConsoleAppsInput } from '../../model/app'
-import { jobState } from '../../model/contracts/build'
+import { isOneOf, jobState } from '../../model/contracts/build'
 import type { AppStack } from '../../model/contracts/app'
 import type { BusinessApp } from '../../model/contracts/console'
 import { isSourceBuildFailed } from './platform'
@@ -14,6 +14,7 @@ import { isImprovementDraft } from '../../model/improve'
 import { readCreateSession } from '../create/persistence'
 import { readBuildSession } from '../build/session'
 import { readConsoleCreation } from '../build/console-session-state'
+import { aiText } from '../build/ai-access'
 
 export interface AppViews {
   /** Status word + second line for one BusinessApp, joined to the platform by `stackId`. */
@@ -106,6 +107,16 @@ export function useAppViews(projectId: string): AppViews {
         progress: session?.progress,
         reason: session?.failure?.message,
       }, build)
+      const hold = application && drafts.data?.data.find((item) => item.createdApplicationId === application.id && item.holdReason)?.holdReason
+      if (hold && !unreadableBuild) {
+        const reason = aiText.hold[hold]
+        return { ...view, status: 'deploying', text: reason, second: reason, label: copy.status.deploying, url: undefined,
+          platform: view.platform && { ...view.platform, status: 'deploying', statusText: reason, url: undefined } }
+      }
+      // A private initial build can finish without a public release. Further work starts a proposal.
+      if (!unreadableBuild && draft?.scopedAI && isOneOf(build?.run?.status, 'succeeded') && build?.tasks?.some((task) => isOneOf(task.status, 'done')) && build.tasks.every((task) => isOneOf(task.status, 'done', 'skipped'))) {
+        return { ...view, build: { draftId: draft.id, phase: 'done' } }
+      }
       if (!unreadableBuild) return view
       // Unknown is unknown: no secondary build notice speaks for an app whose creating draft cannot be read.
       const { latestBuildFailed: _latest, ...known } = view

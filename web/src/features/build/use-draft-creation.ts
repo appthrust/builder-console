@@ -122,7 +122,7 @@ export async function bindPlanDestination(
   const bound = request.destinationRevision === destination.revision
   if (rejected ? bound : approvedRevision === destination.revision && bound) return
   deps.stop()
-  if (!bound) {
+  if (!bound && !draft.scopedAI) {
     await deps.receive(await deps.updateDraft(projectId, draft.id, { creationPlan: withDestinationRevision(plan, destination.revision) }))
   }
   throw new PlanDestinationError('changed')
@@ -209,12 +209,13 @@ export function useDraftCreation({ projectId, draft, tab, hasPending, now }: Dra
   const stackPlatform = !preparationInput && draft.createdApplicationStackId
     ? deriveAppView({ stackId: draft.createdApplicationStackId, createdAt: draft.createdAt }, appViews.input, now).platform
     : undefined
-  const appProgress = preparationInput ? appPreparationProgress(preparationInput, now, preparationClock.current.since) : sourceBuildFailureProgress(sourceRepository?.build, stackPlatform)
+  const appProgress = preparationInput && !draft.scopedAI ? appPreparationProgress(preparationInput, now, preparationClock.current.since) : sourceBuildFailureProgress(sourceRepository?.build, stackPlatform)
   const generation = draft.creationPlanGenerations.at(-1)
   const execution = draft.creationExecutions.at(-1)
-  const needsPublishDefault = Boolean(draft.creationPlan?.applicationStackRequest && !draft.creationPlan.applicationStackRequest.publish?.enabled)
-  const connections = useQuery({ ...createConnectionsQuery(projectId), enabled: needsPublishDefault || (isOneOf(draft.phase, 'created') && !appView?.platform?.publish) })
-  const domain = connections.data ? pickCreateEnvironment(connections.data.sources, connections.data.registries, connections.data.domains).domain : undefined
+  // Scoped plans are server-owned and unpublished. Even a cached domain must not add a public destination.
+  const needsPublishDefault = !draft.scopedAI && Boolean(draft.creationPlan?.applicationStackRequest && !draft.creationPlan.applicationStackRequest.publish?.enabled)
+  const connections = useQuery({ ...createConnectionsQuery(projectId), enabled: needsPublishDefault || (!draft.scopedAI && isOneOf(draft.phase, 'created') && !appView?.platform?.publish) })
+  const domain = !draft.scopedAI && connections.data ? pickCreateEnvironment(connections.data.sources, connections.data.registries, connections.data.domains).domain : undefined
   const creationPlan = draft.creationPlan ? withDefaultPublish(draft.creationPlan, { domain }) : undefined
   const defaultPending = !execution && (creationPlan !== draft.creationPlan || (needsPublishDefault && connections.isPending))
   const proposalDraft = creationPlan === draft.creationPlan ? draft : { ...draft, creationPlan }
@@ -281,8 +282,8 @@ export function useDraftCreationEffects(creation: DraftCreation, host: DraftCrea
   const queryClient = useQueryClient()
   const { projectId, draft, tab, busy, lock, failure, running } = host
   const { app, appView, appViews, generation, execution, domain, creationPlan, defaultPending, implementation, published } = creation
-  const canStartCreation = Boolean(draft.creationPlan) && !draft.creationPlanUnreadable
-  const canFollowCreation = Boolean(execution || draft.createdApplicationId || draft.createdApplicationStackId)
+  const canStartCreation = Boolean(draft.creationPlan) && !draft.creationPlanUnreadable && !draft.holdReason
+  const canFollowCreation = !draft.holdReason && Boolean(execution || draft.createdApplicationId || draft.createdApplicationStackId)
   const [publishRetryAt, setPublishRetryAt] = useState(0)
   const publishRetries = useRef(0)
 
@@ -419,10 +420,10 @@ export function useDraftCreationEffects(creation: DraftCreation, host: DraftCrea
         await queryClient.invalidateQueries({ queryKey: ['console', 'apps'] })
       } catch (error) { bindingFailed.current = true; throw error }
     })
-  }, [draft.createdApplicationStackId, knownValue(draft.phase), knownValue(execution?.status), app?.stackId, busy, host.groupId, appViews.input.applications])
+  }, [canFollowCreation, draft.createdApplicationStackId, knownValue(draft.phase), knownValue(execution?.status), app?.stackId, busy, host.groupId, appViews.input.applications])
 
   useEffect(() => {
-    if (!canFollowCreation || appView?.unreadableStack || appView?.unreadableBuild) return
+    if (draft.scopedAI || !canFollowCreation || appView?.unreadableStack || appView?.unreadableBuild) return
     const platform = appView?.platform
     if (!isOneOf(draft.phase, 'created') || appViews.loading || appViews.failed || !platform?.id || !platform.branchId || !platform.webComponentId || !domain || busy || lock.current || failure) return
     const hasPublish = appViews.input.publishes.some((publish) => publish.applicationId === platform.id && publish.branchId === platform.branchId && publish.componentId === platform.webComponentId)
@@ -458,11 +459,11 @@ export function useDraftCreationEffects(creation: DraftCreation, host: DraftCrea
   }, [knownValue(draft.phase), appView?.platform, appViews.loading, appViews.failed, domain, busy, failure, publishRetryAt])
 
   useEffect(() => {
-    if (canFollowCreation && draft.createdApplicationStackId && implementation.state.phase === 'idle' && !published) implementation.start()
-  }, [draft.createdApplicationStackId, implementation.state.phase, published])
+    if (canFollowCreation && draft.createdApplicationStackId && implementation.state.phase === 'idle' && !published && (!draft.scopedAI || !draft.implementationRuns.length)) implementation.start()
+  }, [canFollowCreation, draft.createdApplicationStackId, draft.scopedAI, draft.implementationRuns.length, implementation.state.phase, published])
 
   async function markPublished() {
-    if (!canFollowCreation) return
+    if (draft.scopedAI || !canFollowCreation) return
     await host.perform('publish', async () => {
       await host.receive(await api.updateDraft(projectId, draft.id, { markPublished: true }))
       host.patch({ continuedAfterPublishAt: undefined })
@@ -555,6 +556,11 @@ export function useDraftCreationEffects(creation: DraftCreation, host: DraftCrea
     retry(context: 'publish' | 'implement' | 'prepare') {
       if (context === 'publish') void markPublished()
       else if (context === 'implement') implementation.retry()
+      // A scoped retry resumes exactly the recorded execution. Never remove and recreate its resources.
+      else if (draft.scopedAI && canStartCreation && !draft.createdApplicationStackId && !creation.planRejected) {
+        if (execution) void host.perform('prepare', async () => { await host.receive(await api.runExecution(projectId, draft.id, execution.id)) })
+        else host.patch({ prepareRequested: true, reusePlan: true })
+      }
       // A clean preparation never validates a rejected plan: a retry offered before the rejection does nothing now.
       else if (canStartCreation && !draft.createdApplicationStackId && !creation.planRejected) {
         void host.perform('prepare', async () => {

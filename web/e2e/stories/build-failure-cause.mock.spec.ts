@@ -8,6 +8,27 @@ const failure: BuildFailure = {
 }
 const root = `/api/v1/projects/${seed.projectId}`
 
+test('an Editor who owns the draft and maintains another app cannot repair this stack @mock @story', async ({ page, mock, request }) => {
+  await mock.console('caller', { personId: 'p-suzuki', role: 'Editor' })
+  await mock.platform('codex', { available: true })
+  const created = await request.post(`${root}/application-drafts`, { data: { title: '見積作成', intent: '見積を管理する' } })
+  expect(created.status()).toBe(201)
+  const draft = (await created.json()).resource
+  expect(draft.ownerUserId).toBe('sub-suzuki')
+  await page.route(`**${root}/application-drafts/${draft.id}`, (route) => route.fulfill({
+    json: { ...draft, createdApplicationStackId: seed.apps.mitsumori.slug, buildFailure: failure },
+  }))
+  const appsRead = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/console/apps' && new URL(response.url()).searchParams.get('scope') === 'all')
+  await page.goto(`/-/build/${draft.id}`)
+  const { items } = await (await appsRead).json()
+  expect(items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ stackId: seed.apps.mitsumori.slug, permissions: expect.objectContaining({ maintain: false }) }),
+    expect.objectContaining({ stackId: seed.apps.nippo.slug, permissions: expect.objectContaining({ maintain: true }) }),
+  ]))
+  await expect(page.getByTestId('build-failure-cause')).toContainText(failure.lines[1]!)
+  await expect(page.getByRole('button', { name: 'AI に直させる', exact: true })).toHaveCount(0)
+})
+
 for (const surface of ['app', 'build'] as const) {
   test(`${surface} shows a safe build cause and sends it to a new improvement in one click @mock @story`, async ({ page, mock, request }, testInfo) => {
     await mock.platform('codex', { available: true })
@@ -53,5 +74,7 @@ for (const surface of ['app', 'build'] as const) {
     await page.goto(path)
     await expect(page.getByTestId('build-failure-cause')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'AI に直させる', exact: true })).toHaveCount(0)
+    // Drain in-flight polling handlers before Playwright disposes their responses.
+    await page.unrouteAll({ behavior: 'wait' })
   })
 }

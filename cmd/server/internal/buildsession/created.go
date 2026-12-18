@@ -17,21 +17,55 @@ type cleanupResult struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+func draftAccessError(err error, write bool) error {
+	var f *Failure
+	if errors.As(err, &f) && (f.Status == 403 || f.Status == 404) {
+		if write {
+			return failure(403, "forbidden")
+		}
+		return failure(404, "not_found")
+	}
+	return err
+}
+
+// Check the current binding, never the frozen response of an earlier command.
+// The initial receipt predates the Platform draft ID.
+func (s *Service) AuthorizeSession(ctx context.Context, c Caller, id string, write bool) error {
+	var session domain.BuildSession
+	err := s.DB.Do(ctx, false, func(tx *store.Tx) error {
+		var err error
+		session, err = tx.BuildSession(c.Access, id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.sessionDraft(ctx, c, session)
+	return draftAccessError(err, write)
+}
+
+func (s *Service) sessionDraft(ctx context.Context, c Caller, session domain.BuildSession) (Draft, error) {
+	if session.DraftID == "" {
+		return Draft{}, nil
+	}
+	d, err := s.Platform.GetDraft(ctx, c.Authorization, session.DraftID)
+	if err != nil {
+		return Draft{}, err
+	}
+	return d, s.checkDraft(domain.BuildAggregate{Session: session}, d, false)
+}
+
 func (s *Service) observeCreation(ctx context.Context, c Caller, a domain.BuildAggregate) (domain.BuildAggregate, error) {
+	// A terminal session is still a cache of the caller's private work.
+	draft, err := s.sessionDraft(ctx, c, a.Session)
+	if err != nil {
+		return domain.BuildAggregate{}, draftAccessError(err, false)
+	}
 	if a.Session.DraftID == "" || a.Session.Lifecycle == "initializing" || a.Session.Lifecycle == "archived" {
 		return a, nil
 	}
-	if a.Session.Lifecycle != "created" {
-		draft, err := s.Platform.GetDraft(ctx, c.Authorization, a.Session.DraftID)
-		if err != nil {
-			return a, err
-		}
-		if err = s.checkDraft(a, draft, false); err != nil {
-			return a, err
-		}
-		if draft.CreatedApplicationID == "" && draft.CreatedStackID == "" {
-			return a, nil
-		}
+	if a.Session.Lifecycle != "created" && draft.CreatedApplicationID == "" && draft.CreatedStackID == "" {
+		return a, nil
 	}
 	terminal, unknown, err := s.conversationRuntimeTerminal(ctx, c, a)
 	if err != nil {

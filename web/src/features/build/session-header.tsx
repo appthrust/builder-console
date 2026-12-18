@@ -8,10 +8,12 @@ import { buildStages, stageLabels } from './session'
 import { localized } from '../../shell/language'
 import { text, textJa } from './copy'
 import { textEn } from './copy.en'
+import { aiText } from './ai-access'
 
 /** `unsupported`: the draft is in a state this console does not know, so no step is marked as the current one. */
-export function StageRail({ stage, unsupported = false }: { stage: BuildStage; unsupported?: boolean }) {
-  return <Stepper compact step={unsupported ? -1 : buildStages.indexOf(stage)} labels={buildStages.map((item) => stageLabels[item])} />
+export function StageRail({ stage, unsupported = false, unpublished = false }: { stage: BuildStage; unsupported?: boolean; unpublished?: boolean }) {
+  const stages: BuildStage[] = unpublished ? buildStages.filter((item) => item !== 'publish') : buildStages
+  return <Stepper compact step={unsupported ? -1 : stages.indexOf(stage)} labels={stages.map((item) => stageLabels[item])} />
 }
 
 export const stateWord: Record<BuildStage, string> = localized({ ja: textJa.header.stateWord, en: textEn.header.stateWord })
@@ -47,9 +49,11 @@ function outcomeState(stage: BuildStage, outcome: BuildOutcome | undefined): { s
  * out (390px) the rail and the action wrap to a second row, action right-aligned.
  * While the implementation runs, the state word is followed by its tasks done and the run's 経過.
  */
-export function SessionHeader({ name, stage, action, released = false, unsupported = false, outcome }: { name: string; stage: BuildStage; action?: ReactNode; released?: boolean; unsupported?: boolean; outcome?: BuildOutcome }) {
+export function SessionHeader({ name, stage, action, released = false, unsupported = false, outcome, unpublished = false }: { name: string; stage: BuildStage; action?: ReactNode; released?: boolean; unsupported?: boolean; outcome?: BuildOutcome; unpublished?: boolean }) {
   const back = stage === 'publish' ? { href: paths.mine(), label: text.header.myApps } : { href: paths.drafts(), label: text.header.drafts }
-  const state = outcomeState(stage, outcome)
+  const state = unpublished && outcome?.kind === 'built'
+    ? { status: 'unfinished' as const, label: aiText.unpublished, rail: 'build' as const }
+    : outcomeState(stage, outcome)
   const running = stage === 'build' && outcome?.kind === 'implementing' ? outcome : undefined
   return <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line bg-white px-3 py-2 sm:px-5">
     <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-1">
@@ -63,7 +67,7 @@ export function SessionHeader({ name, stage, action, released = false, unsupport
       </span> : null}
     </div>
     <div className="flex flex-[1_1_auto] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:gap-x-4 lg:flex-none">
-      <StageRail stage={state?.rail ?? stage} unsupported={unsupported} />
+      <StageRail stage={state?.rail ?? stage} unsupported={unsupported} unpublished={unpublished} />
       {action ? <div className="ml-auto shrink-0">{action}</div> : null}
     </div>
   </header>
