@@ -2,6 +2,8 @@ import { createRoute, notFound, redirect, type ErrorComponentProps } from '@tans
 import type { QueryClient } from '@tanstack/react-query'
 import { isConsoleError } from '../api/console'
 import { buildDraftOptions } from '../api/queries/build'
+import { accessLost } from '../api/queries/private-read'
+import { forgetBuildSession } from '../features/build/session'
 import { buildResolveOptions, buildSessionOptions } from '../api/queries/build-sessions'
 import { isPlatformNotFound } from '../api/platform-error'
 import { meQuery } from '../api/queries/console'
@@ -27,17 +29,21 @@ export async function loadBuildRoute(queryClient: QueryClient, draftId: string):
   const me = await queryClient.ensureQueryData(meQuery)
   const resolved = await queryClient.fetchQuery({ ...buildResolveOptions(draftId), retry: retryReadQuery, retryDelay: readRetryDelay }).catch((error: unknown) => {
     // A 404 is an answer (deleted, or another account's draft), rendered by the not-found page.
+    if (accessLost(error)) forgetBuildSession(draftId)
     if (isNotFound(error)) throw notFound()
     throw error
   })
   if (resolved.engine === 'console-v1') {
-    await queryClient.ensureQueryData({ ...buildSessionOptions(resolved.sessionId), retry: retryReadQuery, retryDelay: readRetryDelay }).catch((error: unknown) => {
+    await queryClient.fetchQuery({ ...buildSessionOptions(resolved.sessionId), staleTime: 0, retry: retryReadQuery, retryDelay: readRetryDelay }).catch((error: unknown) => {
       if (isNotFound(error)) throw notFound()
       throw error
     })
     return { engine: 'console-v1', sessionId: resolved.sessionId }
   }
-  const draft = await queryClient.ensureQueryData(buildDraftOptions(me.projectId, draftId)).catch(notFoundOnDraft404)
+  const draft = await queryClient.fetchQuery({ ...buildDraftOptions(me.projectId, draftId), staleTime: 0 }).catch((error: unknown) => {
+    if (accessLost(error)) forgetBuildSession(draftId)
+    return notFoundOnDraft404(error)
+  })
   // An improvement session has its own page; the build session never runs one.
   if (isImprovementDraft(draft)) throw redirect({ href: paths.improve(draft.id), replace: true })
   return { engine: 'platform-v1' }

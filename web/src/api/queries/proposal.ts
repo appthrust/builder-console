@@ -14,6 +14,7 @@ import {
 } from '../contracts/platform/proposal'
 import { apiGateway } from '../gateway'
 import { buildKeys } from './build'
+import { privateRead, privateReads } from './private-read'
 import { POLL_INTERVAL_MS, readRetryDelay, retryReadQuery } from './shared'
 import { devWorkspaceProxyUrl, getWorkspace } from '../workspace'
 // Pure phase rule owned by the proposals feature.
@@ -27,7 +28,8 @@ export const proposalKeys = {
 
 export const proposalsOptions = (projectId: string, filters: ProposalListFilters = {}) => queryOptions({
   queryKey: proposalKeys.list(projectId, filters),
-  queryFn: ({ signal }) => apiGateway.platform(listSourceChangeProposalsContract, { params: { projectId }, query: filters }, { signal }),
+  ...privateReads,
+  queryFn: (ctx) => privateRead(ctx, (signal) => apiGateway.platform(listSourceChangeProposalsContract, { params: { projectId }, query: filters }, { signal })),
   retry: retryReadQuery, retryDelay: readRetryDelay, refetchInterval: POLL_INTERVAL_MS,
 })
 
@@ -38,26 +40,31 @@ export const proposalsOptions = (projectId: string, filters: ProposalListFilters
  */
 export const proposalOptions = (projectId: string, id?: string) => queryOptions({
   queryKey: proposalKeys.detail(projectId, id),
-  queryFn: id ? ({ signal }) => apiGateway.platform(getSourceChangeProposalContract, { params: { projectId, id } }, { signal }) : skipToken,
+  ...privateReads,
+  queryFn: id ? (ctx) => privateRead(ctx, (signal) => apiGateway.platform(getSourceChangeProposalContract, { params: { projectId, id } }, { signal })) : skipToken,
   retry: retryReadQuery, retryDelay: readRetryDelay,
   refetchInterval: (query) => query.state.data && !proposalTerminal(query.state.data.phase) ? POLL_INTERVAL_MS : false,
 })
 
-/** The diff changes only with the head revision; a revision kind this console does not know is keyed as such. */
+/** The exact pair is the review target, even if only the destination moved. */
 const revisionKey = (revision: ProposalRevision | undefined) => revision?.kind === 'supported' ? revision.value.gitCommit.sha : revision?.kind ?? 'none'
 
 export const proposalDiffOptions = (proposal: Proposal) => queryOptions({
-  queryKey: [...proposalKeys.detail(proposal.projectId, proposal.id), 'diff', revisionKey(proposal.headRevision)],
-  queryFn: ({ signal }) => apiGateway.platform(getSourceChangeProposalDiffContract, { params: { projectId: proposal.projectId, id: proposal.id } }, { signal }),
+  queryKey: [...proposalKeys.detail(proposal.projectId, proposal.id), 'diff', revisionKey(proposal.base), revisionKey(proposal.headRevision)],
+  // Every successful diff read is a new review, even if its text compares equal.
+  structuralSharing: false,
+  ...privateReads,
+  queryFn: (ctx) => privateRead(ctx, (signal) => apiGateway.platform(getSourceChangeProposalDiffContract, { params: { projectId: proposal.projectId, id: proposal.id } }, { signal })),
   refetchInterval: false,
 })
 
 export const proposalPreviewOptions = (projectId: string, workspaceId?: string) => queryOptions({
   queryKey: ['proposal-preview', projectId, workspaceId],
-  queryFn: workspaceId ? async ({ signal }) => {
+  ...privateReads,
+  queryFn: workspaceId ? (ctx) => privateRead(ctx, async (signal) => {
     const workspace = await getWorkspace(projectId, workspaceId, signal)
     return workspace.previewUrl ? devWorkspaceProxyUrl(workspace.previewUrl) : null
-  } : skipToken,
+  }) : skipToken,
   refetchInterval: (query) => query.state.data ? false : POLL_INTERVAL_MS,
 })
 

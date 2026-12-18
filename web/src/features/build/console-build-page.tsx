@@ -10,6 +10,8 @@ import { useSelector } from '@tanstack/react-store'
 import { Loader2, PanelRightOpen } from 'lucide-react'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useBuildDraft } from '../../api/queries/build'
+import { accessLost } from '../../api/queries/private-read'
+import { HiddenDraft } from './scoped-run'
 import { copy } from '../../copy'
 import { buildCopy } from '../../model/build/copy'
 import { failureKind, failureNext, planPhase, type FailureKind } from '../../model/build/replies'
@@ -49,6 +51,7 @@ function ConsoleSession({ view, actions, stale }: { view: ConsoleBuildView; acti
 function ConsoleWithDraft({ view, actions, stale, draftId }: { view: ConsoleBuildView; actions: ConsoleBuildActions; stale: ReactNode; draftId: string }) {
   const { me, groups } = useShell()
   const query = useBuildDraft(me.projectId, draftId)
+  if (accessLost(query.error)) return <HiddenDraft draftId={draftId} />
   // Until the draft is read the conversation stays usable; a failed first read is one notice, retried by the query.
   if (!query.data) return <ConsoleLayout view={view} actions={actions} stale={stale} draftError={query.error} />
   return <ConsoleDraftView view={view} actions={actions} stale={stale} draft={query.data} me={me} groups={groups} />

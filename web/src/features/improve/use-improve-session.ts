@@ -25,7 +25,7 @@ export function useImproveSession(projectId: string, draft: BuildDraft) {
   const implementation = useImplementation({ projectId, draft, handoff: draft.creationPlan?.implementationHandoff, enabled: !draft.creationPlanUnreadable })
   const proposal = useQuery(proposalOptions(projectId, draft.proposalId))
   const phase = proposal.data?.phase
-  const reviewLocked = !!draft.proposalId && !improvementAdmitted(phase)
+  const reviewLocked = !!draft.holdReason || !!draft.proposalId && (!improvementAdmitted(phase) || !!proposal.data?.holdReason)
   /** Why the session takes no new change: its proposal awaits review or apply, or is closed. */
   const review = !draft.proposalId || !phase ? undefined
     : proposalWaiting(phase) ? 'waiting' as const
@@ -76,8 +76,8 @@ export function useImproveSession(projectId: string, draft: BuildDraft) {
       // An older GET must not replace the just-accepted turn.
       await queryClient.cancelQueries({ queryKey: options.queryKey })
       queryClient.setQueryData<BuildDraft>(options.queryKey, (current) => {
-        const previous = current ?? draft
-        return { ...previous, conversationTurns: [...previous.conversationTurns.filter((item) => item.id !== accepted.id), accepted] }
+        if (!current) return undefined
+        return { ...current, conversationTurns: [...current.conversationTurns.filter((item) => item.id !== accepted.id), accepted] }
       })
       void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(projectId) })
     } catch (error) {
@@ -91,7 +91,7 @@ export function useImproveSession(projectId: string, draft: BuildDraft) {
       const envelope = platformErrorEnvelope(error)
       const status = envelope?.status ?? (typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number' ? error.status : undefined)
       // Another tab's turn is running: observe it instead of reporting a failure.
-      if (status === 409) await queryClient.invalidateQueries({ queryKey: options.queryKey })
+      if (status === 409 || status === 403 || status === 404) await queryClient.invalidateQueries({ queryKey: options.queryKey })
       else setSendFailure({ text: message, failure: classifyBuildFailure(envelope?.message ?? (error instanceof Error ? error.message : String(error)), status, 'turn', { draftId: draft.id, at: new Date().toISOString() }, envelope?.code, undefined, undefined, envelope?.details) })
     } finally {
       lock.current = false
@@ -108,6 +108,7 @@ export function useImproveSession(projectId: string, draft: BuildDraft) {
     implementation,
     /** 「この内容で直す」, a stopped run's retry and 「もう一度提案する」: notes the proposal as read now, the baseline for a refusal. */
     start: () => {
+      if (reviewLocked) return
       requested.current = { mark: proposalMark, at: Date.now() }
       startPending()
     },

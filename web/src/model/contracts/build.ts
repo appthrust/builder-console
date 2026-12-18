@@ -8,6 +8,7 @@
 // the draft collections an older server omits when empty are always arrays.
 import type {
   ApplicationDraft as CanonicalDraft,
+  ApplicationDraftCapabilities,
   ApplicationDraftConversationTurn as CanonicalTurn,
   ApplicationDraftConversationTurnKind,
   ApplicationDraftConversationTurnStatus,
@@ -36,6 +37,7 @@ import type {
 import type { IndependentRows, OpenValue } from '../../api/boundary'
 import type { ExcelAnalysis, ExcelProgress, UiDesign } from './excel'
 
+export type DraftCapabilities = ApplicationDraftCapabilities
 export type DraftPhase = ApplicationDraftPhase
 export type TurnKind = ApplicationDraftConversationTurnKind
 export type TurnStatus = ApplicationDraftConversationTurnStatus
@@ -52,9 +54,8 @@ export type WorkspacePhase = DevWorkspacePhase
 export type ConditionStatus = CanonicalCondition['status']
 export type PreviewDatabaseEngine = DevWorkspacePreviewDatabaseEngine
 
-/** `replacedDevWorkspaceId`: the retired workspace this turn or plan generation replaced (APT-1264), on that record only. */
-export type BuildTurn = Omit<CanonicalTurn, 'kind' | 'status' | 'excelProgress' | 'uiDesign'> & { kind: OpenValue<TurnKind>; status: OpenValue<TurnStatus>; excelProgress?: ExcelProgress; uiDesign?: UiDesign; replacedDevWorkspaceId?: string }
-export type BuildGeneration = Omit<CanonicalGeneration, 'status' | 'stage'> & { status: OpenValue<GenerationStatus>; stage?: OpenValue<GenerationStage>; replacedDevWorkspaceId?: string }
+export type BuildTurn = Omit<CanonicalTurn, 'kind' | 'status' | 'excelProgress' | 'uiDesign'> & { kind: OpenValue<TurnKind>; status: OpenValue<TurnStatus>; excelProgress?: ExcelProgress; uiDesign?: UiDesign }
+export type BuildGeneration = Omit<CanonicalGeneration, 'status' | 'stage'> & { status: OpenValue<GenerationStatus>; stage?: OpenValue<GenerationStage> }
 export type BuildExecutionStep = Omit<CanonicalStep, 'status' | 'phase'> & { status: OpenValue<ExecutionStepStatus>; phase?: OpenValue<ExecutionStepPhase> }
 export type BuildExecution = Omit<CanonicalExecution, 'status' | 'steps' | 'approval'> & {
   status: OpenValue<ExecutionStatus>

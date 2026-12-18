@@ -38,6 +38,8 @@ type buildHTTPFixture struct {
 	created         bool
 	missingETag     bool
 	accessDenied    bool
+	draftStatus     int
+	scopedCreator   bool
 	publishConflict bool
 	retryStatus     int
 	retryAfter      string
@@ -71,9 +73,16 @@ func buildHTTPHarness(t *testing.T) *buildHTTPFixture {
 				write(f.retryStatus, map[string]any{"error": map[string]string{"code": "artifact_uploads_busy"}})
 				return
 			}
-			write(200, buildsession.Draft{ID: "legacy"})
+			subject := "editor"
+			if f.bearer == buildBearer("other") {
+				subject = "other"
+			}
+			write(200, buildsession.Draft{ID: "legacy", ProjectID: "project", OwnerIdentity: buildsession.Owner{Issuer: "issuer", Subject: subject}})
 		case path == "/access":
-			actions := []string{"project.compute.read", "project.compute.write", "project.workload.read"}
+			actions := []string{"project.application.write", "project.compute.read", "project.compute.write", "project.workload.read"}
+			if f.scopedCreator {
+				actions = []string{"project.read", "application.create"}
+			}
 			if f.accessDenied {
 				actions = []string{}
 			}
@@ -85,6 +94,7 @@ func buildHTTPHarness(t *testing.T) *buildHTTPFixture {
 		case path == "/application-drafts/creation-tools":
 			write(200, map[string]any{"version": 1, "tools": []any{}})
 		case path == "/application-drafts" && r.Method == "POST":
+			require.Equal(t, "true", r.Header.Get("X-AppThrust-Require-Legacy"))
 			var input buildsession.DraftInput
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&input))
 			f.draft = buildsession.Draft{ID: "draft", ProjectID: "project", Kind: "creation", OwnerIdentity: buildsession.Owner{Issuer: "issuer", Subject: "editor"}, Title: input.Title, Intent: input.Intent, SpecMarkdown: "platform initial", ETag: `"draft-1"`}
@@ -93,6 +103,10 @@ func buildHTTPHarness(t *testing.T) *buildHTTPFixture {
 			}
 			write(201, f.draft)
 		case path == "/application-drafts/draft" && r.Method == "GET":
+			if f.draftStatus != 0 {
+				write(f.draftStatus, map[string]any{"error": map[string]string{"code": "not_found"}})
+				return
+			}
 			if f.created {
 				f.draft.CreatedApplicationID = "app"
 			}

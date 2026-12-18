@@ -81,11 +81,24 @@ async function created() {
   return createSessionApp(api, mock, session.id)
 }
 
+test('a denied turn-list read also removes the previously visible conversation and specification', async () => {
+  const session = await initialized()
+  const options = buildSessionOptions(session.id, api)
+  const turns = buildTurnsOptions(session.id, api)
+  client.setQueryData(options.queryKey, session)
+  client.setQueryData(turns.queryKey, await api.allTurns(session.id))
+  expect(client.getQueryData(turns.queryKey)?.[0]?.id).toBe(session.activeTurnId)
+  const denied = { ...api, allTurns: async () => { throw new ConsoleApiError(404, { error: 'not_found' }) } }
+  await expect(client.fetchQuery(buildTurnsOptions(session.id, denied))).rejects.toMatchObject({ status: 404 })
+  expect(client.getQueryData(options.queryKey)).toBeUndefined()
+  expect(client.getQueryData(turns.queryKey)).toBeUndefined()
+})
+
 describe('Retry-After from the server (mock 503)', () => {
   test('the session poll waits as long as the server asked, never shorter than its own backoff, never longer than 60 s', async () => {
     const session = await initialized()
     const options = buildSessionOptions(session.id, api)
-    // The session poll runs while the session itself is observed (no active turn); a failed read keeps this data.
+    // The session poll continues while authority is unavailable, without retaining the previous session.
     client.setQueryData(options.queryKey, { ...session, activeTurnId: undefined, nextAction: { kind: 'known', value: 'observe' } })
     const interval = options.refetchInterval as (query: unknown) => number | false
     const query = () => client.getQueryCache().find({ queryKey: options.queryKey, exact: true })!
@@ -99,6 +112,7 @@ describe('Retry-After from the server (mock 503)', () => {
     expect(failed).toBeInstanceOf(ConsoleApiError)
     expect(failed).toMatchObject({ status: 503, code: 'service_unavailable', retryAfterMs: 20_000 })
     expect(interval(query())).toBe(20_000)
+    expect(client.getQueryData(options.queryKey)).toBeUndefined()
 
     await unavailable(600)
     await read()

@@ -6,6 +6,9 @@ import { useSelector } from '@tanstack/react-store'
 import { ChevronLeft, Loader2, PanelRightOpen } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { buildKeys, useBuildDraft } from '../../api/queries/build'
+import { accessLost } from '../../api/queries/private-read'
+import { aiText } from '../build/ai-access'
+import { HiddenDraft, StopRun, useScopedRun } from '../build/scoped-run'
 import { appsQuery } from '../../api/queries/console'
 import { improveStages, improveVersions, type ImprovePhase } from '../../model/improve'
 import { paths } from '../../routes/paths'
@@ -20,13 +23,14 @@ import { improveStateWord, text } from './copy'
 import { ImproveSidePane } from './side-pane'
 import { useImproveSession } from './use-improve-session'
 import { text as proposalText } from '../proposals/copy'
-import { ProposalOutcome, ProposalStatus } from '../proposals/proposal-ui'
+import { ProposalFeedback, ProposalOutcome, ProposalStatus } from '../proposals/proposal-ui'
 
 const PILL: Record<ImprovePhase, ConsoleStatus> = { asking: 'unfinished', proposed: 'unfinished', running: 'deploying', failed: 'failed', done: 'live', unsupported: 'unfinished' }
 
 export function ImprovePage({ draftId }: { draftId: string }) {
   const { me } = useShell()
   const query = useBuildDraft(me.projectId, draftId)
+  if (accessLost(query.error)) return <HiddenDraft draftId={draftId} />
   // A later unreadable poll keeps the last good draft, the composer and the side pane under a fixed notice among the page's notices.
   return <ResourceBoundary query={query} resetKey={draftId} loading={<Loading className="px-5" />}>
     {(draft, stale) => <Session key={draftId} draft={draft} stale={stale} />}
@@ -35,6 +39,7 @@ export function ImprovePage({ draftId }: { draftId: string }) {
 
 function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
   const { me } = useShell()
+  const runId = useScopedRun(draft)
   const session = useImproveSession(me.projectId, draft)
   const { state, implementation } = session
   const [tab, setTab] = useState<'conversation' | 'artifact'>('conversation')
@@ -45,7 +50,7 @@ function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
   const app = apps.data?.find((item) => item.stackId === draft.createdApplicationStackId)
   const lookup = useAppViews(me.projectId)
   const view = draft.createdApplicationStackId ? lookup.viewFor(app ?? { id: draft.id, stackId: draft.createdApplicationStackId, createdAt: draft.createdAt }) : undefined
-  const appUrl = view?.url
+  const appUrl = draft.holdReason ? undefined : view?.url
   const name = app?.displayName ?? draft.title
   useDocumentTitle(text.page.title(name))
   useEffect(() => { focusHeading('build-title') }, [draft.id])
@@ -58,7 +63,7 @@ function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
     requestAnimationFrame(() => composer.current?.focus())
   }
   const currentTask = state.phase === 'running' ? implementation.state.tasks.find((task) => task.id === implementation.state.currentTaskId) : undefined
-  const action = state.phase === 'running'
+  const action = runId ? <StopRun key={runId} draftId={draft.id} runId={runId} /> : state.phase === 'running'
     ? <p role="status" className="flex h-9 items-center gap-2 text-sm whitespace-nowrap text-stone-600 max-sm:text-xs"><Loader2 aria-hidden className="size-4 animate-spin text-accent" />{currentTask ? text.run.running : text.run.starting}</p>
     : state.phase === 'done' && !session.reviewLocked ? <Button tone="primary" className="max-sm:px-2.5 max-sm:text-xs" onClick={continueFixing}>{text.run.continue}</Button>
       : null
@@ -75,6 +80,9 @@ function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
         {action ? <div className="ml-auto shrink-0">{action}</div> : null}
       </div>
     </header>
+    {draft.holdReason ? <div className="mx-5 mt-3"><Notice tone="warning">{aiText.hold[draft.holdReason]}</Notice></div> : null}
+    {session.proposal.data?.holdReason && isOneOf(session.proposal.data.phase, 'Drafting')
+      ? <div className="mx-5 mt-3"><ProposalFeedback proposal={session.proposal.data} /></div> : null}
     {/* Page-level notices share one inset place under the header, whatever raised them. */}
     {stale || state.phase === 'unsupported' ? <div className="mx-5 mt-3 space-y-3">
       {stale}
@@ -92,7 +100,7 @@ function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
         {session.proposal.error ? <LoadFailed error={session.proposal.error} onRetry={() => void session.proposal.refetch()} /> : null}
       </div>
       <div id="build-artifact" role="tabpanel" aria-labelledby="build-tab-artifact" className={cn('relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain', tab === 'artifact' ? 'block' : 'hidden', collapsed ? 'md:hidden' : 'md:block')}>
-        <ImproveSidePane state={state} implementation={implementation.state} versions={improveVersions(draft).filter((version) => !draft.proposalId || !!version.version)} appUrl={isOneOf(session.proposal.data?.phase, 'Applied') || !draft.proposalId ? appUrl : undefined} proposalPending={!!draft.proposalId && !isOneOf(session.proposal.data?.phase, 'Applied')} onCollapse={() => setArtifactCollapsed(true)} />
+        <ImproveSidePane state={state} implementation={implementation.state} versions={draft.holdReason ? [] : improveVersions(draft).filter((version) => !draft.proposalId || !!version.version)} appUrl={isOneOf(session.proposal.data?.phase, 'Applied') || !draft.proposalId ? appUrl : undefined} proposalPending={!!draft.holdReason || !!draft.proposalId && !isOneOf(session.proposal.data?.phase, 'Applied')} onCollapse={() => setArtifactCollapsed(true)} />
       </div>
       {collapsed ? (
         <div className="hidden min-h-0 flex-col items-center gap-2 bg-white py-2 md:flex">

@@ -4,10 +4,12 @@ import { isResponseContractError } from '../../../api/boundary'
 import * as api from '../../../api/build'
 import { BUILD_POLL_MS, buildDraftOptions, buildKeys } from '../../../api/queries/build'
 import { POLL_INTERVAL_MS } from '../../../api/queries/shared'
+import { privateRead, privateReads } from '../../../api/queries/private-read'
 import { platformErrorEnvelope } from '../../../api/platform-error'
 import { getWorkspace, restartWorkspace } from '../../../api/workspace'
 import { classifyBuildFailure, startConflictFailure, startRefusedFailure, unconfirmedFailure, type BuildFailure } from '../../../model/build'
 import { buildCopy } from '../../../model/build/copy'
+import { text as proposalText } from '../../proposals/copy'
 import { isBuildPending } from '../../../model/build/progress'
 import { isOneOf, jobState, knownValue, type BuildDraft, type ImplementationHandoff, type ImplementationRun } from '../../../model/contracts/build'
 import { implementationPreviewUrl, previewDatabaseStatus } from './runtime'
@@ -61,7 +63,8 @@ export function useImplementation({ projectId, draft, handoff, enabled }: Implem
   const workspaceKey = buildKeys.workspace(projectId, draft.id, workspaceId)
   const workspace = useQuery({
     queryKey: workspaceKey,
-    queryFn: ({ signal }) => getWorkspace(projectId, workspaceId!, signal),
+    ...privateReads,
+    queryFn: (ctx) => privateRead(ctx, (signal) => getWorkspace(projectId, workspaceId!, signal)),
     enabled: Boolean(workspaceId),
     refetchInterval: (query) => {
       const current = query.state.data
@@ -118,6 +121,7 @@ export function useImplementation({ projectId, draft, handoff, enabled }: Implem
 
   async function submit(payload?: api.ImplementationRunRequest): Promise<boolean> {
     if (!enabled || lock.current || !state.tasks.length) return false
+    if (draft.scopedAI && (draft.holdReason || payload?.change)) return false
     lock.current = true
     setPending(true)
     setRequestFailure(undefined)
@@ -126,8 +130,8 @@ export function useImplementation({ projectId, draft, handoff, enabled }: Implem
       // An older GET must not replace a just-accepted start/cancel response.
       await queryClient.cancelQueries({ queryKey: options.queryKey })
       queryClient.setQueryData<BuildDraft>(options.queryKey, (current) => {
-        const previous = current ?? draft
-        return { ...previous, implementationRuns: [...previous.implementationRuns.filter((item) => item.id !== next.id), next] }
+        if (!current) return undefined
+        return { ...current, implementationRuns: [...current.implementationRuns.filter((item) => item.id !== next.id), next] }
       })
       void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(projectId) })
     }
@@ -148,6 +152,18 @@ export function useImplementation({ projectId, draft, handoff, enabled }: Implem
       }
       const envelope = platformErrorEnvelope(error)
       const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number' ? error.status : envelope?.status
+      if (status === 403 || status === 404 || envelope?.code === 'source_change_proposal_reviewer_required') {
+        void queryClient.invalidateQueries({ queryKey: options.queryKey })
+        if (draft.proposalId) void queryClient.invalidateQueries({ queryKey: ['proposals', projectId, draft.proposalId] })
+      }
+      if (envelope?.code === 'source_change_proposal_reviewer_required' || envelope?.code === 'source_change_proposal_review_stale') {
+        const reason = envelope.code === 'source_change_proposal_reviewer_required' ? proposalText.reviewerRequired : proposalText.reinspection
+        setRequestFailure({ draftId: draft.id, failure: {
+          kind: 'blocked', title: buildCopy.failure.failed.implement, reason, reference,
+          offers: { retry: false, skip: false, change: false },
+        } })
+        return false
+      }
       if (status === 409) {
         const refusal = startConflictFailure(envelope?.code, envelope?.message ?? '', reference, envelope?.details)
         if (refusal) {

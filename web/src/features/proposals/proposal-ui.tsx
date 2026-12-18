@@ -1,17 +1,18 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { platformErrorEnvelope } from '../../api/platform-error'
 import { ExternalLink } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { copy } from '../../copy'
 import { knownValue } from '../../model/contracts/build'
 import type { Person } from '../../model/contracts/console'
-import type { Proposal, ProposalDecisionCommand } from '../../model/contracts/proposal'
+import type { Proposal, ProposalDecisionCommand, ProposalDiff } from '../../model/contracts/proposal'
 import { paths } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
 import { ActionError, Button, Dialog, Field, HrefLink, LinkButton, Notice, StatusPill, TextArea } from '../../ui'
 import { isUnconfirmedWrite, UnconfirmedNotice, useWriteConfirmation } from '../app/notices'
 import { text } from './copy'
-import { requestedChanges, reviewGate } from './model'
-import { proposalOptions, proposalPreviewOptions, useProposalDecision, useProposalPeople } from '../../api/queries/proposal'
+import { requestedChanges, reviewGate, viewedRevisions } from './model'
+import { proposalDiffOptions, proposalOptions, proposalPreviewOptions, useProposalDecision, useProposalPeople } from '../../api/queries/proposal'
 
 /** The Directory name of a principal subject; a subject without a known person is 「不明な利用者」, never someone else. */
 export function personName(people: readonly Person[], subject: string): string {
@@ -21,6 +22,7 @@ export function personName(people: readonly Person[], subject: string): string {
 export function ProposalStatus({ proposal }: { proposal: Proposal }) {
   const phase = knownValue(proposal.phase)
   if (!phase) return <StatusPill status="unknown" label={text.phaseUnknown} />
+  if (phase === 'Applied' && proposal.scopedAI) return <StatusPill status="unfinished" label={text.appliedToSource} />
   const status = phase === 'Applied' ? 'live' : phase === 'ApplyFailed' ? 'failed' : phase === 'Applying' || phase === 'Accepted' ? 'deploying' : 'unfinished'
   return <StatusPill status={status} label={text.phase[phase]} />
 }
@@ -39,11 +41,14 @@ export function ProposalPreview({ proposal }: { proposal: Proposal }) {
  * 「最新の状態を確認する」, and the decisions stay disabled until it has read the
  * proposal back.
  */
-export function ProposalActions({ proposal, inline = false }: { proposal: Proposal; inline?: boolean }) {
+export function ProposalActions({ proposal, inline = false, viewed }: { proposal: Proposal; inline?: boolean; viewed?: ProposalDiff }) {
   const { me } = useShell()
+  const cache = useQueryClient()
   const decision = useProposalDecision(proposal)
   // Observes the proposal's own read (never fetches): a decision must rest on a current answer.
-  const snapshot = useQuery({ ...proposalOptions(proposal.projectId, proposal.id), enabled: false })
+  const options = proposalOptions(proposal.projectId, proposal.id)
+  const snapshotKey = options.queryKey
+  const snapshot = useQuery({ ...options, enabled: false })
   const confirmation = useWriteConfirmation([decision.error], decision.reset, decision.readBack)
   const sending = useRef(false)
   const [open, setOpen] = useState(false)
@@ -51,25 +56,44 @@ export function ProposalActions({ proposal, inline = false }: { proposal: Propos
   const id = useId()
   const gate = reviewGate(proposal, me.person.subject)
   if (gate === 'none') return null
-  const blocked = gate !== 'review' || snapshot.isRefetchError || decision.isPending || confirmation.unconfirmed || confirmation.confirming
+  const revisions = viewedRevisions(proposal, viewed)
+  const blocked = gate !== 'review' || snapshot.isRefetchError || decision.isPending || confirmation.unconfirmed || confirmation.confirming ||
+    !!proposal.scopedAI && (!revisions || snapshot.isFetching)
   const send = (body: ProposalDecisionCommand) => {
     // One decision at a time: a second click before the first settles is not a second send.
     if (blocked || sending.current) return
+    if (proposal.scopedAI) {
+      // Query notifications are batched. An older click handler must not decide a replacement snapshot.
+      const latest = cache.getQueryState(snapshotKey)
+      const diff = cache.getQueryState(proposalDiffOptions(proposal).queryKey)
+      if (!latest || latest.data !== proposal || latest.status !== 'success' || latest.fetchStatus !== 'idle' ||
+        !diff || diff.data !== viewed || diff.status !== 'success' || diff.fetchStatus !== 'idle') return
+    }
     sending.current = true
-    decision.mutate(body, {
+    decision.mutate({ ...body, ...revisions }, {
       onSuccess: () => setOpen(false),
-      onError: (error) => { if (isUnconfirmedWrite(error)) setOpen(false) },
+      onError: (error) => {
+        if (isUnconfirmedWrite(error)) setOpen(false)
+        if (proposal.scopedAI && platformErrorEnvelope(error)?.code === 'source_change_proposal_review_stale') {
+          setOpen(false)
+          void cache.invalidateQueries({ queryKey: snapshotKey })
+        }
+      },
       onSettled: () => { sending.current = false },
     })
   }
   // A failed read-back confirms nothing: the gate stays closed, the page's stale notice shows the failed read,
   // and the same confirmation can be tried again.
   const confirm = () => void confirmation.confirm().catch(() => {})
+  const code = platformErrorEnvelope(decision.error)?.code
   const failure = confirmation.unconfirmed
     ? <UnconfirmedNotice confirming={confirmation.confirming} onConfirm={confirm} />
-    : decision.error ? <ActionError error={decision.error} /> : null
+    : code === 'source_change_proposal_review_stale' ? <Notice tone="warning">{text.reviewStale}</Notice>
+      : code === 'source_change_proposal_reviewer_required' ? <Notice tone="warning">{text.reviewerRequired}</Notice>
+        : decision.error ? <ActionError error={decision.error} /> : null
   return <div className="space-y-3" data-testid="proposal-actions">
     {gate === 'unsupported' ? <Notice tone="warning">{text.unsupported}</Notice> : null}
+    {proposal.scopedAI && gate === 'review' && !revisions && !failure ? <p className="text-sm text-stone-600">{text.viewFirst}</p> : null}
     {failure}
     <div className="flex flex-wrap gap-2">
       <Button tone="primary" loading={decision.isPending} disabled={blocked} onClick={() => send({ decision: 'Accept' })}>{text.accept}</Button>
@@ -92,7 +116,10 @@ export function ProposalActions({ proposal, inline = false }: { proposal: Propos
 
 export function ProposalFeedback({ proposal }: { proposal: Proposal }) {
   const comment = requestedChanges(proposal)
-  return comment ? <Notice title={text.feedback}><p className="whitespace-pre-wrap">{comment}</p></Notice> : null
+  return <>
+    {proposal.holdReason ? <Notice tone="warning">{proposal.holdReason === 'ReviewerUnavailable' ? text.reviewerRequired : text.reinspection}</Notice> : null}
+    {comment ? <Notice title={text.feedback}><p className="whitespace-pre-wrap">{comment}</p></Notice> : null}
+  </>
 }
 
 /** A successful run is a proposal, not a live update. */

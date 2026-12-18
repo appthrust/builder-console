@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -24,13 +25,21 @@ func TestConfigReadsConversationSettingWithoutRestart(t *testing.T) {
 	require.NoError(t, err)
 	catalog, err := prompts.NewCatalog("test", nil)
 	require.NoError(t, err)
-	client, err := buildsession.NewClient("http://127.0.0.1:1", "pj-test", nil)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/v1/projects/pj-test/access", r.URL.Path)
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"projectId": "pj-test", "member": true,
+			"actions": []string{"project.application.write", "project.compute.read", "project.compute.write", "project.workload.read"},
+		}))
+	}))
+	t.Cleanup(upstream.Close)
+	client, err := buildsession.NewClient(upstream.URL, "pj-test", nil)
 	require.NoError(t, err)
 	service, err := buildsession.NewService(t.Context(), db, client, catalog)
 	require.NoError(t, err)
-	console := api.New(db, auth, platform.New("http://127.0.0.1:1", "pj-test"), testDirectoryLinks("http://127.0.0.1:1"), "")
+	console := api.New(db, auth, platform.New(upstream.URL, "pj-test"), testDirectoryLinks(upstream.URL), "")
 	console.ConfigureBuildSessions(service, "installation")
-	handler, err := newHandler(t.TempDir(), "http://127.0.0.1:1", "pj-test", console, nil)
+	handler, err := newHandler(t.TempDir(), upstream.URL, "pj-test", console, nil)
 	require.NoError(t, err)
 	config := func(subject string) bool {
 		t.Helper()

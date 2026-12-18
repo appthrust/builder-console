@@ -13,7 +13,7 @@ export const improveRoute = createRoute({
   path: '/-/improve/$draftId',
   loader: async ({ context, params }) => {
     const me = await context.queryClient.ensureQueryData(meQuery)
-    const draft = await context.queryClient.ensureQueryData(buildDraftOptions(me.projectId, params.draftId)).catch(notFoundOnDraft404)
+    const draft = await context.queryClient.fetchQuery({ ...buildDraftOptions(me.projectId, params.draftId), staleTime: 0 }).catch(notFoundOnDraft404)
     // A creation session opened by an improve link belongs to the build page.
     if (!isImprovementDraft(draft)) throw redirect({ href: paths.build(draft.id), replace: true })
   },

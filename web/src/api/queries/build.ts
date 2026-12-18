@@ -1,7 +1,19 @@
 import { isCancelledError, queryOptions, skipToken, useQuery, type QueryClient } from '@tanstack/react-query'
 import { jobState, type BuildDraft } from '../../model/contracts/build'
-import { getDraft, listDrafts } from '../build'
+import { draftCapabilities, getDraft, listDrafts } from '../build'
 import { POLL_INTERVAL_MS, readRetryDelay, retryReadQuery } from './shared'
+import { privateRead, privateReads } from './private-read'
+
+/** Separate project creation and stack-specific operations; never infer either from a previous target. */
+export function capabilitiesOptions(projectId: string, stackId?: string) {
+  return queryOptions({
+    queryKey: ['draft-capabilities', projectId, stackId] as const,
+    queryFn: () => draftCapabilities(projectId, stackId),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: POLL_INTERVAL_MS,
+  })
+}
 
 export const BUILD_POLL_MS = 3_000
 export const buildKeys = {
@@ -24,13 +36,15 @@ export function draftPollInterval(draft: BuildDraft | undefined): number | false
   if (!draft) return false
   const states = [...draft.conversationTurns, ...draft.creationPlanGenerations, ...draft.creationExecutions, draft.implementationRuns.at(-1)].map(jobState)
   if (states.includes('active')) return BUILD_POLL_MS
+  if (draft.holdReason) return POLL_INTERVAL_MS
   return draft.phase.kind === 'unknown' || states.includes('unknown') ? POLL_INTERVAL_MS : false
 }
 
 export function buildDraftOptions(projectId: string, draftId: string) {
   return queryOptions({
     queryKey: buildKeys.draft(projectId, draftId),
-    queryFn: projectId && draftId ? () => getDraft(projectId, draftId) : skipToken,
+    ...privateReads,
+    queryFn: projectId && draftId ? (ctx) => privateRead(ctx, () => getDraft(projectId, draftId)) : skipToken,
     retry: retryReadQuery,
     retryDelay: readRetryDelay,
     // This page drives the turn → plan handoff; hiding its tab must not suspend that writer.
@@ -58,7 +72,8 @@ export async function readDraft(client: QueryClient, projectId: string, draftId:
 export function draftsOptions(projectId: string) {
   return queryOptions({
     queryKey: buildKeys.drafts(projectId),
-    queryFn: projectId ? () => listDrafts(projectId) : skipToken,
+    ...privateReads,
+    queryFn: projectId ? (ctx) => privateRead(ctx, () => listDrafts(projectId)) : skipToken,
     retry: retryReadQuery,
     retryDelay: readRetryDelay,
     refetchInterval: (query) => {

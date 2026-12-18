@@ -1,11 +1,10 @@
-// 「直しを提案する」 (ux-design §6.6, WF-04): people who may propose but not
-// maintain start the same improvement session as 「AIで直す」; what differs is
-// the wording, that the owners review the result, and the one-line status of
-// the caller's own proposal while it is moving.
+// A contributor without Maintain can only use the pre-existing project-level proposal route.
+// Existing proposals remain visible independently of permission to start or resume development.
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useState } from 'react'
-import { draftsOptions } from '../../api/queries/build'
+import { capabilitiesOptions, draftsOptions } from '../../api/queries/build'
+import { aiText } from '../build/ai-access'
 import { proposalOptions } from '../../api/queries/proposal'
 import { platformErrorEnvelope } from '../../api/platform-error'
 import type { OpenValue } from '../../api/boundary'
@@ -20,7 +19,7 @@ import { ImproveButton } from '../improve/entry'
 import { proposalTerminal } from '../proposals/model'
 import { text } from './copy'
 
-/** Shown only to people who may propose and do not maintain the app; maintainers keep 「AIで直す」. */
+/** The Console side of the existing contribution path. Not a development grant. */
 export function canPropose(app: Pick<BusinessApp, 'permissions' | 'stackId'>): boolean {
   return app.permissions.propose && !app.permissions.maintain && !!app.stackId
 }
@@ -72,8 +71,14 @@ function useOwnProposal(projectId: string, stackId: string) {
 /** The button: 「直しを提案する」, or 「続きから直す」 while the caller's proposal is still open. */
 export function ProposeButton({ app, projectId }: { app: BusinessApp; projectId: string }) {
   const stackId = app.stackId
-  if (!stackId || !canPropose(app)) return null
-  return <ProposeAction app={app} projectId={projectId} stackId={stackId} />
+  const access = useQuery({ ...capabilitiesOptions(projectId, stackId ?? undefined), enabled: !!stackId && !app.permissions.maintain })
+  if (!stackId || app.permissions.maintain || access.isPending) return null
+  if (access.isSuccess && canPropose(app) && access.data.canProposeLegacy) {
+    return <ProposeAction app={app} projectId={projectId} stackId={stackId} />
+  }
+  const reason = access.isSuccess && access.data.canImprove ? aiText.console
+    : canPropose(app) ? access.isError ? aiText.checkFailed : aiText.proposal : undefined
+  return reason ? <p role="status" className="max-w-xs text-sm text-stone-600">{reason}</p> : null
 }
 
 function ProposeAction({ app, projectId, stackId }: { app: BusinessApp; projectId: string; stackId: string }) {

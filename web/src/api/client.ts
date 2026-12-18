@@ -32,7 +32,8 @@ export function createPlatformFetch(fetchImpl: FetchImpl) {
     const signal = read
       ? AbortSignal.any([request.signal, AbortSignal.timeout(READ_TIMEOUT_MS)])
       : request.signal
-    return checkSessionResponse(await fetchImpl(new Request(request, { headers, signal, redirect: 'manual' })))
+    const privateRead = read && /\/(?:application-drafts|source-change-proposals|dev-workspaces)(?:\/|$)/.test(new URL(request.url).pathname)
+    return checkSessionResponse(await fetchImpl(new Request(request, { headers, signal, redirect: 'manual', ...(privateRead ? { cache: 'no-store' as const } : {}) })))
   }
 }
 

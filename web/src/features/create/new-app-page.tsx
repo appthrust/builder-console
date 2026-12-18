@@ -34,6 +34,8 @@ import { effectiveShareGroupIds, ownerChoiceAllowed, stepFields, syncUrlName, us
 import { CandidateNotice, CreatingPanel, DraftUnknownNotice, FailureNotice, FieldFailureNotice, LaunchCancelledNotice, LifecycleNotice, StaleCatalogNotice, StorageNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
 import { cancelLaunch, choosableDrafts, chooseDraft, finishCancelled, LAUNCH_PAUSE_MS, launchOf, readLaunch, submitLaunch } from './launch'
 import { beginBuild, resolveBuildGroup } from '../build/entry'
+import { capabilitiesOptions } from '../../api/queries/build'
+import { aiText } from '../build/ai-access'
 import { text as buildText } from '../build/copy'
 import { newSessionEngine } from '../build/new-session-engine'
 import { BuildStartFailure } from '../build/start-failure'
@@ -126,6 +128,10 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const { me, groups: groupRows, currentGroup } = useShell()
   const aiGroupId = resolveBuildGroup(me, groupRows, currentGroup)
   const projectId = me.projectId
+  const ai = useQuery({ ...capabilitiesOptions(projectId), enabled: me.canCreateApps })
+  const scopedCreation = ai.isSuccess && ai.data.canCreate && !ai.data.canProposeLegacy
+  const aiAccess = ai.isError ? aiText.checkFailed : !ai.isSuccess ? copy.common.loading
+    : !ai.data.canCreate && !ai.data.canProposeLegacy ? aiText.cannotCreate : undefined
   const { templates, definitions } = useCreateCatalog(projectId)
   const connections = useCreateConnections(projectId)
   const tools = useCreationTools(projectId)
@@ -285,7 +291,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const blocked: EntryBlocks = {
     existing: entryBlock ?? personalOnly ?? missingFor('existing') ?? (defaultCatalog ? undefined : copy.create.start.existingUnavailable),
     template: entryBlock ?? missingFor('template') ?? destinationNotice ?? (defaultCatalog ? undefined : copy.create.start.templateUnavailable),
-    ai: aiPolicyExplanation(tools.data?.codexUnavailableReason, tools.data?.codexPolicy) ?? (!aiGroupId ? buildText.page.noGroup.body : entryBlock ?? missingFor('ai') ?? destinationNotice ?? (tools.data?.codexAvailable ? undefined : copy.create.start.aiUnavailable)),
+    ai: aiPolicyExplanation(tools.data?.codexUnavailableReason, tools.data?.codexPolicy) ?? (!aiGroupId ? buildText.page.noGroup.body : entryBlock ?? (scopedCreation ? undefined : missingFor('ai')) ?? destinationNotice ?? aiAccess ?? (tools.data?.codexAvailable ? undefined : copy.create.start.aiUnavailable)),
     image: entryBlock ?? personalOnly ?? (imageMissing
       ? `${copy.create.advanced.unavailable}${imageMissing}`
       : imageCatalog
@@ -606,7 +612,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     if (!search.intent?.trim() || autoStarted.current || !entryReady('ai')) return
     autoStarted.current = true
     void startBuild(search.intent)
-  }, [search.intent, catalogLoading, catalogFailed, tools.data, canCreate, aiGroupId])
+  }, [search.intent, catalogLoading, catalogFailed, tools.data, canCreate, aiGroupId, blocked.ai])
 
   /** A launch's progress, saved before each of its writes; false when this browser cannot store it. */
   const saveLaunch = (resume: CreateProgress) => {

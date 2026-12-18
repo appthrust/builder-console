@@ -84,7 +84,8 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
   // A reply after the app is made (outside its 用意する questions) goes in as a change run of its tasks; after a
   // stopped run, only where Platform's decision admits one. Otherwise the reply waits.
   const stopped = implementation.state.failure
-  const changeByReply = Boolean(draft.createdApplicationStackId && app?.stackId) && !preparing && !answers.open
+  const closed = !!draft.scopedAI && !!(execution || draft.createdApplicationStackId)
+  const changeByReply = !draft.scopedAI && Boolean(draft.createdApplicationStackId && app?.stackId) && !preparing && !answers.open
     && implementation.state.tasks.length > 0 && !(stopped && !failureOffers(stopped).change)
 
   function patch(next: Partial<BuildSession> | ((current: BuildSession) => BuildSession)) {
@@ -160,7 +161,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
     const reply = text.trim()
     // A state this console does not know offers no write (stage.ts `unsupported`); reading stays.
     if (planBlocksStart) return
-    if (!reply || reply.length > 4000 || result.unsupported) return
+    if (closed || !reply || reply.length > 4000 || result.unsupported) return
     if (result.stage === 'build' || result.stage === 'publish') {
       patch((current) => queueReply({ ...current, continuedAfterPublishAt: draft.publishedAt }, reply, new Date().toISOString()))
       return
@@ -176,7 +177,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
   }, [draft, busy, failure, running])
 
   useEffect(() => {
-    if (busy || lock.current || failure) return
+    if (draft.scopedAI || busy || lock.current || failure) return
     const next = startPrepareConversation(store.state, draft, new Date().toISOString())
     if (next !== store.state) patch(next)
   }, [draft, busy, failure])
@@ -187,7 +188,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
     // HTTP failures retain their pending reply and notice across reload; only an explicit retry resumes it.
     const lastMessage = session.messages.at(-1)
     if (lastMessage?.role === 'notice' && (lastMessage.retry === 'turn' || (lastMessage.tone === 'error' && !lastMessage.retry))) return
-    if (!pending || planBlocksStart || conversing || busy || lock.current || failure || result.unsupported || Date.now() < blockedUntil.current) return
+    if (closed || !pending || planBlocksStart || conversing || busy || lock.current || failure || result.unsupported || Date.now() < blockedUntil.current) return
     // 用意する questions are answered in the conversation, even when the app was made before the answer.
     const asking = preparing || answers.open || isPrepareTurn(pending.text)
     if (draft.createdApplicationStackId && !asking) {
@@ -313,7 +314,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
   // Draft preferences are authoritative across tabs. During implementation only the
   // preferences/title are writable; specification alignment waits for its lock.
   useEffect(() => {
-    if (planBlocksStart) return
+    if (draft.scopedAI || planBlocksStart) return
     const name = answers.name
     const preferences = { ...draft.publishPreferences, ...(name ? { name } : {}), ...(answers.shareChoice ? { shareScope: answers.shareChoice } : {}) }
     const preferencesChanged = preferences.name !== draft.publishPreferences?.name || preferences.shareScope !== draft.publishPreferences?.shareScope
@@ -369,7 +370,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
     else if (context === 'turn' && !store.state.pending.length && isOneOf(conversationTurn?.status, 'failed')) send(conversationTurn!.userMessage)
   }
   return {
-    session, spec, app, implementation, failure, busy, result, proposal, domain, planBlocksStart,
+    session, spec, app, implementation, failure, busy, result, proposal, domain, planBlocksStart, closed,
     /** A reply typed now starts a run with that change (the stopped run's notice names it only then). */
     changeByReply,
     /** The created app's source repository (its build run link for the running-app build notice). */

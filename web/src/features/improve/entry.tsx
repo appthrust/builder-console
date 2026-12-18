@@ -4,7 +4,9 @@ import { Sparkles } from 'lucide-react'
 import { useId, useState } from 'react'
 import { isResponseContractError } from '../../api/boundary'
 import { createDraft, createTurn } from '../../api/build'
-import { buildKeys, draftsOptions } from '../../api/queries/build'
+import { buildKeys, capabilitiesOptions, draftsOptions } from '../../api/queries/build'
+import { aiText, canImprove } from '../build/ai-access'
+import { text as proposalText } from '../proposals/copy'
 import type { BusinessApp } from '../../model/contracts/console'
 import { platformErrorEnvelope } from '../../api/platform-error'
 import { copy } from '../../copy'
@@ -67,9 +69,16 @@ export function ImproveButton({ app, stackId, projectId, initialMessage, draft, 
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const drafts = useQuery(draftsOptions(projectId))
+  const access = useQuery(capabilitiesOptions(projectId, stackId))
+  // Each caller owns the Console gate. In particular ProposeButton requires the legacy Project route.
+  const available = access.isSuccess && canImprove(access.data)
+  const drafts = useQuery({ ...draftsOptions(projectId), enabled: available })
   const [open, setOpen] = useState(false)
   const oneClick = useImproveStart({ app, stackId, projectId })
+  if (!available) {
+    if (initialMessage || access.isPending) return null
+    return <p role="status" className="max-w-xs text-sm text-stone-600">{access.isError ? aiText.checkFailed : aiText.platform}</p>
+  }
   const onClick = async () => {
     if (initialMessage) { oneClick.start.mutate(initialMessage); return }
     const existing = improvementFor(drafts.data?.data, stackId)
@@ -120,7 +129,9 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const status = platformErrorEnvelope(start.error)?.status
   const trimmed = intent.trim()
   const ready = trimmed.length > 0 && trimmed.length <= MAX_LENGTH && !start.isPending && !resumable
-  const refused = start.error ? refusal?.(start.error) : undefined
+  const refused = refusal?.(start.error) ??
+    (platformErrorEnvelope(start.error)?.code === 'source_change_proposal_reviewer_required' ? proposalText.reviewerRequired
+      : status === 403 ? aiText.platform : undefined)
   const change = (next: boolean) => {
     if (start.isPending) return
     if (!next) start.reset()

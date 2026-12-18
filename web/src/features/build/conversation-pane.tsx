@@ -17,10 +17,11 @@ type Assistant = Extract<BuildMessage, { role: 'assistant' }>
 /** Pixels from the bottom that still count as "reading the newest message". */
 const STICK = 96
 
-export function ConversationPane({ messages, stage, answering, unsupported = false, thinking: turnPending, waitingForAi, planning, proposalAction, queued, progress, prepareOpen, ownerGroupName, failure, planRejected, canRecheck = false, end, onSend, onRetry, onUseName }: {
+export function ConversationPane({ messages, stage, answering, closed = false, unsupported = false, thinking: turnPending, waitingForAi, planning, proposalAction, queued, progress, prepareOpen, ownerGroupName, failure, planRejected, canRecheck = false, end, onSend, onRetry, onUseName }: {
   messages: BuildMessage[]
   stage: BuildStage
   answering: boolean
+  closed?: boolean
   /** The draft is in a state this console does not know: nothing can be sent until it is known (reading stays). */
   unsupported?: boolean
   /** A conversation turn is in flight; `progress` then describes it. */
@@ -136,9 +137,9 @@ export function ConversationPane({ messages, stage, answering, unsupported = fal
         </p> : null}
       </div>
     </div>
-    <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 sm:px-6">
+    {!closed ? <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 sm:px-6">
       <Composer ref={input} chips={chips} disabled={answering || unsupported} disabledReason={unsupported ? buildCopy.unsupported.detail : undefined} placeholder={placeholder} onSubmit={submit} onChip={submit} />
-    </div>
+    </div> : null}
   </section>
 }
 

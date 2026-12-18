@@ -4,13 +4,13 @@ import type {
   CreateApplicationDraftImplementationRunRequest, CreateApplicationDraftRequest, CreatePublishRequest, UpdateApplicationDraftRequest,
 } from '@appthrust/api-schema/platform-api'
 import type {
-  BuildDraft, BuildDraftList, BuildGeneration, BuildTurn, CreationPlanValidation, DraftDeletion, ImplementationRun,
+  BuildDraft, BuildDraftList, BuildGeneration, BuildTurn, CreationPlanValidation, DraftCapabilities, DraftDeletion, ImplementationRun,
 } from '../model/contracts/build'
 import type { CreatedPublish } from '../model/contracts/catalog'
 import {
   addWorkbookContract, beginCreationExecutionContract, cancelImplementationRunContract, cleanupCreationResourcesContract, createApplicationDraftContract,
   createConversationTurnContract, createImplementationRunContract, createPlanGenerationContract, deleteApplicationDraftContract, getApplicationDraftContract,
-  listApplicationDraftsContract, removeWorkbookContract, runCreationExecutionContract, updateApplicationDraftContract, validateCreationPlanContract,
+  draftCapabilitiesContract, listApplicationDraftsContract, removeWorkbookContract, runCreationExecutionContract, stopImplementationRunContract, updateApplicationDraftContract, validateCreationPlanContract,
 } from './contracts/platform/build'
 import { createPublishContract } from './contracts/platform/catalog'
 import { apiGateway } from './gateway'
@@ -23,6 +23,10 @@ export type ImplementationRunRequest = CreateApplicationDraftImplementationRunRe
 // and publish repair explicitly reuse their attempt key.
 export function createDraft(projectId: string, payload: CreateApplicationDraftRequest): Promise<BuildDraft> {
   return apiGateway.platform(createApplicationDraftContract, { projectId, ...payload })
+}
+
+export function draftCapabilities(projectId: string, stackID?: string): Promise<DraftCapabilities> {
+  return apiGateway.platform(draftCapabilitiesContract, { params: { projectId }, query: { stackID } })
 }
 
 export function listDrafts(projectId: string): Promise<BuildDraftList> {
@@ -65,6 +69,10 @@ export function createGeneration(projectId: string, draftId: string, payload: Cr
 /** Empty input starts the remaining handoff tasks; the server owns the workspace and execution. */
 export function createImplementationRun(projectId: string, draftId: string, payload?: ImplementationRunRequest): Promise<ImplementationRun> {
   return apiGateway.platform(createImplementationRunContract, { projectId, id: draftId, ...payload })
+}
+
+export function stopImplementationRun(projectId: string, draftId: string, runId: string): Promise<void> {
+  return apiGateway.platform(stopImplementationRunContract, { projectId, id: draftId, runId })
 }
 
 export function cancelImplementationRun(projectId: string, draftId: string, runId: string): Promise<ImplementationRun> {

@@ -144,7 +144,15 @@ func (s *Service) Revision(ctx context.Context, c Caller, id string, n int64) (d
 	err := s.DB.Do(ctx, false, func(tx *store.Tx) error { var err error; r, err = tx.BuildSpecRevision(c.Access, id, n); return err })
 	return r, err
 }
-func (s *Service) Resolve(ctx context.Context, c Caller, draft string) (string, error) {
+
+// Resolution keeps Platform-only drafts distinct from inaccessible local
+// bindings. ImprovementStackID is never read from the browser.
+type Resolution struct {
+	SessionID          string
+	ImprovementStackID string
+}
+
+func (s *Service) Resolve(ctx context.Context, c Caller, draft string) (Resolution, error) {
 	var binding store.BuildDraftBinding
 	err := s.DB.Do(ctx, false, func(tx *store.Tx) error {
 		var err error
@@ -152,23 +160,37 @@ func (s *Service) Resolve(ctx context.Context, c Caller, draft string) (string, 
 		return err
 	})
 	if err != nil {
-		return "", err
+		return Resolution{}, err
 	}
 	if binding.State == store.BuildDraftInaccessible {
-		return "", failure(404, "not_found")
+		return Resolution{}, failure(404, "not_found")
 	}
-	if err = s.Platform.Authorize(ctx, c.Authorization, false); err != nil {
-		return "", err
+	d, err := s.Platform.GetDraft(ctx, c.Authorization, draft)
+	if err != nil {
+		return Resolution{}, draftAccessError(err, false)
 	}
-	if binding.State == store.BuildDraftSession {
-		return binding.SessionID, nil
+	scope := c.Access.Scope
+	if d.ID != draft || d.ProjectID != scope.ProjectID || d.OwnerIdentity.Issuer != scope.OwnerIssuer || d.OwnerIdentity.Subject != scope.OwnerSubject {
+		return Resolution{}, failure(404, "not_found")
 	}
-	_, err = s.Platform.GetDraft(ctx, c.Authorization, draft)
-	var upstream *Failure
-	if errors.As(err, &upstream) && upstream.Code == "not_found" {
-		return "", failure(404, "not_found")
+	if d.ScopedAI {
+		if binding.State == store.BuildDraftSession {
+			return Resolution{}, failure(404, "not_found")
+		}
+		switch d.Kind {
+		case "creation":
+			return Resolution{}, nil
+		case "improvement":
+			if d.CreatedStackID != "" {
+				return Resolution{ImprovementStackID: d.CreatedStackID}, nil
+			}
+		}
+		return Resolution{}, failure(503, "service_unavailable")
 	}
-	return "", err
+	if err = s.Platform.AuthorizeLegacy(ctx, c.Authorization, false); err != nil {
+		return Resolution{}, err
+	}
+	return Resolution{SessionID: binding.SessionID}, nil
 }
 
 func initialSpec(intent string) string {
@@ -427,7 +449,7 @@ func (s *Service) projectionBaseline(ctx context.Context, c Caller, a domain.Bui
 	return domain.BuildSHA256([]byte(d.SpecMarkdown)), nil
 }
 func (s *Service) checkDraft(a domain.BuildAggregate, d Draft, planning bool) error {
-	if d.ID != a.Session.DraftID || d.ProjectID != a.Session.Scope.ProjectID || d.OwnerIdentity.Issuer != a.Session.Scope.OwnerIssuer || d.OwnerIdentity.Subject != a.Session.Scope.OwnerSubject || (d.Kind != "creation" && d.Kind != "") {
+	if d.ScopedAI || d.ID != a.Session.DraftID || d.ProjectID != a.Session.Scope.ProjectID || d.OwnerIdentity.Issuer != a.Session.Scope.OwnerIssuer || d.OwnerIdentity.Subject != a.Session.Scope.OwnerSubject || (d.Kind != "creation" && d.Kind != "") {
 		return failure(403, "forbidden")
 	}
 	if planning {
@@ -587,7 +609,7 @@ func (s *Service) driveEffect(ctx context.Context, c Caller, a domain.BuildAggre
 			err = s.missingCapability()
 		}
 		if err == nil {
-			if d.ID == "" || d.ProjectID != a.Session.Scope.ProjectID || d.OwnerIdentity.Issuer != a.Session.Scope.OwnerIssuer || d.OwnerIdentity.Subject != a.Session.Scope.OwnerSubject {
+			if d.ScopedAI || d.ID == "" || d.ProjectID != a.Session.Scope.ProjectID || d.OwnerIdentity.Issuer != a.Session.Scope.OwnerIssuer || d.OwnerIdentity.Subject != a.Session.Scope.OwnerSubject {
 				err = failure(403, "forbidden")
 				break
 			}

@@ -14,6 +14,11 @@ export const textJa = {
   feedback: '確認した人からのコメント', continue: '続きから直す', back: 'アプリへ戻る',
   /** A phase this console does not know: never shown as any known phase. */
   phaseUnknown: '状態不明',
+  viewFirst: '詳しい変更を開いて、反映する内容を確認してください。',
+  reviewStale: '提案か反映先が変わりました。最新の変更を確認し直してください。',
+  reviewerRequired: '確認できる人がいません。提案者以外で、反映する権限を持つ管理者に確認を依頼してください。',
+  reinspection: '変更内容の再検査が必要です。検査が終わるまで反映できません。',
+  appliedToSource: 'コードに反映しました',
   /** Why the review actions are disabled when the proposal holds something this console does not know. */
   unsupported: 'この提案には、この画面ではまだ扱えない内容があります。ここでは反映・やり直し・見送りはできません。',
   phase: {

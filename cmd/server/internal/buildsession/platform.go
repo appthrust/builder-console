@@ -53,6 +53,7 @@ type Draft struct {
 	ID                   string        `json:"id"`
 	ProjectID            string        `json:"projectId"`
 	Kind                 string        `json:"kind"`
+	ScopedAI             bool          `json:"scopedAI"`
 	Title                string        `json:"title"`
 	Intent               string        `json:"intent"`
 	SpecMarkdown         string        `json:"specMarkdown"`
@@ -135,7 +136,7 @@ type PlanInput struct {
 // Platform is request-scoped authority: each method requires the current
 // caller's exact Authorization value. There is no stored/service credential.
 type Platform interface {
-	Authorize(context.Context, string, bool) error
+	AuthorizeLegacy(context.Context, string, bool) error
 	Capabilities(context.Context, string) prompts.Capabilities
 	CreateDraft(context.Context, string, string, DraftInput) (Draft, error)
 	GetDraft(context.Context, string, string) (Draft, error)
@@ -206,6 +207,12 @@ func (c *Client) request(ctx context.Context, bearer, method, path, key, etag, c
 	}
 	req.Header.Set("Authorization", bearer)
 	req.Header.Set("Accept", "application/json")
+	// The Console-owned engine uses generic workspace operations. Even if
+	// Project access changes after admission it must never allocate a scoped
+	// draft (or consume a replay for one).
+	if method == http.MethodPost && path == c.prefix+"/application-drafts" {
+		req.Header.Set(RequireLegacyHeader, "true")
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -260,7 +267,12 @@ func (c *Client) json(ctx context.Context, bearer, method, path, key, etag strin
 	}
 	return headers, err
 }
-func (c *Client) Authorize(ctx context.Context, bearer string, write bool) error {
+
+const RequireLegacyHeader = "X-AppThrust-Require-Legacy"
+
+// AuthorizeLegacy applies only to console-v1. The scoped engine uses the
+// Platform's draft operations, never a Console-managed workspace.
+func (c *Client) AuthorizeLegacy(ctx context.Context, bearer string, write bool) error {
 	var access struct {
 		ProjectID string   `json:"projectId"`
 		Member    bool     `json:"member"`
@@ -272,7 +284,7 @@ func (c *Client) Authorize(ctx context.Context, bearer string, write bool) error
 	}
 	required := []string{"project.compute.read", "project.workload.read"}
 	if write {
-		required = append(required, "project.compute.write")
+		required = append(required, "project.application.write", "project.compute.write")
 	}
 	if !access.Member || access.ProjectID != c.project {
 		return failure(403, "forbidden")

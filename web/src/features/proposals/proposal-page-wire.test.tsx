@@ -211,6 +211,27 @@ describe('reviewer people the Directory cannot vouch for', () => {
   })
 })
 
+test('a visibility denial discards the last good proposal and its diff instead of showing a stale review', async () => {
+  await renderProposal()
+  expect(cachedWire()).toContain('StatusFilter')
+  rewrites.push({ method: 'GET', path: detailPath, once: false, body: () => Response.json({ error: { code: 'not_found', message: 'no longer visible' } }, { status: 404 }) })
+  await tick()
+  expect(cachedWire()).not.toContain('StatusFilter')
+  expect(client.getQueryData(detailKey())).toBeUndefined()
+  expect(actions()).toBeNull()
+  expect(container.querySelector('[data-testid="proposal-detail"]')).toBeNull()
+})
+
+test.each([
+  ['ReviewerUnavailable', text.reviewerRequired],
+  ['ReinspectionRequired', text.reinspection],
+])('a pending %s is explained and cannot be approved', async (holdReason, explanation) => {
+  rewrites.push({ method: 'GET', path: detailPath, once: false, body: (wire) => ({ ...wire, scopedAI: true, canDecide: false, holdReason }) })
+  await renderProposal()
+  expect(pageText()).toContain(explanation)
+  expect(actions()).toBeNull()
+})
+
 describe('X3: the proposal refreshes into an unreadable answer', () => {
   test('a first unreadable answer is the fixed load failure; nothing from it is shown or cached', async () => {
     rewrites.push({ method: 'GET', path: detailPath, once: false, body: (wire) => ({ ...wire, reviewers: SECRET }) })

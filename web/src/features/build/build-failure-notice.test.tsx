@@ -7,6 +7,7 @@ import { draftOf, turnOf } from '../../api/testing/build-domain'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as api from '../../api/build'
+import { capabilitiesOptions } from '../../api/queries/build'
 import { BuildFailureNotice } from './build-failure-notice'
 
 const at = '2026-11-01T00:00:00Z'
@@ -27,6 +28,8 @@ test('one click creates an improvement draft and sends exactly the cause lines a
   const list = spyOn(api, 'listDrafts').mockResolvedValue({ data: [], unreadable: [] })
   const turn = spyOn(api, 'createTurn').mockImplementation(async (_projectId, _draftId, payload) => turnOf({ id: 'turn-1', kind: 'conversation', userMessage: payload.message, status: 'pending', startedAt: at, devWorkspaceId: 'workspace' }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  client.setQueryData(capabilitiesOptions('pj-demo', 'stack-web').queryKey, { canCreate: false, canImprove: true, canProposeLegacy: false })
+  client.setQueryDefaults(['draft-capabilities'], { staleTime: Infinity })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)

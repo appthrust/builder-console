@@ -36,6 +36,13 @@ export function consoleContract<I, D>(
   return { ...defineResponseContract({ ...spec, source }), source, request: spec.request }
 }
 
+/** A Platform operation answering 204 without a resource. */
+export function platformEmptyContract<Op extends PlatformOperation>(
+  spec: Identity & { operationId: Op },
+): PlatformOperationContract<Op, void> {
+  return { ...defineEmptyResponseContract({ ...spec, source: 'platform' }), source: 'platform', operationId: spec.operationId }
+}
+
 /** A Console operation answering 204 without a body. */
 export function consoleEmptyContract<I>(
   spec: Identity & { operationId: string; request: (input: I) => ConsoleRequest },
