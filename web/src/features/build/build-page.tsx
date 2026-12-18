@@ -22,7 +22,7 @@ import { useSelector } from '@tanstack/react-store'
 import { PanelRightOpen, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { buildKeys, useBuildDraft } from '../../api/queries/build'
-import { useGroups } from '../../api/queries/console'
+import { useApps, useGroups } from '../../api/queries/console'
 import { buildCopy } from '../../model/build/copy'
 import { lastActionable } from '../../model/build/messages'
 import { isBuildPending } from '../../model/build/progress'
@@ -134,12 +134,20 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
   // After an unreadable answer only the panel's re-read is offered (ImplementPanel), never another retry.
   const retryable = !appReadOnly && !build.implementation.state.failure
   const privateBuilt = draft.scopedAI && build.result.outcome?.kind === 'built'
+  // A reopened draft can name its stack before this tab knows the Console app ID. Resolve only
+  // the action target here: never use draft ownership or feed an inferred app into creation effects.
+  const stackId = draft.createdApplicationStackId
+  const needsTarget = !!stackId && !!(draft.buildFailure || privateBuilt) && !draft.holdReason
+  const apps = useApps({ scope: 'all' }, needsTarget && !build.session.createdAppId)
+  const target = !needsTarget ? undefined : build.session.createdAppId ? build.app
+    : apps.isSuccess ? apps.data.find((item) => item.stackId === stackId) : undefined
+  const maintained = target?.permissions.maintain && target.stackId === stackId ? target : undefined
   const action = runId ? <StopRun key={runId} draftId={draft.id} runId={runId} />
     : draft.scopedAI && build.closed ? null
       : <StageAction stage={stage} primary={primary} progress={progress} onPrimary={onPrimary} />
   const outcome = draft.holdReason ? <Notice tone="warning">{aiText.hold[draft.holdReason]}</Notice>
-    : privateBuilt ? <Notice actions={build.app?.permissions.maintain && build.app.stackId && build.app.stackId === draft.createdApplicationStackId
-      ? <ImproveButton app={build.app} stackId={build.app.stackId} projectId={me.projectId} /> : undefined}>{aiText.privateBuild}</Notice>
+    : privateBuilt ? <Notice actions={maintained && stackId
+      ? <ImproveButton app={maintained} stackId={stackId} projectId={me.projectId} /> : undefined}>{aiText.privateBuild}</Notice>
     : <BuildOutcomeTurn outcome={build.result.outcome} audience={shareScope ? shareScopeLabel(shareScope, ownerGroupName) : undefined} notice={behind}
     publish={{ label: buildCopy.primary.publish, enabled: primary.action === 'publish' && primary.enabled, onClick: onPrimary }}
     retry={retryable ? { pending: Boolean(build.implementation.state.retryPending), onClick: build.implementation.retry } : undefined} />
@@ -150,7 +158,7 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
     {stale || build.result.unsupported || draft.buildFailure || creationAccess.error ? <div className="mx-5 mt-3 space-y-3">
       {stale}
       {build.result.unsupported ? <Notice tone="warning" title={buildCopy.unsupported.title}>{buildCopy.unsupported.detail}</Notice> : null}
-      <BuildFailureNotice failure={draft.buildFailure} projectId={me.projectId} stackId={draft.createdApplicationStackId} title={name} canEdit={!!build.app?.permissions.maintain && build.app.stackId === draft.createdApplicationStackId} />
+      <BuildFailureNotice failure={draft.buildFailure} projectId={me.projectId} stackId={stackId} title={name} canEdit={!!maintained} />
       {creationAccess.error ? <ActionError error={creationAccess.error} /> : null}
     </div> : null}
     {build.waitingForPublish || creationAccess.waitingForPublish ? <p role="status" className="px-5 py-2 text-xs text-stone-500">{text.page.waitingForPublish}</p> : null}
