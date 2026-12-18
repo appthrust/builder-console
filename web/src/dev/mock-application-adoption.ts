@@ -1,6 +1,6 @@
 // Dev-only first-manager adoption routes of the mock Platform API (mounted by ./mock-platform.ts):
 // `GET /projects/{id}/application-authority-coverage`, `GET|POST /projects/{id}/applications/{app}/authority-bindings`,
-// `GET /projects/{id}/applications/{app}/role-bindings` (the use plane), `GET /identity/search?q=`,
+// `GET /projects/{id}/applications/{app}/authority/explanation`, `GET /identity/search?q=`,
 // `POST /identity/profiles` and `GET /groups`. A fixture for screen tests, not integration evidence.
 // - Applications: the platform mock's seeded apps, plus `old-report` (no console record) and `tracker`
 //   (owned by an AppInstallation). `mitsumori` has a manager (山田); `kintai` and `keihi` have a `protected`
@@ -8,21 +8,18 @@
 //   Platform candidate).
 //   A binding counts only on its app's current UID; the count is distinct subjects of Admin bindings, a Claim
 //   group counts once, and an empty Local group (`kanri-empty`) does not count.
-// - Use plane: `kaigishitsu` has role bindings naming "whoever can manage the Project" (ProjectAccess
-//   project.manage) for `app-user` and `access-manager`, `keihi` for `app-user`; `old-report` has no access
-//   model (404); the others only grant `app-user` to Authenticated.
-// - Coverage, binding writes, identity reads and the use plane need Project management: the console mock's Admin
+// - Coverage, binding writes and identity reads need Project management: the console mock's Admin
 //   persona (`mockLifecycleAccess().canManageProject`); anyone else gets 403.
 // - The identity directory is the console mock's signed-in people and realm-only users (issuer below).
-// - `POST /api/v1/__mock/adoption {coverage?, recreate?, conflict?, refuse?, identitySearch?, roleBindings?}`:
+// - `POST /api/v1/__mock/adoption {coverage?, recreate?, conflict?, refuse?, identitySearch?, developer?}`:
 //   `coverage: 'unavailable'` makes coverage answer 503 (an incomplete inventory), `'ok'` restores it;
 //   `recreate: <app>` re-creates the app under a new UID (its bindings go), so a write for the old UID answers 412;
 //   `conflict: {app, subject}` lets another administrator create the app's adoption binding first (`subject` is a
 //   binding subject), so the next write answers 409; `refuse: 403 | 503` makes the next binding write answer that
 //   status; `identitySearch: 'forbidden' | 'ok'` makes identity reads answer 403 (no `identity.search`) or not;
-//   `roleBindings: 'unavailable' | 'ok'` makes the use-plane read answer 503 or not.
+//   `developer: {app, personId}` grants scoped development on one app; null revokes it.
 // Reset (`POST /api/v1/__mock/reset`) calls `resetApplicationAdoption`.
-import { mockIdentities, mockLifecycleAccess } from './mock-console'
+import { mockIdentities, mockLifecycleAccess, mockPersonSubject, mockSubject } from './mock-console'
 import type { MockRoute } from './mock-platform'
 
 const ISSUER = 'https://id.appthrust.test/realms/commerce'
@@ -52,7 +49,7 @@ interface AdoptionState {
   coverageUnavailable: boolean
   refuse?: 403 | 503
   identityForbidden: boolean
-  roleBindingsUnavailable: boolean
+  developer?: { app: string; subject: string }
 }
 
 function seed(names: readonly string[]): AdoptionState {
@@ -65,7 +62,7 @@ function seed(names: readonly string[]): AdoptionState {
   app('kintai')?.candidates.push({ source: 'creator-grant-owed', strength: 'protected', subject: user('sub-tanaka') })
   app('keihi')?.candidates.push({ source: 'creator-grant-owed', strength: 'protected', subject: user('sub-yamada') })
   app('nippo')?.candidates.push({ source: 'creator-record', strength: 'recorded', subject: user('sub-suzuki'), recordedAt: '2026-10-02T04:11:09Z' })
-  return { apps, coverageUnavailable: false, identityForbidden: false, roleBindingsUnavailable: false }
+  return { apps, coverageUnavailable: false, identityForbidden: false }
 }
 
 let names: readonly string[] = []
@@ -96,26 +93,8 @@ function validSubject(value: unknown): value is Subject {
 
 const profile = (identity: { subject: string; email: string; displayName: string }) => ({ issuer: ISSUER, ...identity })
 
-/** A use-plane subject as the Platform reads it: the fields of other kinds are empty strings. */
-interface UseSubject { kind: string; issuer: string; subject: string; name: string; action: string }
-const useSubject = (fields: { kind: string; action?: string }): UseSubject => ({ issuer: '', subject: '', name: '', action: '', ...fields })
-const useBinding = (name: string, role: string, subject: UseSubject) =>
-  ({ name, role, default: true, subjects: [subject], projected: true, reason: 'Projected' })
-function useRoleBindings(app: string) {
-  const bindings = app === 'kaigishitsu'
-    ? [
-        useBinding('kaigishitsu-managers-open', 'app-user', useSubject({ kind: 'ProjectAccess', action: 'project.manage' })),
-        useBinding('kaigishitsu-managers-share', 'access-manager', useSubject({ kind: 'ProjectAccess', action: 'project.manage' })),
-      ]
-    : app === 'keihi'
-      ? [useBinding('keihi-managers-open', 'app-user', useSubject({ kind: 'ProjectAccess', action: 'project.manage' }))]
-      : [useBinding(`${app}-everyone`, 'app-user', useSubject({ kind: 'Authenticated' }))]
-  return {
-    bindings,
-    roles: [{ name: 'app-user', permissions: ['app:use'] }, { name: 'access-manager', permissions: ['access:manage'] }],
-    canManageBindings: true,
-    organizationGroups: { declared: false, accepted: false, roles: [] },
-  }
+export function scopedDeveloper(app: string): boolean {
+  return state.developer?.app === app && state.developer.subject === mockSubject() && mockLifecycleAccess().member
 }
 
 /** The adoption routes over the platform mock's seeded app names (kept for every reset). */
@@ -159,12 +138,15 @@ export function mockApplicationAdoptionRoutes(seededNames: readonly string[]): M
       app.bindings.push(binding)
       return json(wireBinding(match[1]!, app, binding), 201)
     }],
-    ['GET', new RegExp(`^${P}/applications/([^/]+)/role-bindings$`), (match) => {
-      if (!manages()) return forbidden('access:manage')
-      if (state.roleBindingsUnavailable) return error(503, 'unavailable', 'application binding inventory is unavailable or incomplete')
-      const app = decodeURIComponent(match[2]!)
-      if (!state.apps.some((entry) => entry.name === app) || app === 'old-report') return error(404, 'not_found', 'application access not found')
-      return json(useRoleBindings(app))
+    ['GET', new RegExp(`^${P}/applications/([^/]+)/authority/explanation$`), (match) => {
+      const caller = mockLifecycleAccess()
+      if (!caller.member) return forbidden('project.read')
+      const application = decodeURIComponent(match[2]!)
+      const actions = ['project.application.read', 'project.database.read']
+      if (caller.canCreateApps || scopedDeveloper(application)) {
+        actions.push('project.application.write', 'project.database.write', 'project.database.data.read', 'project.database.data.write')
+      }
+      return json({ projectId: match[1], application, canManage: caller.canManageProject, actions: actions.map((action) => ({ action, grants: [] })) })
     }],
     ['GET', /^\/api\/v1\/identity\/search$/, (_, __, url) => {
       if (!manages() || state.identityForbidden) return forbidden('identity.search')
@@ -185,11 +167,16 @@ export function mockApplicationAdoptionRoutes(seededNames: readonly string[]): M
     ['POST', /^\/api\/v1\/__mock\/adoption$/, async (_, request) => {
       const body = await request.json() as {
         coverage?: 'ok' | 'unavailable'; recreate?: string; conflict?: { app: string; subject: Subject }; refuse?: 403 | 503
-        identitySearch?: 'ok' | 'forbidden'; roleBindings?: 'ok' | 'unavailable'
+        identitySearch?: 'ok' | 'forbidden'; developer?: { app: string; personId: string } | null
       }
       if (body.coverage) state.coverageUnavailable = body.coverage === 'unavailable'
       if (body.identitySearch) state.identityForbidden = body.identitySearch === 'forbidden'
-      if (body.roleBindings) state.roleBindingsUnavailable = body.roleBindings === 'unavailable'
+      if (body.developer === null) delete state.developer
+      else if (body.developer) {
+        const subject = mockPersonSubject(body.developer.personId)
+        if (!subject || !NAME.test(body.developer.app)) return error(400, 'invalid_argument', 'unknown developer or invalid app')
+        state.developer = { app: body.developer.app, subject }
+      }
       if (body.refuse) state.refuse = body.refuse
       const recreated = state.apps.find((entry) => entry.name === body.recreate)
       if (recreated) {

@@ -41,6 +41,13 @@ export const textJa = {
     noProblems: '問題ありのアプリはありません',
     emptyBody: 'アプリを作ると、ここに表示されます。',
     cannotCreate: 'アプリを作るには、管理者に「作れる人」への追加を依頼してください。',
+    operations: {
+      title: 'ほかのアプリで作業する',
+      lead: '一覧にないアプリでも、任された作業はここでできます。',
+      select: '作業するアプリ',
+      placeholder: 'アプリを選んでください',
+      clear: '選ぶのをやめる',
+    },
   },
   group: {
     emptyBody: 'アプリを作ると、このグループに表示されます。',

@@ -7,7 +7,9 @@ import { isSessionExpiredError } from '../session-expiry'
 /** A stale answer may survive a malformed refresh, never a denial or unavailable authority. */
 export function accessLost(error: unknown): boolean {
   if (isSessionExpiredError(error)) return true
-  const status = error instanceof ConsoleApiError || error instanceof ORPCError ? error.status : platformErrorEnvelope(error)?.status
+  const envelope = platformErrorEnvelope(error)
+  if (envelope?.details?.reason === 'database_access_membership_unbound') return true
+  const status = error instanceof ConsoleApiError || error instanceof ORPCError ? error.status : envelope?.status
   // An uncoded gateway 503 during rollout is not a decision from either authorization service.
   return status === 401 || status === 403 || status === 404 || (status === 503 && !isTransientError(error))
 }

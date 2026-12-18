@@ -186,8 +186,9 @@ export function useConsoleDraftStages({ view, actions, draft: observed, me, grou
   // 「AIで直す」 needs the created stack and a finished first build (公開する is offered); a published app gets it in the header.
   const improveName = app?.displayName ?? draft.publishPreferences?.name ?? spec.name ?? draft.title
   const continuing = result.primary.action === 'continue'
-  const improvable = app?.permissions.maintain && app.stackId === draft.createdApplicationStackId && !!app.stackId && ((result.primary.action === 'publish' && result.primary.enabled) || continuing || published)
-  const improve = improvable ? <ImproveButton app={{ displayName: improveName }} stackId={draft.createdApplicationStackId!} projectId={projectId} /> : undefined
+  // The Platform decides the scoped route for the stack; maintaining the listing only adds the legacy route.
+  const improvable = !!app && app.stackId === draft.createdApplicationStackId && !!app.stackId && ((result.primary.action === 'publish' && result.primary.enabled) || continuing || published)
+  const improve = improvable ? <ImproveButton app={{ displayName: improveName }} stackId={draft.createdApplicationStackId!} projectId={projectId} legacy={app?.permissions.maintain} /> : undefined
   const earlierSpec = created && session.plan?.stale === true
 
   // A URL or repository name another app holds: the shared recovery renames and prepares again (legacy NameChoice).

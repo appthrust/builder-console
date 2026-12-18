@@ -179,13 +179,13 @@ func TestResolverDoesNotDowngradeInaccessibleBinding(t *testing.T) {
 			caller.Access.Scope.OwnerSubject = "other"
 		}
 		before := len(f.p.calls)
-		_, err := f.s.Resolve(t.Context(), caller, "draft")
+		_, err := f.resolve(t, caller)
 		var rejected *Failure
 		require.ErrorAs(t, err, &rejected)
 		require.Equal(t, "not_found", rejected.Code)
 		require.Len(t, f.p.calls, before)
 	}
-	id, err := f.s.Resolve(t.Context(), f.c, "draft")
+	id, err := f.resolve(t, f.c)
 	require.NoError(t, err)
-	require.Equal(t, f.a.Session.ID, id.SessionID)
+	require.Equal(t, f.a.Session.ID, id)
 }

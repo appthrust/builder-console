@@ -221,7 +221,7 @@ test.describe('App data edit @app', () => {
   })
 
   test('writes refused by the platform explain why and stop offering edits @mock @story', async ({ page, mock }) => {
-    await test.step('No write permission', async () => {
+    await test.step('No write permission: the rows are read again and stay, read-only', async () => {
       await page.goto(dataPath)
       const sheet = await openRow(page, 'ノートPC')
       await sheet.getByRole('button', { name: '編集', exact: true }).click()
@@ -232,9 +232,41 @@ test.describe('App data edit @app', () => {
         await sheet.getByRole('button', { name: '保存', exact: true }).click()
         await expect(sheet.getByText('データを編集する権限がまだありません', { exact: true })).toBeVisible()
       })
-      await sheet.getByRole('button', { name: 'キャンセル', exact: true }).click()
+      // A Viewer still reads: the row comes back as stored, with no way to edit, delete or add.
+      await expect(sheet.locator('[data-field="stock"] dd')).toHaveText('8')
+      await expect(sheet.getByLabel(/^在庫/)).toHaveCount(0)
+      await expect(sheet.getByRole('button', { name: '編集', exact: true })).toHaveCount(0)
+      await expect(sheet.getByRole('button', { name: 'この行の操作', exact: true })).toHaveCount(0)
       await sheet.getByRole('button', { name: '閉じる', exact: true }).click()
+      await expect(sheet).not.toBeVisible()
+      await expect(page.getByText('データを編集する権限がまだありません', { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: '行を追加', exact: true })).toHaveCount(0)
+      await expect(await gridCell(page, 'ノートPC', '在庫')).toHaveText('8')
+      // A later visit asks the Platform again.
       await mock.platform('role', { role: 'Editor' })
+      await page.goto(dataPath)
+      await expect(page.getByRole('button', { name: '行を追加', exact: true })).toBeVisible()
+    })
+
+    await test.step('Neither writing nor reading: nothing of the rows stays on the screen', async () => {
+      const sheet = await openRow(page, 'ノートPC')
+      await sheet.getByRole('button', { name: '編集', exact: true }).click()
+      await sheet.getByLabel(/^在庫/).fill('9')
+      await mock.platform('data', { mode: 'forbidden' })
+      await withExpectedFailures([
+        { method: 'PATCH', path: `${rowsPath}/1`, status: 403, count: 1, reason: 'the database policy refuses the write' },
+        { method: 'GET', path: rowsPath, status: 403, count: 1, reason: 'the rows are read again and refused' },
+        { method: 'GET', path: '/api/v1/projects/{projectId}/databases/{database}/schema/tables', status: 403, count: 1, reason: 'the 表 are listed again and refused' },
+      ], async () => {
+        await sheet.getByRole('button', { name: '保存', exact: true }).click()
+        await expect(page.getByText('データを見る権限がまだありません', { exact: true })).toBeVisible()
+      })
+      await expect(sheet).not.toBeVisible()
+      await expect(page.getByRole('table')).toHaveCount(0)
+      await expect(page.getByText('ノートPC')).toHaveCount(0)
+      await expect(page.getByRole('heading', { level: 2, name: '商品', exact: true })).toHaveCount(0)
+      await mock.platform('data', { mode: 'ok' })
+      await page.goto(dataPath)
     })
 
     await test.step('Row editing not enabled for this database yet', async () => {

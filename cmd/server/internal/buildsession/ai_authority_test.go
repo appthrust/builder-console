@@ -15,7 +15,7 @@ func TestAIAdmissionRequiresCurrentCompleteDecision(t *testing.T) {
 		failure        bool
 	}{
 		{"both", `{"canCreate":true,"canImprove":true,"canProposeLegacy":true}`, true, true, false},
-		{"maintainer", `{"canCreate":false,"canImprove":true,"canProposeLegacy":false}`, false, true, false},
+		{"scoped only", `{"canCreate":false,"canImprove":true,"canProposeLegacy":false}`, false, true, false},
 		{"proposer", `{"canCreate":false,"canImprove":false,"canProposeLegacy":true}`, true, false, false},
 		{"creation only", `{"canCreate":true,"canImprove":false,"canProposeLegacy":false}`, false, false, false},
 		{"missing route", `{"canImprove":true}`, false, false, true},

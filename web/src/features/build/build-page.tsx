@@ -141,13 +141,14 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
   const apps = useApps({ scope: 'all' }, needsTarget && !build.session.createdAppId)
   const target = !needsTarget ? undefined : build.session.createdAppId ? build.app
     : apps.isSuccess ? apps.data.find((item) => item.stackId === stackId) : undefined
-  const maintained = target?.permissions.maintain && target.stackId === stackId ? target : undefined
+  // The Platform decides the scoped route for the stack; maintaining the listing only adds the legacy route.
+  const improvable = target?.stackId === stackId ? target : undefined
   const action = runId ? <StopRun key={runId} draftId={draft.id} runId={runId} />
     : draft.scopedAI && build.closed ? null
       : <StageAction stage={stage} primary={primary} progress={progress} onPrimary={onPrimary} />
   const outcome = draft.holdReason ? <Notice tone="warning">{aiText.hold[draft.holdReason]}</Notice>
-    : privateBuilt ? <Notice actions={maintained && stackId
-      ? <ImproveButton app={maintained} stackId={stackId} projectId={me.projectId} /> : undefined}>{aiText.privateBuild}</Notice>
+    : privateBuilt ? <Notice actions={improvable && stackId
+      ? <ImproveButton app={improvable} stackId={stackId} projectId={me.projectId} legacy={improvable.permissions.maintain} /> : undefined}>{aiText.privateBuild}</Notice>
     : <BuildOutcomeTurn outcome={build.result.outcome} audience={shareScope ? shareScopeLabel(shareScope, ownerGroupName) : undefined} notice={behind}
     publish={{ label: buildCopy.primary.publish, enabled: primary.action === 'publish' && primary.enabled, onClick: onPrimary }}
     retry={retryable ? { pending: Boolean(build.implementation.state.retryPending), onClick: build.implementation.retry } : undefined} />
@@ -158,7 +159,7 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
     {stale || build.result.unsupported || draft.buildFailure || creationAccess.error ? <div className="mx-5 mt-3 space-y-3">
       {stale}
       {build.result.unsupported ? <Notice tone="warning" title={buildCopy.unsupported.title}>{buildCopy.unsupported.detail}</Notice> : null}
-      <BuildFailureNotice failure={draft.buildFailure} projectId={me.projectId} stackId={stackId} title={name} canEdit={!!maintained} />
+      <BuildFailureNotice failure={draft.buildFailure} projectId={me.projectId} stackId={stackId} title={name} canEdit={!!improvable} legacy={improvable?.permissions.maintain} />
       {creationAccess.error ? <ActionError error={creationAccess.error} /> : null}
     </div> : null}
     {build.waitingForPublish || creationAccess.waitingForPublish ? <p role="status" className="px-5 py-2 text-xs text-stone-500">{text.page.waitingForPublish}</p> : null}

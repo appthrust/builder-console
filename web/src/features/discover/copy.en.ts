@@ -37,6 +37,13 @@ export const textEn: typeof textJa = {
     noProblems: 'No apps with issues',
     emptyBody: 'Apps you create will appear here.',
     cannotCreate: 'Ask an administrator to add you as an app creator.',
+    operations: {
+      title: 'Work on another app',
+      lead: 'Do work you were given on apps not listed here.',
+      select: 'App to work on',
+      placeholder: 'Choose an app',
+      clear: 'Clear selection',
+    },
   },
   group: {
     emptyBody: 'Apps you create will appear in this group.',

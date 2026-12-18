@@ -9,6 +9,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { envVarsKey, type ComponentScope } from '../../../api/queries/app'
 import { queryClient as appQueryClient } from '../../../api/queries/shared'
+import { sessionExpiryStore } from '../../../api/session-expiry'
 import { createConsoleMockFetch, resetMocks, type ConsoleMockFetch } from '../../../api/testing/console-mock-fetch'
 import { copy } from '../../../copy'
 import type { ComponentConfig } from '../../../model/contracts/app'
@@ -200,14 +201,17 @@ test('a background refresh cannot silently advance the revision of a pending edi
   expect(puts()).toHaveLength(1)
 })
 
-test('a revoked read hides the cached list and edit controls', async () => {
+test.each([401, 403, 404])('a revoked read (%i) hides the cached list and edit controls', async (status) => {
+  if (status === 401) restore.push(() => sessionExpiryStore.setState(() => false))
   await render()
   expect(shown()).toContain('APP_TITLE')
-  mock.rewrites.push({ method: 'GET', path: ENV, once: false, response: () => Response.json({ error: { code: 'forbidden', message: SECRET } }, { status: 403 }) })
+  mock.rewrites.push({ method: 'GET', path: ENV, once: false, response: () => Response.json({ error: { code: status === 404 ? 'not_found' : status === 401 ? 'unauthenticated' : 'forbidden', message: SECRET } }, { status }) })
   await act(async () => { await client.refetchQueries({ queryKey: envVarsKey(SCOPE) }) })
   await settle()
   expect(shown()).toContain(text.settings.envReadForbidden)
   expect(shown()).not.toContain('APP_TITLE')
+  expect(shown()).not.toContain(SECRET)
+  expect(section().querySelector('[data-testid="env-table"]')).toBeNull()
   expect(section().querySelector('form')).toBeNull()
 })
 

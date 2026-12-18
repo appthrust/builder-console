@@ -16,6 +16,7 @@ import {
   Application,
   ApplicationBranchComponentConfig,
   ApplicationBranchComponentConfigEntry,
+  ApplicationListResponse,
   ApplicationRelease,
   ApplicationReleaseOverview,
   ApplicationSourceKind,
@@ -124,12 +125,19 @@ const resourceOf = <D>(reader: z.ZodType<D>) => z.object({ resource: reader }).t
 const listOf = <D>(reader: z.ZodType<D>) => z.object({ data: z.array(reader) }).transform(({ data }) => data)
 const deletionReader: z.ZodType<DeletionAccepted> = resourceOf(z.object({ id: DnsLabelName }))
 
+// Older lists omit meta entirely. Only omission ends paging; never turn a
+// malformed continuation into a successful, incomplete application list.
 export const listApplicationsContract = platformContract({
   operationId: 'platformApiListApplications',
   method: 'GET',
   routeTemplate: `${PROJECT}/applications`,
   successStatuses: [200],
-  reader: listOf(applicationReader),
+  reader: z.object({
+    data: z.array(applicationReader),
+    meta: z.object({
+      nextCursor: ApplicationListResponse.shape.meta.shape.nextCursor.unwrap().regex(/^\S+$/).optional(),
+    }).optional(),
+  }),
 })
 
 export const listApplicationStacksContract = platformContract({

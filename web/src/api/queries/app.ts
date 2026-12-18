@@ -18,11 +18,13 @@ import {
   rollbackComponentContract,
   updateComponentConfigContract,
 } from '../contracts/platform/app'
+import { contractFailure } from '../boundary'
 import { apiGateway, type ApiGateway } from '../gateway'
 import { platformStatus } from '../application-iam'
 import { platformErrorEnvelope } from '../platform-error'
 import { ifMatch } from '../../model/application-iam'
 import { keys, POLL_INTERVAL_MS } from './shared'
+import { privateRead, privateReads } from './private-read'
 
 async function listAllComponentSummaries(projectId: string, signal?: AbortSignal): Promise<ComponentSummary[]> {
   const items: ComponentSummary[] = []
@@ -35,9 +37,26 @@ async function listAllComponentSummaries(projectId: string, signal?: AbortSignal
   return items
 }
 
-export const applicationsQuery = (projectId: string) => queryOptions({
+export const applicationsQuery = (projectId: string, gateway: Pick<ApiGateway, 'platform'> = apiGateway) => queryOptions({
   queryKey: keys.applications(projectId),
-  queryFn: ({ signal }) => apiGateway.platform(listApplicationsContract, { params: { projectId }, query: { limit: 200 } }, { signal }),
+  queryFn: async ({ signal }) => {
+    const readPage = (cursor?: string) => gateway.platform(listApplicationsContract, {
+      params: { projectId }, query: { limit: 200, ...(cursor ? { cursor } : {}) },
+    }, { signal })
+    const { data, meta } = await readPage()
+    let cursor = meta?.nextCursor
+    if (cursor === undefined) return data
+
+    const seen = new Set<string>()
+    do {
+      if (seen.has(cursor)) throw contractFailure(listApplicationsContract, [{ path: '/meta/nextCursor', code: 'invalid_value' }])
+      seen.add(cursor)
+      const page = await readPage(cursor)
+      data.push(...page.data)
+      cursor = page.meta?.nextCursor
+    } while (cursor !== undefined)
+    return data
+  },
 })
 
 export const stacksQuery = (projectId: string) => queryOptions({
@@ -109,7 +128,8 @@ export const envVarsKey = (scope: ComponentScope | undefined) => scope
 export function useEnvVars(scope: ComponentScope | undefined) {
   return useQuery({
     queryKey: envVarsKey(scope),
-    queryFn: scope ? ({ signal }) => apiGateway.platform(getComponentConfigContract, { params: scope }, { signal }) : skipToken,
+    ...privateReads,
+    queryFn: scope ? (ctx) => privateRead(ctx, (signal) => apiGateway.platform(getComponentConfigContract, { params: scope }, { signal })) : skipToken,
   })
 }
 
@@ -137,7 +157,8 @@ export function envWriteRefusal(error: unknown): EnvWriteRefusal | undefined {
 
 /** The configuration read was refused for this caller: retrying cannot help. */
 export function isEnvReadForbidden(error: unknown): boolean {
-  return platformStatus(error) === 403
+  const status = platformStatus(error)
+  return status === 401 || status === 403 || status === 404
 }
 
 export function deleteApplicationStack(projectId: string, id: string): Promise<DeletionAccepted> {

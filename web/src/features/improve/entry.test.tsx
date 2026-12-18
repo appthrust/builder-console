@@ -30,14 +30,14 @@ afterEach(async () => {
   restoreLanguage()
 })
 
-function spies(existing: ApplicationDraft[] = []) {
-  const access = spyOn(api, 'draftCapabilities').mockResolvedValue({ canCreate: false, canImprove: false, canProposeLegacy: true })
+function spies(existing: ApplicationDraft[] = [], capabilities = { canImprove: false, canProposeLegacy: true }) {
+  const access = spyOn(api, 'draftCapabilities').mockResolvedValue({ canCreate: false, ...capabilities })
   cleanups.push(() => access.mockRestore())
   const create = spyOn(api, 'createDraft').mockImplementation(async (_projectId, input) => draftOf(wire({ intent: input.intent })))
   const list = spyOn(api, 'listDrafts').mockResolvedValue({ data: existing.map(draftOf), unreadable: [] })
   const turn = spyOn(api, 'createTurn').mockImplementation(async (_projectId, _draftId, payload) => turnOf({ id: 'turn-1', kind: 'conversation', userMessage: payload.message, status: 'pending', startedAt: at, devWorkspaceId: 'workspace' }))
   cleanups.push(() => { create.mockRestore(); list.mockRestore(); turn.mockRestore() })
-  return { create, list, turn }
+  return { access, create, list, turn }
 }
 
 async function render(node: ReactNode) {
@@ -97,7 +97,7 @@ test('a draft opens the question filled in, nothing is sent until 「相談を�
 
 test('without a draft or a first message the button asks with an empty question, as before', async () => {
   const { create } = spies()
-  await render(<ImproveButton app={{ displayName: '台帳' }} stackId="stack-web" projectId="pj-demo" />)
+  await render(<ImproveButton app={{ displayName: '台帳' }} stackId="stack-web" projectId="pj-demo" legacy />)
   await settle()
   await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="improve-with-ai"]')!.click() })
   await settle()
@@ -111,7 +111,7 @@ test('a caller refusal is worded first, the caller wording and tone replace the 
   const create = spyOn(api, 'createDraft').mockRejectedValue(new Error('forbidden'))
   cleanups.push(() => create.mockRestore())
   const wording = { action: '直しを提案する', title: '直しを提案する', description: (app: string) => `「${app}」の提案` }
-  await render(<ImproveButton app={{ displayName: '台帳' }} stackId="stack-web" projectId="pj-demo" wording={wording} tone="secondary" draft="下書き" refusal={() => 'このアプリは、いま提案を受け付けていません。'} />)
+  await render(<ImproveButton app={{ displayName: '台帳' }} stackId="stack-web" projectId="pj-demo" wording={wording} tone="secondary" draft="下書き" refusal={() => 'このアプリは、いま提案を受け付けていません。'} legacy />)
   await settle()
   const button = document.querySelector<HTMLButtonElement>('[data-testid="improve-with-ai"]')!
   expect(button.textContent).toBe('直しを提案する')
@@ -123,6 +123,23 @@ test('a caller refusal is worded first, the caller wording and tone replace the 
   await act(async () => { submit()!.click() })
   await settle()
   expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('このアプリは、いま提案を受け付けていません。')
+})
+
+test.each([
+  { name: 'the Platform answer for the stack alone opens it without a Console role', capabilities: { canImprove: true, canProposeLegacy: false }, legacy: false, shown: true },
+  { name: 'the legacy Project route does not count where the Console offers no contribution', capabilities: { canImprove: false, canProposeLegacy: true }, legacy: false, shown: false },
+  { name: 'a legacy contribution refusal cannot fall back to a scoped grant', capabilities: { canImprove: true, canProposeLegacy: true }, legacy: false, shown: false },
+  { name: 'the legacy Project route counts for a caller the Console offers a contribution', capabilities: { canImprove: false, canProposeLegacy: true }, legacy: true, shown: true },
+  { name: 'neither route refuses even a caller the Console offers a contribution', capabilities: { canImprove: false, canProposeLegacy: false }, legacy: true, shown: false },
+])('$name', async ({ capabilities, legacy, shown }) => {
+  const { access, list } = spies([], capabilities)
+  await render(<ImproveButton app={{ displayName: '台帳' }} stackId="stack-web" projectId="pj-demo" legacy={legacy} />)
+  await settle()
+  expect(access).toHaveBeenCalledWith('pj-demo', 'stack-web')
+  expect(document.querySelector('[data-testid="improve-with-ai"]') !== null).toBe(shown)
+  expect(document.body.textContent?.includes('このアプリの開発権限がありません')).toBe(!shown)
+  // A refused entry does not even read the caller's sessions.
+  expect(list.mock.calls.length > 0).toBe(shown)
 })
 
 test('opened from elsewhere while a session runs on the stack, the dialog offers that session instead of a second start', async () => {

@@ -19,8 +19,10 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     })
   }, [])
   const blocker = useBlocker({
-    // Wizard steps and settings anchors retain their forms; only leaving the page discards them.
-    shouldBlockFn: ({ current, next }) => messages.size > 0 && current.pathname !== next.pathname,
+    // On /mine the selected stack and tool identify the form, not just the path.
+    shouldBlockFn: ({ current, next }) => messages.size > 0 && (current.pathname !== next.pathname ||
+      (current.routeId === '/mine' && next.routeId === '/mine' &&
+        (current.search.stack !== next.search.stack || current.search.tool !== next.search.tool))),
     withResolver: true,
     // TanStack owns the native beforeunload listener; browsers supply their own prompt wording.
     enableBeforeUnload: messages.size > 0,

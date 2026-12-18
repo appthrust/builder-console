@@ -1,10 +1,10 @@
-// A contributor without Maintain can only use the pre-existing project-level proposal route.
+// Legacy contributions and scoped development have independent eligibility.
 // Existing proposals remain visible independently of permission to start or resume development.
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useState } from 'react'
 import { capabilitiesOptions, draftsOptions } from '../../api/queries/build'
-import { aiText } from '../build/ai-access'
+import { aiText, canImprove } from '../build/ai-access'
 import { proposalOptions } from '../../api/queries/proposal'
 import { platformErrorEnvelope } from '../../api/platform-error'
 import type { OpenValue } from '../../api/boundary'
@@ -68,7 +68,12 @@ function useOwnProposal(projectId: string, stackId: string) {
   return { session, proposal: proposal.data, status: proposalStatus(session, proposal.data?.phase) }
 }
 
-/** The button: 「直しを提案する」, or 「続きから直す」 while the caller's proposal is still open. */
+/**
+ * The development entry for a caller who does not maintain the app: 「直しを提案する」 (or 「続きから直す」 while the
+ * caller's proposal is still open) when the Console contribution and the legacy Project route both allow it, which
+ * takes priority; otherwise 「AIで直す」 when the Platform answers this stack's scoped route on its own. Neither
+ * makes the caller a maintainer, contacts the owners or changes who may use the app.
+ */
 export function ProposeButton({ app, projectId }: { app: BusinessApp; projectId: string }) {
   const stackId = app.stackId
   const access = useQuery({ ...capabilitiesOptions(projectId, stackId ?? undefined), enabled: !!stackId && !app.permissions.maintain })
@@ -76,8 +81,10 @@ export function ProposeButton({ app, projectId }: { app: BusinessApp; projectId:
   if (access.isSuccess && canPropose(app) && access.data.canProposeLegacy) {
     return <ProposeAction app={app} projectId={projectId} stackId={stackId} />
   }
-  const reason = access.isSuccess && access.data.canImprove ? aiText.console
-    : canPropose(app) ? access.isError ? aiText.checkFailed : aiText.proposal : undefined
+  if (access.isSuccess && canImprove(access.data, false)) {
+    return <ImproveButton app={app} stackId={stackId} projectId={projectId} tone="secondary" />
+  }
+  const reason = canPropose(app) ? access.isError ? aiText.checkFailed : aiText.proposal : undefined
   return reason ? <p role="status" className="max-w-xs text-sm text-stone-600">{reason}</p> : null
 }
 
@@ -91,6 +98,7 @@ function ProposeAction({ app, projectId, stackId }: { app: BusinessApp; projectI
       stackId={stackId}
       projectId={projectId}
       tone="secondary"
+      legacy
       actionLabel={open ? text.propose.resume : text.propose.action}
       wording={{ action: text.propose.action, title: text.propose.title, description: (name) => text.propose.description(name, owner) }}
       refusal={proposalRefusal}

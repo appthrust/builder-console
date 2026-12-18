@@ -137,7 +137,16 @@ function SheetBody({
     }
   }, [dirty, dirtyRef])
 
-  const writable = canEdit && collection.editable && !mutations.editingUnavailable
+  // `canEdit` is current: a fresh hint or a refused write withdraws it while the Sheet is open.
+  const permitted = canEdit && collection.editable
+  const writable = permitted && !mutations.editingUnavailable
+  // Writing withdrawn: an edit or a delete in progress ends (the typed input is dropped, nothing is sent).
+  if (!permitted && (editing || deleteOpen)) {
+    setEditing(false)
+    setFieldErrors({})
+    setDeleteOpen(false)
+    setDeleteError(undefined)
+  }
   const pending = mutations.create.isPending || mutations.update.isPending
   const auditFields = collection.fields.filter((field) => field.name === CREATED_AT || field.name === UPDATED_AT)
   const referenceLabels = useReferenceLabels(projectId, databaseId, collection)
@@ -190,8 +199,9 @@ function SheetBody({
 
   const save = (event: FormEvent) => {
     event.preventDefault()
-    // A write that may have happened is read back first; nothing is sent again before that.
-    if (mutations.unconfirmed) return
+    // A write that may have happened is read back first; nothing is sent again before that. Nothing is
+    // sent once writing is withdrawn.
+    if (mutations.unconfirmed || !permitted) return
     const parsed = parseFormValues(collection, form, mode)
     setFieldErrors(parsed.errors)
     setSaveError(undefined)
@@ -293,7 +303,7 @@ function SheetBody({
   }
 
   const confirmDelete = () => {
-    if (!current) return
+    if (!current || !permitted) return
     setDeleteError(undefined)
     mutations.remove.mutate(current.key, {
       onSuccess: () => {
@@ -350,6 +360,7 @@ function SheetBody({
       <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
         {mutations.unconfirmed ? <UnconfirmedNotice confirming={mutations.confirming} onConfirm={() => void confirmWrite()} /> : null}
         {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+        {mutations.writesRefused && formError?.kind !== 'forbidden' ? <Notice tone="warning">{writeText.errors.forbidden}</Notice> : null}
         {!collection.editable ? (
           <p className="flex items-center gap-2 text-sm text-stone-500">
             <Lock aria-hidden className="size-4 shrink-0" />

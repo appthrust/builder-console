@@ -59,6 +59,7 @@ import { OwnerLinks } from './owner-links'
 import { ImproveButton } from '../improve/entry'
 import { BuildFailureNotice } from '../build/build-failure-notice'
 import { proposalsOptions } from '../../api/queries/proposal'
+import { useApplicationOperations } from '../../api/queries/application-operations'
 import { text as proposalText } from '../proposals/copy'
 
 const TABS: readonly AppTab[] = ['overview', 'guide', 'data', 'releases', 'settings', 'logs']
@@ -67,7 +68,7 @@ const TABS: readonly AppTab[] = ['overview', 'guide', 'data', 'releases', 'setti
 export function AppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   const preview = useUserPreview()
   // Not maintaining the app: the intro page for every tab URL (settings, data, logs, …), never a tab (§6.5).
-  if (!app.permissions.maintain) return <IntroPage app={app} />
+  if (!app.permissions.maintain) return <IntroPage app={app} tab={tab} />
   if (preview.active) return <IntroPage app={app} onExitPreview={preview.exit} />
   return <MaintainerAppPage app={app} tab={tab} />
 }
@@ -100,10 +101,13 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   const pendingCount = !canEdit ? 0
     : legacy ? requests.data?.filter((request) => isOneOf(request.status, 'pending')).length ?? 0
       : platformRequests.data?.pages.flatMap((page) => page.data).filter((request) => knownValue(request.state) === 'pending').length ?? 0
-  // Phase 1: the データ tab exposes every row, so only people who may edit the app see it (design "Authorization and privacy").
-  const databaseId = canEdit ? view.stack?.databaseComponentId : undefined
-  // A data URL for an app without the tab shows the overview once the stacks are known.
-  const current: AppTab = tab === 'data' && !databaseId && !views.loading ? 'overview' : tab
+  // The listing and the bound Application have separate permissions.
+  const applicationId = view.unreadableStack ? undefined : view.stack?.applicationId
+  const { operations, checking } = useApplicationOperations(projectId, applicationId)
+  const databaseId = operations?.readData ? view.stack?.databaseComponentId : undefined
+  // A data URL for an app without the tab shows the overview once the stacks and the operations are known.
+  const deciding = views.loading || checking
+  const current: AppTab = tab === 'data' && !databaseId && !deciding ? 'overview' : tab
   const dataTables = useQuery({ ...databaseTablesQuery(projectId, databaseId), enabled: current === 'data' })
   const dataLockedTitle = isDataForbidden(dataTables.error)
     ? dataText.forbiddenTitle
@@ -127,7 +131,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   return (
     <div className="mx-auto w-full max-w-5xl">
       <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} onShare={() => setShareOpen(true)} onDelete={() => setDeleting(true)} />
-      <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
+      <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} legacy behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
 
       {/* 「利用者にはこう見えます →」 continues the tab row's rule on wide screens and sits above the tabs on phones. */}
       <div className="mt-8 flex flex-col-reverse sm:flex-row sm:items-start">
@@ -158,11 +162,11 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
         ) : current === 'guide' ? (
           <GuideTab key={app.id} app={app} view={view} canEdit={canEdit} />
         ) : current === 'data' ? (
-          views.loading ? <Loading /> : <DataTab projectId={projectId} app={app} view={view} canEdit={canEdit} isAdmin={me.isConsoleAdmin} />
+          deciding || !databaseId ? <Loading /> : <DataTab projectId={projectId} app={app} view={view} canEdit={operations?.writeData === true} isAdmin={me.isConsoleAdmin} />
         ) : current === 'releases' ? (
           <ReleasesTab projectId={projectId} view={view} />
         ) : current === 'settings' ? (
-          <SettingsTab projectId={projectId} app={app} view={view} access={access} onShare={() => setShareOpen(true)} sourceRepository={sourceRepository} canEdit={canEdit} onDelete={() => setDeleting(true)} />
+          <SettingsTab projectId={projectId} app={app} view={view} access={access} onShare={() => setShareOpen(true)} sourceRepository={sourceRepository} canEdit={canEdit} canEditEnvironment={operations?.editEnvironment === true} onDelete={() => setDeleting(true)} />
         ) : (
           <LogsTab app={app} view={view} logs={logs} isAdmin={me.isConsoleAdmin} />
         )}
@@ -233,7 +237,7 @@ function AppHeader({
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-4">
           {canEdit && view.stack?.applicationId ? <LinkButton href={paths.proposals(view.stack.applicationId)} size="sm">{proposalText.title}<PendingBadge count={proposals.data?.data.length ?? 0} /></LinkButton> : null}
-          {improvable && app.stackId ? <ImproveButton app={app} stackId={app.stackId} projectId={projectId} /> : null}
+          {improvable && app.stackId ? <ImproveButton app={app} stackId={app.stackId} projectId={projectId} legacy /> : null}
           <Button onClick={onShare} icon={<Users />} aria-label={sharingCopy.title}>{sharingCopy.title}<PendingBadge count={pendingCount} /></Button>
           {canEdit ? (
             <DropdownMenu>

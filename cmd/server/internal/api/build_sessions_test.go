@@ -399,6 +399,59 @@ func TestBuildConfigOfferClosesWithoutChangingResolver(t *testing.T) {
 	}
 }
 
+func TestBuildResolveScopedImprovementRequiresCurrentPrivateDraft(t *testing.T) {
+	f := buildHTTPHarness(t)
+	const base = "/api/console/v1/build-sessions/resolve?draftId=draft"
+	f.accessDenied = true // No generic workspace access.
+	f.api.links = nil
+	f.draft = buildsession.Draft{
+		ID: "draft", ProjectID: "project", ScopedAI: true, Kind: "improvement",
+		OwnerIdentity:  buildsession.Owner{Issuer: "issuer", Subject: "editor"},
+		CreatedStackID: "api", Intent: "private intent", // Valid Platform ID, reserved Console slug.
+	}
+	w := f.call(t, "GET", base, "", "", "", "BuildResolve", 200)
+	require.JSONEq(t, `{"engine":"platform-v1","draftId":"draft"}`, w.Body.String())
+	f.call(t, "GET", base+"&draftId=other", "", "", "", "BuildError", 400)
+	f.call(t, "GET", base+"&applicationStackId=other", "", "", "", "BuildError", 400)
+	for _, field := range []*string{&f.draft.ID, &f.draft.ProjectID, &f.draft.OwnerIdentity.Subject, &f.draft.OwnerIdentity.Issuer} {
+		original := *field
+		*field = "other"
+		w := f.call(t, "GET", base, "", "", "", "BuildError", 404)
+		require.NotContains(t, w.Body.String(), "private")
+		*field = original
+	}
+	f.draft.CreatedStackID = ""
+	f.call(t, "GET", base, "", "", "", "BuildError", 503)
+	f.draft.CreatedStackID = "quotes"
+	for _, status := range []int{403, 404} {
+		f.draftStatus = status
+		w := f.call(t, "GET", base, "", "", "", "BuildError", 404)
+		require.NotContains(t, w.Body.String(), "private")
+		require.NotContains(t, w.Body.String(), "platform-v1")
+	}
+	f.draftStatus = 0
+	f.draft.Kind = "creation"
+	f.call(t, "GET", base, "", "", "", "BuildError", 503)
+	f.draft.ScopedAI = false
+	f.call(t, "GET", base, "", "", "", "BuildError", 503)
+	for _, method := range f.methods {
+		require.Equal(t, "GET /api/v1/projects/project/application-drafts/draft", method)
+	}
+}
+
+func TestBuildResolveCannotReclassifyLocalBindingAsScoped(t *testing.T) {
+	f := buildHTTPHarness(t)
+	const base = "/api/console/v1/build-sessions"
+	f.call(t, "POST", base, "create", "", `{"kind":"new-app","groupId":"group-builders","intent":"Private request","locale":"en"}`, "BuildSession", 202)
+	f.draft.Kind, f.draft.ScopedAI, f.draft.CreatedStackID = "improvement", true, "quotes"
+	f.directory.down.Store(true)
+	before := len(f.methods)
+	f.call(t, "GET", base+"/resolve?draftId=draft", "", "", "", "BuildError", 503)
+	require.Len(t, f.methods, before, "an unresolved private binding must prevent even a Platform read")
+	f.directory.down.Store(false)
+	f.call(t, "GET", base+"/resolve?draftId=draft", "", "", "", "BuildError", 404)
+}
+
 func TestBuildErrorsHaveBoundedRetryAfter(t *testing.T) {
 	for _, tc := range []struct {
 		name string

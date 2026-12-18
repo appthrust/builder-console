@@ -5,12 +5,13 @@ import { captureWrite, expect, seed, test, withExpectedFailures } from '../suppo
 // integration evidence): a console administrator sees the Platform Applications without a manager,
 // with Platform candidates and the Console's records as name-joined hints. Only a protected candidate
 // starts selected or joins assign all (D5); a 409 is "割り当て済み" only when read back (D11); the
-// dialog says which use-plane roles the assignee gains (H4); each write is one POST bound to the UID
-// the administrator saw.
+// dialog says using the app and business roles are separate and not given, and never reads the app's
+// use plane; each write is one Admin binding POST bound to the UID the administrator saw.
 const PAGE = '/-/admin/app-managers'
 const COVERAGE = `/api/v1/projects/${seed.projectId}/application-authority-coverage`
 const bindings = (app: string) => `/api/v1/projects/${seed.projectId}/applications/${app}/authority-bindings`
 const ISSUER = 'https://id.appthrust.test/realms/commerce'
+const USAGE_NOTE = 'アプリを使う権限と業務の役割は、管理者とは別に決めます。この割り当てでは付きません。'
 
 async function uidOf(request: { get(url: string): Promise<{ json(): Promise<unknown> }> }, app: string): Promise<string> {
   const coverage = await (await request.get(COVERAGE)).json() as { applications: Array<{ application: string; applicationUid: string }> }
@@ -85,16 +86,18 @@ test('only a protected candidate is suggested; it is assigned on the UID seen, a
   expect(retried.body).toMatchObject({ name: `adopted-${fresh}`, applicationUid: fresh })
 })
 
-test('a 409 whose binding is not the one asked for is an unknown result, and the use-plane roles are shown before assigning @mock @story', async ({ page, mock }, testInfo) => {
+test('a 409 whose binding is not the one asked for is an unknown result, and assigning a manager never reads or promises app use @mock @story', async ({ page, mock }, testInfo) => {
+  const usePlaneReads: string[] = []
+  page.on('request', (request) => {
+    if (/\/applications\/[^/]+\/role-bindings$/.test(new URL(request.url()).pathname)) usePlaneReads.push(request.url())
+  })
   await page.goto(PAGE)
-  // H4: 会議室予約 grants roles to whoever can manage the Project.
+  // Assigning a manager says app use and business roles are separate; it grants only Admin.
   await page.getByTestId('adoption-row-kaigishitsu').getByRole('button', { name: '管理者を割り当てる' }).click()
   const dialog = page.getByRole('dialog', { name: '管理者を割り当てる' })
-  const roles = dialog.getByTestId('adoption-use-roles')
-  await expect(roles).toContainText('割り当てた相手は、このアプリの利用の設定で次の役割も得ます')
-  await expect(roles.getByRole('listitem')).toHaveText(['アプリを開く（app-user）', '利用の管理（access-manager）'])
+  await expect(dialog.getByTestId('adoption-usage-separate')).toHaveText(USAGE_NOTE)
   await dialog.getByRole('radio', { name: /田中 美咲（担当者・Console の目安）/ }).click()
-  await shot(page, testInfo, '04-h4-use-roles')
+  await shot(page, testInfo, '04-usage-separate')
   await dialog.getByRole('button', { name: 'キャンセル' }).click()
 
   // D11: another administrator assigned someone else under the same adoption name.
@@ -103,11 +106,10 @@ test('a 409 whose binding is not the one asked for is an unknown result, and the
   const review = page.getByRole('dialog', { name: 'おすすめの相手で割り当てますか？' })
   const reviewed = review.getByTestId('adoption-bulk-list').getByRole('listitem')
   await expect(reviewed.getByTestId('adoption-bulk-pair')).toHaveText(['勤怠申請 → 田中 美咲（保護された記録）', '経費精算 → 山田 太郎（保護された記録）'])
-  // H4 before a batch too: 経費精算 grants app-user to whoever can manage the Project.
-  await expect(reviewed.nth(1).getByTestId('adoption-use-roles')).toContainText('アプリを開く（app-user）')
-  await expect(reviewed.nth(0).getByTestId('adoption-use-roles')).toHaveCount(0)
+  // The batch says the same once.
+  await expect(review.getByTestId('adoption-usage-separate')).toHaveText(USAGE_NOTE)
   await expect(review.getByRole('button', { name: '2 件を割り当てる' })).toBeEnabled()
-  await shot(page, testInfo, '05-h4-bulk-confirm')
+  await shot(page, testInfo, '05-bulk-confirm')
   const posts: string[] = []
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().includes('/authority-bindings')) posts.push(new URL(request.url()).pathname)
@@ -119,6 +121,7 @@ test('a 409 whose binding is not the one asked for is an unknown result, and the
   })
   // The batch stopped at the unknown result: 経費精算 was never sent.
   expect(posts).toEqual([bindings('kintai')])
+  expect(usePlaneReads).toEqual([])
   await expect(page.getByTestId('adoption-row-keihi').getByTestId('adoption-outcome')).toHaveCount(0)
   await shot(page, testInfo, '03-409-unknown', kintai)
 })

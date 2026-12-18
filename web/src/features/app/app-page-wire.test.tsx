@@ -3,7 +3,7 @@
 // and console mocks; only the answer under test is rewritten on its way back.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider, type AnyRouter } from '@tanstack/react-router'
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, type AnyRouter } from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { envVarsKey } from '../../api/queries/app'
@@ -33,6 +33,9 @@ import { saveConsoleCreation } from '../build/console-session-state'
 import { rewriteDraftWire } from '../../api/testing/build-domain'
 import { useAppViews } from './use-app-views'
 import { useDeleteApp, useDiscardDraft } from './mutations'
+import { aiText } from '../build/ai-access'
+import { dataText } from './data/copy'
+import { writeText } from './data/copy-write'
 
 const SECRET = 'SENTINEL-app-page-5d21'
 const APP_ID = 'a-mitsumori'
@@ -125,15 +128,27 @@ function DeletionProbe() {
 async function renderApp(tab: AppTab, scene: 'app' | 'mine' | 'mine-problems' | 'drafts' | 'deletion-probe' | { improve: string } = 'app', search = '') {
   client = new QueryClient({ defaultOptions: { queries: { ...appQueryClient.getDefaultOptions().queries, retryDelay: 0, refetchInterval: false, refetchOnWindowFocus: false } } })
   await Promise.all([client.fetchQuery(meQuery), client.fetchQuery(groupsQuery), client.fetchQuery(appQuery(APP_ID))])
-  const rootRoute = createRootRoute()
-  const anyRoute = createRoute({ getParentRoute: () => rootRoute, path: '$', component: () => null })
-  router = createRouter({ routeTree: rootRoute.addChildren([anyRoute]), history: createMemoryHistory({ initialEntries: [`${APP_PATH}/-/${tab}${search}`] }) })
+  const rootRoute = createRootRoute({ component: () => <UnsavedChangesProvider><Outlet /></UnsavedChangesProvider> })
+  const anyRoute = createRoute({
+    getParentRoute: () => rootRoute, path: '$',
+    component: () => typeof scene === 'object' ? <ImprovePage draftId={scene.improve} />
+      : scene === 'mine' ? <MinePage />
+      : scene === 'mine-problems' ? <MinePage status="problem" />
+      : scene === 'drafts' ? <DraftsPage />
+      : scene === 'deletion-probe' ? <DeletionProbe /> : <AppRoute tab={tab} />,
+  })
+  router = createRouter({
+    routeTree: rootRoute.addChildren([anyRoute]),
+    history: createMemoryHistory({ initialEntries: [`${APP_PATH}/-/${tab}${search}`] }),
+    // Row keys are strings even when the primary key is numeric (router.tsx).
+    parseSearch: (value) => Object.fromEntries(new URLSearchParams(value)),
+  })
   await router.load()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
   await act(async () => {
-    root!.render(<QueryClientProvider client={client}><RouterContextProvider router={router}><UnsavedChangesProvider>{typeof scene === 'object' ? <ImprovePage draftId={scene.improve} /> : scene === 'mine' ? <MinePage /> : scene === 'mine-problems' ? <MinePage status="problem" /> : scene === 'drafts' ? <DraftsPage /> : scene === 'deletion-probe' ? <DeletionProbe /> : <AppRoute tab={tab} />}</UnsavedChangesProvider></RouterContextProvider></QueryClientProvider>)
+    root!.render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
   })
   await settle()
 }
@@ -739,7 +754,11 @@ describe('role-based views: people who do not maintain the app get the intro pag
 
   test.each(['overview', 'settings', 'logs', 'data'] as const)('every tab URL (%s) shows the tab-less intro with 担当者に伝える and no engineering words', async (tab) => {
     asCaller(USE_ONLY)
+    // A Project Viewer without an assignment: the Platform grants no operation either.
+    await mockFetch('/api/console/__mock/caller', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personId: 'p-yamada', role: 'Viewer' }) })
+    requests = []
     await renderApp(tab)
+    expect(container.querySelector('[data-testid="operations-panel"]')).toBeNull()
     expect(tabs()).toBeNull()
     expect(container.querySelector('[data-testid="intro-open"]')!.textContent).toContain(text.intro.open)
     expect(pageText()).toContain(text.feedback.title)
@@ -782,5 +801,128 @@ describe('role-based views: people who do not maintain the app get the intro pag
     expect(container.querySelector('[data-testid="user-preview-banner"]')).toBeNull()
     expect(tabs()).not.toBeNull()
     expect(container.querySelector('[data-testid="user-view-link"]')!.getAttribute('href')).toContain('?as=user')
+  })
+})
+
+describe('Platform operations are separate from maintaining the Console listing (Wave 2)', () => {
+  const NOT_MAINTAINER = { use: true, comment: true, propose: false, maintain: false, data: false }
+  const TABLES = new RegExp(`^${PROJECT}/databases/[^/]+/schema/tables$`)
+  const OPERATIONS = ['application-operations', 'commerce'] as const
+  const post = (path: string, body: unknown) => mockFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  /** A Project Viewer, so only an Application assignment can grant an operation; `developer` assigns mitsumori. */
+  async function as({ maintainer, developer }: { maintainer: boolean; developer: boolean }) {
+    if (!maintainer) rewrites.push({ method: 'GET', path: CONSOLE_APP, once: false, body: (wire) => ({ ...wire, permissions: NOT_MAINTAINER }) })
+    await post('/api/console/__mock/caller', { personId: 'p-yamada', role: 'Viewer' })
+    if (developer) await post('/api/v1/__mock/adoption', { developer: { app: 'mitsumori', personId: 'p-yamada' } })
+    requests = []
+  }
+  async function revoke() {
+    await post('/api/v1/__mock/adoption', { developer: null })
+    requests = []
+    await tick(OPERATIONS)
+    await tick(['draft-capabilities'])
+  }
+  const tabs = () => container.querySelector(`nav[aria-label="${text.header.tabsLabel}"]`)
+  const dataTab = () => tabs()?.querySelector('a[href$="/-/data"]') ?? null
+  const envForm = () => container.querySelector(`form[aria-label="${text.settings.envAdding}"]`)
+  const improve = () => container.querySelector<HTMLButtonElement>('[data-testid="improve-with-ai"]')
+  const panel = () => container.querySelector<HTMLElement>('[data-testid="operations-panel"]')
+
+  test('both: a Viewer who maintains the listing and is assigned gets AI, the data tab and the env editor', async () => {
+    await as({ maintainer: true, developer: true })
+    await renderApp('settings')
+    expect(tabs()).not.toBeNull()
+    expect(dataTab()).not.toBeNull()
+    expect(envForm()).not.toBeNull()
+    expect(improve()).not.toBeNull()
+    expect(writes()).toEqual([])
+  })
+
+  test('Platform only: the intro page offers AI, the env editor and the data without tabs, sharing or a maintainer hint', async () => {
+    await post('/api/v1/__mock/codex', { available: true })
+    await as({ maintainer: false, developer: true })
+    await renderApp('overview')
+    expect(tabs()).toBeNull()
+    expect(buttons().some((item) => item.getAttribute('aria-label') === sharingCopy.title)).toBe(false)
+    expect(panel()).not.toBeNull()
+    expect(panel()!.querySelector('a[href$="/-/settings"]')).not.toBeNull()
+    expect(panel()!.querySelector('a[href$="/-/data"]')).not.toBeNull()
+    expect(count('GET', ENV)).toBe(0)
+    expect(count('GET', TABLES)).toBe(0)
+    // One AI entry, in the header: the panel leaves it to the intro's own entry.
+    expect(container.querySelectorAll('[data-testid="improve-with-ai"]')).toHaveLength(1)
+    expect(panel()!.querySelector('[data-testid="improve-with-ai"]')).toBeNull()
+    await click(improve()!)
+    await act(async () => { type(dialog()!.querySelector('textarea')!, '一覧を担当者で絞り込む') })
+    await submit(dialog()!.querySelector('form')!)
+    // Starting the session is the only write: nothing shares the app, asks to maintain it or mails its owners.
+    expect(writes()).toEqual([
+      { method: 'POST', path: `${PROJECT}/application-drafts`, status: 201 },
+      { method: 'POST', path: expect.stringMatching(/\/application-drafts\/[^/]+\/conversation-turns$/), status: 202 },
+    ])
+  })
+
+  test('Console only: maintaining the listing grants no operation; the page says so and reads no data', async () => {
+    await as({ maintainer: true, developer: false })
+    await renderApp('data')
+    expect(tabs()).not.toBeNull()
+    expect(dataTab()).toBeNull()
+    expect(count('GET', TABLES)).toBe(0)
+    expect(improve()).toBeNull()
+    expect(pageText()).toContain(aiText.platform)
+    await act(async () => { root?.unmount() })
+    root = undefined
+    container.remove()
+    await renderApp('settings')
+    expect(envForm()).toBeNull()
+    expect(writes()).toEqual([])
+  })
+
+  test('neither: a reader of the app gets no development action and nothing behind it is read', async () => {
+    await as({ maintainer: false, developer: false })
+    await renderApp('overview')
+    expect(tabs()).toBeNull()
+    expect(panel()).toBeNull()
+    expect(improve()).toBeNull()
+    expect(count('GET', ENV)).toBe(0)
+    expect(count('GET', TABLES)).toBe(0)
+  })
+
+  test('read-only data: database and data read without any write shows real rows with no add, edit or delete', async () => {
+    rewrites.push({ method: 'GET', path: new RegExp(`^${PROJECT}/applications/mitsumori/authority/explanation$`), once: false, body: (wire) => ({
+      ...wire, actions: [{ action: 'project.application.read', grants: [] }, { action: 'project.database.read', grants: [] }, { action: 'project.database.data.read', grants: [] }],
+    }) })
+    await renderApp('data', 'app', '?table=public.products&row=1')
+    expect(dataTab()).not.toBeNull()
+    expect(count('GET', TABLES)).toBeGreaterThan(0)
+    const sheet = dialog()!
+    expect(sheet.textContent).toContain('ノートPC')
+    expect(buttons().some((item) => item.textContent?.trim() === dataText.addRow)).toBe(false)
+    expect(buttons(sheet).some((item) => item.textContent?.trim() === writeText.sheet.edit)).toBe(false)
+    expect(buttons(sheet).some((item) => item.getAttribute('aria-label') === writeText.sheet.menu)).toBe(false)
+    expect(writes()).toEqual([])
+  })
+
+  test('revocation on the intro page removes AI, the env editor and the data without leaving their contents', async () => {
+    await as({ maintainer: false, developer: true })
+    await renderApp('settings')
+    expect(panel()!.querySelector('[data-testid="env-table"]')).not.toBeNull()
+    expect(improve()).not.toBeNull()
+    await revoke()
+    expect(panel()).toBeNull()
+    expect(container.querySelector('[data-testid="env-table"]')).toBeNull()
+    expect(improve()).toBeNull()
+    expect(writes()).toEqual([])
+  })
+
+  test('revocation on a maintainer page closes the data tab and the env editor; the listing stays', async () => {
+    await as({ maintainer: true, developer: true })
+    await renderApp('data')
+    expect(dataTab()).not.toBeNull()
+    await revoke()
+    expect(dataTab()).toBeNull()
+    expect(count('GET', TABLES)).toBe(0)
+    expect(tabs()).not.toBeNull()
+    expect(writes()).toEqual([])
   })
 })

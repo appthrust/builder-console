@@ -73,13 +73,7 @@ export const textJa = {
     progress: (done: number, total: number) => `${total} 件のうち ${done} 件を処理しました`,
     pair: (app: string, who: string) => `${app} → ${who}`,
   },
-  useRoles: {
-    title: '割り当てた相手は、このアプリの利用の設定で次の役割も得ます',
-    body: 'このアプリには「Project を管理できる人」に役割を与える設定があり、アプリの管理者もそれに当たります。',
-    unreadable: '利用の設定を確かめられません',
-    unreadableBody: '割り当てた相手が、アプリの利用の役割も得ることがあります。',
-    labels: { 'app-user': 'アプリを開く', 'access-manager': '利用の管理' } as Record<string, string>,
-  },
+  usageNote: 'アプリを使う権限と業務の役割は、管理者とは別に決めます。この割り当てでは付きません。',
   dialog: {
     title: '管理者を割り当てる',
     subject: '割り当てる相手',

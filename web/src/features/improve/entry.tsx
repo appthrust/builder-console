@@ -60,18 +60,21 @@ function useImproveStart({ app, stackId, projectId }: ImproveTarget) {
  * 「AIで直す」 on a bound app: resumes the newest open improvement session for the app's stack, or asks what to
  * change and starts one. `initialMessage` starts at once with that text (the build failure's one-click repair);
  * `draft` instead opens the question with that text filled in, to be edited before 「相談をはじめる」.
+ * `legacy`: the Console still offers this caller a conventional contribution (maintains or may propose to the
+ * app), so the legacy Project route also counts; otherwise only the Platform's scoped answer for the stack does.
  */
-export function ImproveButton({ app, stackId, projectId, initialMessage, draft, actionLabel, wording, tone = 'primary', refusal }: ImproveTarget & {
+export function ImproveButton({ app, stackId, projectId, initialMessage, draft, actionLabel, wording, tone = 'primary', refusal, legacy = false }: ImproveTarget & {
   initialMessage?: string; draft?: string; actionLabel?: string
   wording?: ImproveWording; tone?: 'primary' | 'secondary'
+  legacy?: boolean
   /** A refusal this caller words itself (checked before the generic 412/409 wording); undefined falls through. */
   refusal?: (error: unknown) => string | undefined
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const access = useQuery(capabilitiesOptions(projectId, stackId))
-  // Each caller owns the Console gate. In particular ProposeButton requires the legacy Project route.
-  const available = access.isSuccess && canImprove(access.data)
+  // The Console side only decides whether the legacy route is offered; the scoped route is the Platform's alone.
+  const available = access.isSuccess && canImprove(access.data, legacy)
   const drafts = useQuery({ ...draftsOptions(projectId), enabled: available })
   const [open, setOpen] = useState(false)
   const oneClick = useImproveStart({ app, stackId, projectId })

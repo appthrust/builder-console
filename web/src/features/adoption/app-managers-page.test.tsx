@@ -4,8 +4,9 @@
 // application-adoption 05 §1 "U4 の受け入れ条件": D5 (only a protected candidate is
 // chosen or batched), D9 (a group is only a manual choice), D11 (409 is "割り当て済み"
 // only when read back), D12 (no assign controls while coverage is unavailable),
-// D13 (counts of subjects, the re-read state after 201), H4 (use-plane roles the
-// assignee gains) and person resolution without identity.search.
+// D13 (counts of subjects, the re-read state after 201), the separation of managing an
+// app from using it (no use-plane read, the Admin binding is the only grant) and person
+// resolution without identity.search.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
@@ -21,6 +22,8 @@ const ISSUER = 'https://id.appthrust.test/realms/commerce'
 const BINDINGS = /^\/api\/v1\/projects\/commerce\/applications\/([^/]+)\/authority-bindings$/
 const COVERAGE = /^\/api\/v1\/projects\/commerce\/application-authority-coverage$/
 const COVERAGE_KEY = ['application-adoption', 'commerce', 'coverage']
+/** The Application's use-plane role bindings: the adoption page never reads them. */
+const USE_PLANE = /\/applications\/[^/]+\/role-bindings$/
 
 let mock: ConsoleMockFetch
 let client: QueryClient
@@ -171,7 +174,7 @@ describe('D5: only a protected Platform candidate is chosen for the administrato
   test('assign all offers and confirms only rows with a protected candidate', async () => {
     await renderPage()
     await click(button(/おすすめの相手で割り当てる/))
-    // Each reviewed item is one app → subject pair (its H4 line is asserted in the H4 block).
+    // Each reviewed item is one app → subject pair.
     const items = [...dialog()!.querySelectorAll('[data-testid="adoption-bulk-list"] > li')]
     expect(items.map((item) => item.querySelector('[data-testid="adoption-bulk-pair"]')?.textContent))
       .toEqual(['勤怠申請 → 田中 美咲（保護された記録）', '経費精算 → 山田 太郎（保護された記録）'])
@@ -277,46 +280,36 @@ describe('D13: counts of subjects that can manage, and the re-read state after 2
   })
 })
 
-describe('H4: use-plane roles the assignee gains', () => {
-  test('bindings naming whoever can manage the Project are listed with their roles before assigning', async () => {
+describe('managing an app is separate from using it: the Admin binding is the only grant', () => {
+  const usageNote = 'アプリを使う権限と業務の役割は、管理者とは別に決めます。この割り当てでは付きません。'
+  /** Every non-GET request the page sent, as method and path; the identity-profile lookup is a read sent as POST. */
+  const writes = () => mock.requests
+    .filter((item) => item.method !== 'GET' && item.path !== '/api/v1/identity/profiles')
+    .map((item) => `${item.method} ${item.path}`)
+
+  test('assigning one app says use and business roles are not given, never reads the use plane, and sends only the Admin binding', async () => {
     await renderPage()
     await openAssign('kaigishitsu')
-    const notice = dialog()!.querySelector('[data-testid="adoption-use-roles"]')
-    expect(notice?.textContent).toContain('割り当てた相手は、このアプリの利用の設定で次の役割も得ます')
-    expect(notice?.textContent).toContain('アプリを開く（app-user）')
-    expect(notice?.textContent).toContain('利用の管理（access-manager）')
-    await click(button('キャンセル', dialog()!))
-    await openAssign('nippo')
-    expect(dialog()!.querySelector('[data-testid="adoption-use-roles"]')).toBeNull()
+    expect(dialog()!.querySelector('[data-testid="adoption-usage-separate"]')?.textContent).toBe(usageNote)
+    await click(radio(/田中 美咲（担当者・Console の目安）/))
+    await submitAssign()
+    expect(writes()).toEqual(['POST /api/v1/projects/commerce/applications/kaigishitsu/authority-bindings'])
+    expect(posted[0]!.body).toMatchObject({ role: 'Admin' })
+    expect(mock.count('GET', USE_PLANE)).toBe(0)
   })
 
-  test('assign all lists, for each reviewed app, the use-plane roles its assignee gains', async () => {
+  test('assign all says the same once and sends only Admin bindings, without reading any app’s use plane', async () => {
     await renderPage()
     await click(button(/おすすめの相手で割り当てる/))
-    const items = [...dialog()!.querySelectorAll('[data-testid="adoption-bulk-list"] li')]
-    const keihi = items.find((item) => item.textContent?.startsWith('経費精算'))
-    const kintai = items.find((item) => item.textContent?.startsWith('勤怠申請'))
-    expect(keihi?.querySelector('[data-testid="adoption-use-roles"]')?.textContent).toContain('アプリを開く（app-user）')
-    expect(kintai?.querySelector('[data-testid="adoption-use-roles"]')).toBeNull()
-    expect(button(/件を割り当てる/, dialog()!).disabled).toBe(false)
-  })
-
-  test('assign all says when an app’s use plane cannot be read', async () => {
-    await control('adoption', { roleBindings: 'unavailable' })
-    await renderPage()
-    await click(button(/おすすめの相手で割り当てる/))
-    const items = [...dialog()!.querySelectorAll('[data-testid="adoption-bulk-list"] li')]
-    expect(items.map((item) => item.querySelector('[data-testid="adoption-use-roles"]')?.textContent)).toEqual([
-      expect.stringContaining('利用の設定を確かめられません'),
-      expect.stringContaining('利用の設定を確かめられません'),
+    expect(dialog()!.querySelector('[data-testid="adoption-usage-separate"]')?.textContent).toBe(usageNote)
+    await click(button(/件を割り当てる/, dialog()!))
+    await settle()
+    expect(writes()).toEqual([
+      'POST /api/v1/projects/commerce/applications/kintai/authority-bindings',
+      'POST /api/v1/projects/commerce/applications/keihi/authority-bindings',
     ])
-  })
-
-  test('an unreadable use plane is said, not taken as none', async () => {
-    await control('adoption', { roleBindings: 'unavailable' })
-    await renderPage()
-    await openAssign('kaigishitsu')
-    expect(dialog()!.querySelector('[data-testid="adoption-use-roles"]')?.textContent).toContain('利用の設定を確かめられません')
+    expect(posted.map((item) => item.body)).toEqual([expect.objectContaining({ role: 'Admin' }), expect.objectContaining({ role: 'Admin' })])
+    expect(mock.count('GET', USE_PLANE)).toBe(0)
   })
 })
 

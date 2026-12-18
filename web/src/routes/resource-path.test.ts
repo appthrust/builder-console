@@ -62,6 +62,7 @@ describe('paths', () => {
     expect(paths.directorySearch('見積 & PDF')).toBe('/company?q=%E8%A6%8B%E7%A9%8D+%26+PDF')
     expect(paths.mine()).toBe('/mine')
     expect(paths.mine({ status: 'problem' })).toBe('/mine?status=problem')
+    expect(paths.mine({ stack: 'kintai', table: 'public.products', q: '在庫', row: '1' })).toBe('/mine?stack=kintai&table=public.products&q=%E5%9C%A8%E5%BA%AB&row=1')
     expect(paths.new({ group: 'sales', resume: 'a-1', template: 'biz-inventory-postgres', intent: '在庫 & 発注' })).toBe(
       '/new?group=sales&resume=a-1&template=biz-inventory-postgres&intent=%E5%9C%A8%E5%BA%AB+%26+%E7%99%BA%E6%B3%A8'
     )

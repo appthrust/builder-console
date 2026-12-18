@@ -1,8 +1,7 @@
 // First-manager adoption values that arrive through the response boundary
 // (api/contracts/platform/application-adoption.ts), derived from the published
 // Platform contract (`@appthrust/api-schema`): coverage, the authority binding
-// asked for and read back, identity profiles, Platform groups and an
-// Application's use-plane role bindings.
+// asked for and read back, identity profiles and Platform groups.
 import type { InferContractRouterInputs, InferContractRouterOutputs } from '@orpc/contract'
 import type { platformApiRouter } from '@appthrust/api-schema/platform-api-router'
 
@@ -20,6 +19,3 @@ export type BindingSubject = NonNullable<Inputs['platformApiCreateApplicationAut
 export type AuthorityBinding = Outputs['platformApiCreateApplicationAuthorityBinding']
 export type IdentityProfile = Outputs['platformApiSearchIdentities'][number]
 export type PlatformGroup = Outputs['platformApiListGroups'][number]
-/** An Application's use-plane (ApplicationRoleBinding) bindings, as the access manager reads them. */
-export type UseRoleBindings = Outputs['platformApiListApplicationRoleBindings']
-export type UseRoleBinding = UseRoleBindings['bindings'][number]

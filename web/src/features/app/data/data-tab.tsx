@@ -1,12 +1,14 @@
 // データ tab (design/platform/builder-console-app-data.md): orchestration only.
 // The URL holds the selected 表 (`?table`), the search (`?q`) and the open row
 // (`?row`); sort and page are local to the selected 表. Platform vocabulary
-// stays in src/model/data-catalog.ts and src/api/queries.ts.
+// stays in src/model/data-catalog.ts and src/api/queries.ts. The app page passes
+// its app and view; an operations panel without a Console app passes a DataContext.
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Eye, Lock, Plus, Search, Table2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { BusinessApp } from '../../../model/contracts/console'
 import { dataPreconditionReason, isDataForbidden, useDatabaseCatalog, useDatabaseRows, type DatabaseCatalogQuery } from '../../../api/queries/data'
+import { accessLost } from '../../../api/queries/private-read'
 import { copy, relativeTime } from '../../../copy'
 import type { AppView } from '../../../model/app'
 import { rowKey, toDataRow, type Catalog, type Collection, type DataRow } from '../../../model/data-catalog'
@@ -18,32 +20,53 @@ import { OwnerContact } from '../owner-contact'
 import { CollectionNav } from './collection-nav'
 import { dataText } from './copy'
 import { MembershipUnboundNotice } from './membership-unbound'
-import { useRowWriteConfirmation } from './mutations'
+import { writeText } from './copy-write'
+import { useRowsFence, useRowWritesRefused, useRowWriteConfirmation } from './mutations'
 import { RecordGrid, type GridSort } from './record-grid'
 import { RecordSheet } from './record-sheet'
 
 export const DATA_PAGE_SIZE = 50
 const SEARCH_DEBOUNCE_MS = 300
 
-export function DataTab({ projectId, app, view, canEdit, isAdmin }: {
-  projectId: string
-  app: BusinessApp
-  view: AppView
-  canEdit: boolean
-  isAdmin: boolean
-}) {
-  const databaseId = view.stack?.databaseComponentId
+/**
+ * The データ tab outside an app page: one exact database of a Platform stack, with no Console app behind it.
+ * Nothing here names an owner to contact; only what the caller passes is offered on a refusal.
+ */
+export interface DataContext {
+  databaseId: string | undefined
+  /** Where a 表 / search / row link goes; keep it stable across renders (the search debounce depends on it). */
+  href: (search: AppDataSearch) => string
+  /** The app's URL, offered when the database is suspended. */
+  url?: string
+  /** Who to ask when the data is refused; nothing is shown without it. */
+  contact?: ReactNode
+}
+
+type DataTabProps = { projectId: string; canEdit: boolean; isAdmin: boolean } & (
+  | { app: BusinessApp; view: AppView; context?: undefined }
+  | { context: DataContext; app?: undefined; view?: undefined }
+)
+
+export function DataTab(props: DataTabProps) {
+  const { projectId, canEdit, isAdmin } = props
+  const appPath = props.app?.path
+  const appHref = useCallback((next: AppDataSearch) => paths.appData(appPath ?? '', next), [appPath])
+  const { href, databaseId, url, contact } = props.context
+    ? props.context
+    : { href: appHref, databaseId: props.view.stack?.databaseComponentId, url: props.view.url, contact: <OwnerContact app={props.app} /> }
   const catalog = useDatabaseCatalog(projectId, databaseId)
   const search: AppDataSearch = useSearch({ strict: false })
   const navigate = useNavigate()
-  const appPath = app.path
   const go = useCallback(
-    (next: AppDataSearch, replace = false) => void navigate({ href: paths.appData(appPath, next), replace }),
-    [navigate, appPath]
+    (next: AppDataSearch, replace = false) => void navigate({ href: href(next), replace }),
+    [navigate, href]
   )
+  const blocked = (error: unknown, onRetry: () => void) => <Blocked error={error} url={url} contact={contact} isAdmin={isAdmin} onRetry={onRetry} />
 
   if (!databaseId) return null
-  if (catalog.error) return <Blocked error={catalog.error} app={app} view={view} isAdmin={isAdmin} onRetry={catalog.refetch} />
+  if (catalog.error) return blocked(catalog.error, catalog.refetch)
+  // A refresh this caller is refused hides what was read before; only an unreachable refresh keeps it as stale.
+  if (catalog.stale && accessLost(catalog.stale.error)) return blocked(catalog.stale.error, catalog.refetch)
   if (!catalog.catalog) return <Loading />
 
   const visible = catalog.catalog.collections.filter((collection) => !collection.hidden)
@@ -54,8 +77,8 @@ export function DataTab({ projectId, app, view, canEdit, isAdmin }: {
     <CollectionView
       projectId={projectId}
       databaseId={databaseId}
-      app={app}
-      view={view}
+      href={href}
+      blocked={blocked}
       catalog={catalog.catalog}
       catalogQuery={catalog}
       collections={visible}
@@ -63,7 +86,6 @@ export function DataTab({ projectId, app, view, canEdit, isAdmin }: {
       search={search}
       go={go}
       canEdit={canEdit}
-      isAdmin={isAdmin}
     />
   )
 }
@@ -80,11 +102,11 @@ function usePerCollection<T>(collectionId: string, initial: T) {
   return [switched ? initial : state.value, set] as const
 }
 
-function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuery, collections, collection, search, go, canEdit, isAdmin }: {
+function CollectionView({ projectId, databaseId, href, blocked, catalog, catalogQuery, collections, collection, search, go, canEdit }: {
   projectId: string
   databaseId: string
-  app: BusinessApp
-  view: AppView
+  href: (search: AppDataSearch) => string
+  blocked: (error: unknown, onRetry: () => void) => ReactNode
   catalog: Catalog
   catalogQuery: DatabaseCatalogQuery
   /** Visible collections, for the 表 Select. */
@@ -93,7 +115,6 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
   search: AppDataSearch
   go: (next: AppDataSearch, replace?: boolean) => void
   canEdit: boolean
-  isAdmin: boolean
 }) {
   const q = search.q?.trim() ?? ''
   const [draft, setDraft] = usePerCollection(collection.id, q)
@@ -125,12 +146,37 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
     if (draft.trim() !== q) setDraft(q)
   }
 
+  // A row write that may have happened unseen keeps every write of the 表 off until it is read back.
+  const confirmation = useRowWriteConfirmation(projectId, databaseId, collection)
+  // A write refused to the caller ends every write of the database on this visit, whatever `canEdit` said.
+  const writesRefused = useRowWritesRefused(projectId, databaseId)
+  const writable = canEdit && !writesRefused
+  // A write refused for who is asking hides every row read before it, until a read after it grants them.
+  const fence = useRowsFence(projectId, databaseId, collection)
+  const reauthorized = fence.pending && rows.isSuccess && !rows.isPlaceholderData
+  useEffect(() => {
+    if (reauthorized) fence.lift()
+  }, [reauthorized, fence])
+
+  // Refused rows (signed out, 403, 404, membership unbound): no 表, no 行を追加 and no Sheet, open or being
+  // filled in; a later grant starts over.
+  if (rows.isError && accessLost(rows.error)) {
+    if (creating) setCreating(false)
+    return blocked(rows.error, () => void rows.refetch())
+  }
+  // Fenced by a refused write: nothing of the 表 (its name, size, description, rows or row) and no new row
+  // shows until a read after the refusal succeeds; a read that fails otherwise offers its retry.
+  if (fence.pending && !reauthorized) {
+    if (creating) setCreating(false)
+    return rows.error ? blocked(rows.error, () => void rows.refetch()) : <Loading />
+  }
+
+  const canAdd = collection.editable && writable
+  // Writing withdrawn (a fresh hint, a refused write): a new row being filled in is dropped, never sent.
+  if (creating && !canAdd) setCreating(false)
   const openValues = search.row ? rows.data?.rows.find((item) => rowKey(collection, item) === search.row) : undefined
   const openRow: DataRow | undefined = openValues ? toDataRow(collection, openValues) : undefined
   const sheetOpen = creating || openRow !== undefined
-  // A row write that may have happened unseen keeps every write of the 表 off until it is read back.
-  const confirmation = useRowWriteConfirmation(projectId, databaseId, collection)
-  const canAdd = collection.editable && canEdit
   // The 表's size for the Select: the latest read unless a search narrowed it.
   const estimate = (q ? undefined : rows.data?.totalEstimate) ?? collection.rowCountEstimate
   const fetchedAt = rows.dataUpdatedAt ? relativeTime(new Date(rows.dataUpdatedAt).toISOString()) : undefined
@@ -165,13 +211,14 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
       <ResourceBoundary
         query={rows}
         resetKey={collection.id}
-        failure={(error, retry) => <Blocked error={error} app={app} view={view} isAdmin={isAdmin} onRetry={retry} />}
+        failure={blocked}
       >
         {(page, stale) => (
           <div className="space-y-3">
             {/* One notice by the grid: the rows' own, else the 表 descriptions'. */}
             {stale ?? (catalogQuery.stale ? <StaleNotice updatedAt={catalogQuery.stale.updatedAt} refetching={catalogQuery.isFetching} onRetry={catalogQuery.refetch} /> : null)}
             {confirmation.unconfirmed && !sheetOpen ? <UnconfirmedNotice confirming={confirmation.confirming} onConfirm={() => void confirmation.confirm()} /> : null}
+            {writesRefused ? <Notice tone="warning">{writeText.errors.forbidden}</Notice> : null}
             <RecordGrid
               // A fresh grid (and horizontal scroll) per 表; keys are siblings of the sheet's.
               key={`grid:${collection.id}`}
@@ -183,7 +230,7 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
                 setSort(next)
                 setPage({ q, offset: 0 })
               }}
-              rowHref={collection.primaryKey ? (row) => paths.appData(app.path, { table: collection.id, q: q || undefined, row: row.key }) : undefined}
+              rowHref={collection.primaryKey ? (row) => href({ table: collection.id, q: q || undefined, row: row.key }) : undefined}
               emptyState={
                 q ? (
                   <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={() => setDraft('')}>{dataText.clearSearch}</Button>} />
@@ -219,7 +266,7 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
             if (creating) setCreating(false)
             else go({ table: collection.id, ...(q ? { q } : {}) }, true)
           }}
-          canEdit={canEdit}
+          canEdit={writable}
         />
       ) : null}
     </section>
@@ -227,12 +274,12 @@ function CollectionView({ projectId, databaseId, app, view, catalog, catalogQuer
 }
 
 /** 403 / 412 reasons in words; anything else is a load failure with retry. */
-function Blocked({ error, app, view, isAdmin, onRetry }: { error: unknown; app: BusinessApp; view: AppView; isAdmin: boolean; onRetry: () => void }) {
+function Blocked({ error, url, contact, isAdmin, onRetry }: { error: unknown; url: string | undefined; contact: ReactNode; isAdmin: boolean; onRetry: () => void }) {
   if (isDataForbidden(error)) {
     return (
       <Notice tone="warning" title={dataText.forbiddenTitle} actions={
         <div className="flex flex-wrap gap-2">
-          <OwnerContact app={app} />
+          {contact}
           {isAdmin ? <LinkButton href={paths.adminPlatform}>{text.logs.platform}</LinkButton> : null}
           <LinkButton href={paths.help}>{text.logs.help}</LinkButton>
         </div>
@@ -244,7 +291,7 @@ function Blocked({ error, app, view, isAdmin, onRetry }: { error: unknown; app: 
   const reason = dataPreconditionReason(error)
   const notice = (title: string, actions?: ReactNode) => <Notice title={title} actions={actions} />
   if (reason === 'database_suspended' || reason === 'database_waking') {
-    return notice(dataText.suspended, view.url ? <LinkButton external href={view.url}>{copy.app.logs.open}</LinkButton> : undefined)
+    return notice(dataText.suspended, url ? <LinkButton external href={url}>{copy.app.logs.open}</LinkButton> : undefined)
   }
   if (reason === 'database_data_unsupported') return notice(dataText.unsupported)
   if (reason === 'table_read_only') return notice(dataText.readOnly)

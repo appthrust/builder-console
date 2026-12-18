@@ -134,7 +134,7 @@ func appByPathRequest(r *http.Request) bool {
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if a.links == nil && strings.HasPrefix(r.URL.Path, "/api/console/") && r.URL.Path != "/api/console/openapi.json" {
+	if a.links == nil && strings.HasPrefix(r.URL.Path, "/api/console/") && r.URL.Path != "/api/console/openapi.json" && !buildResolveRequest(r) {
 		a.legacyUsage.recordUnavailable(r)
 		if strings.HasPrefix(r.URL.Path, "/api/console/v1/build-sessions") {
 			writeBuildError(w, r, directoryError(link.ErrUnavailable))
@@ -193,6 +193,11 @@ func (a *API) routeHandlerMode(mutation, needsRoles, transactional, fresh bool, 
 		run := a.withRequest
 		if !transactional {
 			run = func(ctx context.Context, claims identity.Identity, bearer string, mutation, needsRoles, me, fresh bool, handler func(*request) error) error {
+				// Resolve checks for private bindings before deciding whether
+				// this draft needs Directory. It still requires authentication.
+				if buildResolveRequest(r) {
+					return handler(&request{claims: claims})
+				}
 				return a.withResolvedRequest(ctx, claims, bearer, needsRoles, me, fresh, handler)
 			}
 		}

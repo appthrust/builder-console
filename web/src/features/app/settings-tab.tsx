@@ -14,7 +14,10 @@ import { SettingsCard } from './settings/parts'
 import { PlacementSection } from './settings/placement-section'
 import { ShareSection } from './settings/share-section'
 
-/** 設定 (ux-design §7.3): every section saves on its own, with its own pending and error state. */
+/**
+ * 設定 (ux-design §7.3): every section saves on its own, with its own pending and error state. `canEdit` is the
+ * Console listing; `canEditEnvironment` is the Platform's answer for the app's Application, independent of it.
+ */
 export function SettingsTab({
   projectId,
   app,
@@ -23,6 +26,7 @@ export function SettingsTab({
   onShare,
   sourceRepository,
   canEdit,
+  canEditEnvironment,
   onDelete,
 }: {
   projectId: string
@@ -32,6 +36,7 @@ export function SettingsTab({
   onShare: () => void
   sourceRepository: SourceRepositoryRef | undefined
   canEdit: boolean
+  canEditEnvironment: boolean
   onDelete: () => void
 }) {
   return (
@@ -47,7 +52,7 @@ export function SettingsTab({
       <PlacementSection app={app} canEdit={canEdit} />
       <ShareSection access={access} onShare={onShare} />
       <ContributionSection key={app.id} app={app} canEdit={canEdit} />
-      <EnvSection scope={webScope(projectId, view)} canEdit={canEdit} />
+      <EnvSection scope={webScope(projectId, view)} canEdit={canEditEnvironment} />
       <SettingsCard id="danger" title={copy.app.settings.danger} lead={text.settings.dangerLead} danger>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">

@@ -156,9 +156,9 @@ import { isFirstTurn, isKickoffReply, isPrepareTurn } from '../model/build/quest
 import { dataModeFailure, findTable, resetDatabaseData, selectRows, state as dataState, type DataMode } from './mock-database-data'
 import { dataWriteRoutes } from './mock-database-rows'
 import { mockLifecycleRoutes, seedLifecycle } from './mock-lifecycle'
-import { mockLifecycleAccess, mockOwnerSubjects, mockProposalRefusal, mockSubject } from './mock-console'
+import { mockIdentities, mockLifecycleAccess, mockOwnerSubjects, mockProposalRefusal, mockSubject } from './mock-console'
 import { mockApplicationIamRoutes, resetApplicationIam } from './mock-application-iam'
-import { mockApplicationAdoptionRoutes, resetApplicationAdoption } from './mock-application-adoption'
+import { mockApplicationAdoptionRoutes, resetApplicationAdoption, scopedDeveloper } from './mock-application-adoption'
 
 export const MOCK_PROJECT_ID = 'commerce'
 const TEAM_SLUG = 'commerce-team'
@@ -1704,6 +1704,10 @@ const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
 const applicationTaken = (name: string) => state.stacks.has(name) || state.lifecycle.apps.has(name)
 
+function scopedDraftAccess(draft: ApplicationDraft): boolean {
+  return draft.ownerUserId === mockSubject() && !!draft.createdApplicationId && scopedDeveloper(draft.createdApplicationId)
+}
+
 function nameProblem(name: string | undefined): string | undefined {
   if (!name || name.length > 63 || !DNS_LABEL.test(name)) return `'${name ?? ''}' is not a valid DNS label`
   if (applicationTaken(name)) return `application '${name}' already exists`
@@ -2146,9 +2150,12 @@ const routes: MockRoute[] = [
     },
   ],
   ['GET', new RegExp(`^${P}/application-drafts/creation-tools$`), () => json(creationTools())],
-  ['GET', new RegExp(`^${P}/application-drafts/capabilities$`), () => json({
-    canCreate: false, canImprove: false, canProposeLegacy: mockLifecycleAccess().canCreateApps,
-  } satisfies ApplicationDraftCapabilities)],
+  ['GET', new RegExp(`^${P}/application-drafts/capabilities$`), (_, __, url) => {
+    const stack = state.stacks.get(url.searchParams.get('stackID') ?? '')
+    return json({
+      canCreate: false, canImprove: !!stack && scopedDeveloper(stack.appName), canProposeLegacy: mockLifecycleAccess().canCreateApps,
+    } satisfies ApplicationDraftCapabilities)
+  }],
   ['GET', new RegExp(`^${P}/source-change-proposals$`), (m, _request, url) => {
     const filters = url.searchParams
     return json(list([...state.proposals.values()].filter((proposal) =>
@@ -2210,13 +2217,14 @@ const routes: MockRoute[] = [
   ['GET', new RegExp(`^${P}/application-drafts$`), () => {
     for (const draft of state.drafts.values()) settleImprovement(draft)
     if (state.implementationRun.autoAdvance) for (const draft of state.drafts.values()) advanceImplementation(draft)
-    return json(list([...state.drafts.values()].filter((draft) => draft.ownerUserId === mockSubject()).map((draft) => draftWire(draft.id, draft))))
+    return json(list([...state.drafts.values()].filter((draft) =>
+      draft.scopedAI ? scopedDraftAccess(draft) : draft.ownerUserId === mockSubject()
+    ).map((draft) => draftWire(draft.id, draft))))
   }],
   [
     'POST',
     new RegExp(`^${P}/application-drafts$`),
     async (_, request) => {
-      if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot create application drafts')
       const body = (await request.json()) as { title?: string; intent?: string; kind?: string; applicationStackId?: string; reviewers?: string[] }
       const intent = body.intent?.trim()
       if (!intent || intent.length > 8000) return error(400, 'invalid_argument', "'intent' is required (max 8000)")
@@ -2224,14 +2232,18 @@ const routes: MockRoute[] = [
       if (body.kind !== undefined && body.kind !== 'creation' && !improvement) return error(400, 'invalid_argument', "'kind' must be creation or improvement")
       if (improvement && !body.applicationStackId) return error(400, 'invalid_argument', 'applicationStackId is required for an improvement draft')
       if (!improvement && body.applicationStackId) return error(400, 'invalid_argument', 'applicationStackId is only accepted for an improvement draft')
-      // The console gate (console_authority) answers before the Platform sees an improvement draft.
-      const refusal = improvement ? mockProposalRefusal(body.applicationStackId!) : undefined
-      if (refusal) return error(403, refusal.code, refusal.message)
-      // Like platform-api: the target stack must resolve to an application with a source repository.
       const stack = improvement ? state.stacks.get(body.applicationStackId!) : undefined
+      const scoped = stack && !mockLifecycleAccess().canCreateApps && scopedDeveloper(stack.appName)
+      if (!scoped && (state.role === 'Viewer' || (improvement && !mockLifecycleAccess().canCreateApps))) {
+        return error(403, 'forbidden', 'application draft creation is not permitted')
+      }
+      const refusal = improvement && !scoped ? mockProposalRefusal(body.applicationStackId!) : undefined
+      if (refusal) return error(403, refusal.code, refusal.message)
       if (improvement && !stack) return error(412, 'failed_precondition', 'the application stack has no application')
       if (stack && !stack.sourceRepositoryId) return error(412, 'failed_precondition', 'the application has no source repository')
-      const reviewers = improvement ? mockOwnerSubjects(body.applicationStackId!) : []
+      const reviewers = scoped
+        ? mockIdentities().filter(({ subject }) => subject !== mockSubject()).slice(0, 1).map(({ subject }) => subject)
+        : improvement ? mockOwnerSubjects(body.applicationStackId!) : []
       if (improvement && !reviewers.length) return error(412, 'reviewers_unavailable', 'An app owner must sign in before a proposal can be created')
       const now = stamp()
       const draft: ApplicationDraft = {
@@ -2243,6 +2255,7 @@ const routes: MockRoute[] = [
         architectureMarkdown: '',
         phase: stack ? 'created' : 'specifying',
         ...(stack ? { kind: 'improvement' as const, createdApplicationId: stack.appName, createdApplicationStackId: stack.id } : {}),
+        ...(scoped ? { scopedAI: true } : {}),
         creationPlanGenerations: [],
         conversationTurns: [],
         creationExecutions: [],
@@ -2262,6 +2275,7 @@ const routes: MockRoute[] = [
     new RegExp(`^${P}/application-drafts/([^/]+)$`),
     (m) => {
       const draft = state.drafts.get(m[2]!)
+      if (draft?.scopedAI && !scopedDraftAccess(draft)) return error(404, 'not_found', 'application draft not found')
       // Jobs progress with time, whichever resource the client polls.
       if (draft) settleImprovement(draft)
       if (draft && state.planGeneration.autoAdvance) advanceDraft(draft)
@@ -2533,7 +2547,7 @@ const routes: MockRoute[] = [
   ['POST', new RegExp(`^${P}/application-drafts/([^/]+)/conversation-turns$`), async (m, request) => {
     const draft = state.drafts.get(m[2]!)
     if (!draft) return error(404, 'not_found', 'application draft not found')
-    if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot create conversation turns')
+    if (draft.scopedAI ? !scopedDraftAccess(draft) : state.role === 'Viewer') return error(403, 'forbidden', 'conversation not permitted')
     const proposal = draft.proposalId ? state.proposals.get(draft.proposalId) : undefined
     if (proposal && (proposalWaiting(proposal.phase) || proposalTerminal(proposal.phase))) return error(409, 'conflict', 'proposal is awaiting review or is closed')
     const parsed = CreateApplicationDraftConversationTurnRequest.safeParse(await request.json())
@@ -2873,6 +2887,7 @@ const routes: MockRoute[] = [
     async (m, request) => {
       const stack = state.stacks.get(m[2]!)
       if (!stack) return error(404, 'not_found', 'application not found')
+      if (!mockLifecycleAccess().canCreateApps && !scopedDeveloper(stack.appName)) return error(403, 'forbidden', 'application write required')
       // A stale If-Match answers 412 without a write (application_branch_config.go:208); omitted = unconditional.
       const expected = request.headers.get('If-Match')
       if (expected !== null && expected !== `"rev-${stack.envRevision}"`) {

@@ -20,11 +20,9 @@ test.describe('AI development access @mock @story @ja', () => {
 
   for (const scenario of [
     { name: 'Console only', personId: seed.me.id, role: 'Viewer', app: maintained, capabilities: noAccess, reason: 'このアプリの開発権限がありません' },
-    { name: 'Platform only', personId: 'p-kobayashi', role: 'Viewer', app: shared, capabilities: { ...noAccess, canImprove: true }, reason: 'このアプリの担当者への登録が必要です' },
     { name: 'Propose only', personId: 'p-kobayashi', role: 'Editor', app: shared, capabilities: noAccess, reason: 'このアプリへの提案には、プロジェクトの開発権限が必要です' },
   ]) {
     test(`${scenario.name} cannot start a scoped improvement`, async ({ page, mock }, testInfo) => {
-      if (scenario.name === 'Platform only') await page.setViewportSize({ width: 390, height: 844 })
       await mock.console('caller', { personId: scenario.personId, role: scenario.role })
       await access(page, scenario.app.slug, scenario.capabilities)
       const starts: string[] = []
@@ -35,10 +33,73 @@ test.describe('AI development access @mock @story @ja', () => {
       await expect(page.getByText(scenario.reason, { exact: false })).toBeVisible()
       await expect(page.getByTestId('improve-with-ai')).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'これを AIで直す' })).toHaveCount(0)
+      if (scenario.name === 'Console only') {
+        // Maintaining the listing grants no operation: no データ tab and no env editor either.
+        await expect(page.getByRole('link', { name: 'データ', exact: true })).toHaveCount(0)
+        await page.goto(`${appPath(scenario.app)}/-/settings`)
+        await expect(page.locator('#env')).toBeVisible()
+        await expect(page.getByRole('form', { name: '追加する設定値' })).toHaveCount(0)
+      }
       expect(starts).toEqual([])
       await page.screenshot({ path: testInfo.outputPath('access-mismatch.png') })
     })
   }
+
+  test('Platform only: an assigned Viewer who does not maintain the listing improves, edits env and reads data from the intro page', async ({ page, mock }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await mock.platform('adoption', { developer: { app: shared.slug, personId: 'p-kobayashi' } })
+    const consoleWrites: string[] = []
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname
+      if (request.method() !== 'GET' && path.startsWith('/api/console/')) consoleWrites.push(path)
+    })
+    await page.goto(appPath(shared))
+    await expect(page.getByRole('heading', { name: shared.name, level: 1 })).toBeVisible()
+    // The intro page stays the intro page: no tabs, no sharing, no hint to become a maintainer.
+    await expect(page.getByRole('navigation', { name: 'アプリのページ' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '共有', exact: true })).toHaveCount(0)
+    await expect(page.getByText('担当者への登録', { exact: false })).toHaveCount(0)
+    const operations = page.getByTestId('operations-panel')
+    await expect(operations.getByRole('link', { name: '設定値' })).toBeVisible()
+    await expect(operations.getByTestId('env-table')).toHaveCount(0)
+    await expect(page.getByTestId('improve-with-ai')).toHaveCount(1)
+    await page.screenshot({ path: testInfo.outputPath('platform-only.png'), fullPage: true })
+    await operations.getByRole('link', { name: '設定値' }).click()
+    await expect(operations.getByTestId('env-table')).toBeVisible()
+    await expect(operations.getByRole('form', { name: '追加する設定値' })).toBeVisible()
+    await operations.getByRole('link', { name: 'データ', exact: true }).click()
+    await expect(operations.getByRole('heading', { name: 'データ', exact: true })).toBeVisible()
+    await expect(operations.getByText('ノートPC', { exact: true }).filter({ visible: true })).toBeVisible()
+    await page.getByTestId('improve-with-ai').click()
+    const dialog = page.getByRole('dialog')
+    const intent = '勤怠を月別に集計する'
+    await dialog.getByRole('textbox').fill(intent)
+    const write = await captureWrite(page, 'POST', drafts, () => dialog.getByRole('button', { name: '相談をはじめる' }).click())
+    expect(write.body).toEqual({ kind: 'improvement', applicationStackId: shared.slug, intent, title: shared.name })
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+    // Nothing on the Console side changed: no share, owner, contribution or access request write.
+    expect(consoleWrites.filter((path) => !/\/comments\/seen$/.test(path))).toEqual([])
+  })
+
+  test('revoking the assignment removes AI, env and data from the intro page on the next read, with nothing left behind', async ({ page, mock }, testInfo) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await mock.platform('adoption', { developer: { app: shared.slug, personId: 'p-kobayashi' } })
+    await page.goto(appPath(shared))
+    const operations = page.getByTestId('operations-panel')
+    await operations.getByRole('link', { name: '設定値' }).click()
+    await expect(operations.getByTestId('env-table')).toBeVisible()
+    await expect(page.getByTestId('improve-with-ai')).toBeVisible()
+    await mock.platform('adoption', { developer: null })
+    const read = page.waitForResponse((response) => new URL(response.url()).pathname === `${drafts}/capabilities`)
+    await page.reload()
+    await expect(page.getByRole('heading', { name: shared.name, level: 1 })).toBeVisible()
+    expect(await (await read).json()).toEqual(noAccess)
+    await expect(page.getByTestId('improve-with-ai')).toHaveCount(0)
+    await expect(operations).toHaveCount(0)
+    await expect(page.getByTestId('env-table')).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('platform-revoked.png') })
+  })
 
   test('a reader with neither assignment has no development action', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
@@ -47,12 +108,16 @@ test.describe('AI development access @mock @story @ja', () => {
     expect(await (await read).json()).toEqual(noAccess)
     await expect(page.getByRole('heading', { name: shared.name, level: 1 })).toBeVisible()
     await expect(page.getByTestId('improve-with-ai')).toHaveCount(0)
+    await expect(page.getByTestId('operations-panel')).toHaveCount(0)
+    await expect(page.getByTestId('env-table')).toHaveCount(0)
   })
 
-  test('a maintainer without Editor can consult on the matching app; the browser cannot choose scope or reviewers', async ({ page, mock }, testInfo) => {
+  test('both: an assigned maintainer without Editor consults on the matching app and gets data and env; the browser cannot choose scope or reviewers', async ({ page, mock }, testInfo) => {
     await mock.console('caller', { personId: seed.me.id, role: 'Viewer' })
-    await access(page, maintained.slug, { ...noAccess, canImprove: true })
-    await page.goto(appPath(maintained))
+    await mock.platform('adoption', { developer: { app: maintained.slug, personId: seed.me.id } })
+    await page.goto(`${appPath(maintained)}/-/settings`)
+    await expect(page.getByRole('form', { name: '追加する設定値' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'データ', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'AIで直す', exact: true }).click()
     const dialog = page.getByRole('dialog')
     const intent = '一覧を担当者で絞り込む'

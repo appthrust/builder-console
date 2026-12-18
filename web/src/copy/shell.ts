@@ -90,8 +90,8 @@ export const shell = {
   },
   mine: {
     title: '自分のアプリ',
-    lead: 'あなたが担当者になっているアプリです。',
-    empty: 'まだ担当しているアプリはありません。',
+    lead: 'コンソールであなたが担当するアプリです。',
+    empty: 'コンソールに担当アプリの登録はありません。',
     emptyAction: '最初のアプリを作る',
   },
   directory: {

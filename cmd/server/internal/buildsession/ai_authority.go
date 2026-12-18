@@ -5,12 +5,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 
 	"github.com/appthrust/appserver-go/appserver/platformclient"
 )
 
-// FreshProjectClient reuses the transport, not cached Project roles. Both a
-// Console administrator and a group manager can confer Maintain.
+var stackIDPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// ValidStackID accepts Platform DNS labels, including names reserved by the
+// Console for its own routes.
+func ValidStackID(id string) bool { return stackIDPattern.MatchString(id) }
+
+// FreshProjectClient avoids cached Project roles when evaluating a legacy contribution.
 func (c *Client) FreshProjectClient() *platformclient.Client {
 	return platformclient.New(c.origin, c.project, platformclient.WithHTTPClient(c.http))
 }
@@ -33,7 +39,7 @@ func (c *Client) ImprovementAccess(ctx context.Context, bearer, stack string) (l
 }
 
 // AIResource reads a Platform document on behalf of the current caller. Keep
-// the complete wire representation for filtered lists and single-resource GETs.
+// the complete wire representation, including Platform-filtered list metadata.
 func (c *Client) AIResource(ctx context.Context, bearer, collection, id, query string) (json.RawMessage, http.Header, error) {
 	switch collection {
 	case "application-drafts", "dev-workspaces", "dev-workspace-operations", "source-change-proposals":

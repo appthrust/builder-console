@@ -10,7 +10,7 @@ import { useMe } from '../../api/queries/console'
 import { copy } from '../../copy'
 import type { AppView } from '../../model/app'
 import type { BusinessApp, DirectoryEntry } from '../../model/contracts/console'
-import { paths } from '../../routes/paths'
+import { paths, type AppTab } from '../../routes/paths'
 import { AppIcon, Button, CopyButton, HrefLink, LinkButton, LoadFailed, Markdown, Notice, Section, useDocumentTitle } from '../../ui'
 import { AppAbout } from './app-about'
 import { Comments } from './comments'
@@ -19,6 +19,7 @@ import { OwnerContact } from './owner-contact'
 import { OwnerLinks } from './owner-links'
 import { ownerNames, ProposalStatusLine, ProposeButton } from './propose-button'
 import { ScreenshotStrip } from './screenshots'
+import { OperationsPanel } from '../operations/operations-panel'
 import { useAppViews } from './use-app-views'
 
 type IntroSubject = Pick<DirectoryEntry, 'id' | 'displayName' | 'icon' | 'group' | 'owners' | 'screenshots' | 'description' | 'capabilities' | 'tags'>
@@ -27,14 +28,16 @@ type IntroSubject = Pick<DirectoryEntry, 'id' | 'displayName' | 'icon' | 'group'
  * WF-03's order: back link, header, primary actions with the state under them,
  * pictures, about, guide, feedback. `propose` sits right of the name (under the
  * primary actions on phones, WF-08) with its status line above the actions.
+ * `operations`: what the Platform lets this caller operate on the app, under the header.
  */
-export function IntroLayout({ subject, banner, propose, proposeStatus, primary, state, guide, feedback }: {
+export function IntroLayout({ subject, banner, propose, proposeStatus, primary, state, operations, guide, feedback }: {
   subject: IntroSubject
   banner?: ReactNode
   propose?: ReactNode
   proposeStatus?: ReactNode
   primary: ReactNode
   state?: ReactNode
+  operations?: ReactNode
   guide?: string
   feedback: ReactNode
 }) {
@@ -69,6 +72,7 @@ export function IntroLayout({ subject, banner, propose, proposeStatus, primary, 
         </div>
       </header>
 
+      {operations}
       <ScreenshotStrip appId={subject.id} screenshots={subject.screenshots} canEdit={false} />
       <AppAbout description={subject.description} capabilities={subject.capabilities} tags={subject.tags} />
       {guide?.trim() ? (
@@ -129,8 +133,11 @@ export function useUserPreview(): { active: boolean; exit: () => void } {
   }
 }
 
-/** The intro page for one app the caller may use; `preview` shows it to a maintainer under a banner. */
-export function IntroPage({ app, onExitPreview }: { app: BusinessApp; onExitPreview?: () => void }) {
+/**
+ * The intro page for one app the caller may use; `preview` shows it to a maintainer under a banner. A caller the
+ * Platform lets operate the app's exact stack also gets those operations here, without maintaining the listing.
+ */
+export function IntroPage({ app, tab, onExitPreview }: { app: BusinessApp; tab?: AppTab; onExitPreview?: () => void }) {
   const me = useMe().data
   const projectId = me.projectId
   const views = useAppViews(projectId)
@@ -170,6 +177,19 @@ export function IntroPage({ app, onExitPreview }: { app: BusinessApp; onExitPrev
             {owner ? <p>{text.intro.askStill(owner)}</p> : null}
           </Notice>
         ) : undefined}
+      // The preview shows what people who use the app see; the AI entry stays with 「直しを提案する」 in `propose`.
+      operations={!onExitPreview && !views.failed && !view.unreadableStack && view.stack && view.platform ? (
+        <OperationsPanel
+          projectId={projectId}
+          stack={view.stack}
+          branchId={view.platform.branchId}
+          displayName={app.displayName}
+          url={view.url}
+          dataHref={(search) => paths.appData(app.path, search)}
+          app={app}
+          active={tab}
+        />
+      ) : undefined}
       guide={app.guide}
       // Users delete only their own comments; a maintainer's ?as=user preview shows the same, and moderation stays on the guide tab.
       feedback={<FeedbackSection subject={app} canDeleteAny={false} unavailable={view.draft} />}

@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { appUseRolesQuery, identitySearchQuery, platformGroupsQuery } from '../../api/queries/application-adoption'
+import { identitySearchQuery, platformGroupsQuery } from '../../api/queries/application-adoption'
 import { copy } from '../../copy'
 import {
   hintPeople,
@@ -15,7 +15,6 @@ import {
 import type { BindingSubject, IdentityProfile, PlatformUser } from '../../model/contracts/adoption'
 import { Button, Dialog, Field, Loading, Notice, RadioCards, Select, TextInput, type RadioCardOption } from '../../ui'
 import { text } from './copy'
-import { UseRolesNotice } from './use-roles-notice'
 
 /** What the administrator chose: the Platform subject and how it reads. */
 export interface AssignChoice { subject: BindingSubject; label: string }
@@ -26,11 +25,10 @@ const profileKey = (profile: Pick<IdentityProfile, 'issuer' | 'subject'>) => `${
  * Assign one Application's first manager (application-adoption 03 §5.2). Only a `protected`
  * Platform candidate starts selected (D5); a `recorded` candidate, a Console hint person (once the
  * Platform's identity search confirms them), someone found by search, or a manually chosen Platform
- * group (D9) are picked by the administrator. Before assigning it says which use-plane roles the
- * assignee would gain through bindings naming "whoever can manage the Project" (H4).
+ * group (D9) are picked by the administrator. The only grant is the Admin authority binding; it says
+ * that using the app and its business roles are separate and not given by this assignment.
  */
-export function AssignDialog({ projectId, row, coverageReading, userName, onClose, onAssign }: {
-  projectId: string
+export function AssignDialog({ row, coverageReading, userName, onClose, onAssign }: {
   row: AdoptionRow
   /** Coverage is being re-read: nothing is sent until it lands (03 §5.2 「読み込み直すまで、割り当てない」). */
   coverageReading: boolean
@@ -47,7 +45,6 @@ export function AssignDialog({ projectId, row, coverageReading, userName, onClos
   const [group, setGroup] = useState<string>()
   const search = useQuery({ ...identitySearchQuery(submitted), enabled: mode === 'search' && submitted !== '' })
   const groups = useQuery({ ...platformGroupsQuery, enabled: mode === 'group' })
-  const usePlane = useQuery(appUseRolesQuery(projectId, row.application))
 
   // Console hint people, each looked up once by email through the Platform's identity search.
   const people = hintPeople(row)
@@ -156,7 +153,7 @@ export function AssignDialog({ projectId, row, coverageReading, userName, onClos
       footer={
         <>
           <Button onClick={onClose}>{copy.common.cancel}</Button>
-          <Button tone="primary" disabled={!choice || usePlane.isPending || coverageReading} onClick={() => { if (choice) onAssign(choice) }}>{words.submit}</Button>
+          <Button tone="primary" disabled={!choice || coverageReading} onClick={() => { if (choice) onAssign(choice) }}>{words.submit}</Button>
         </>
       }
     >
@@ -173,8 +170,10 @@ export function AssignDialog({ projectId, row, coverageReading, userName, onClos
             { value: 'group', title: words.groupOption, description: words.groupOptionBody, children: groupPanel },
           ]}
         />
-        <p className="text-xs text-stone-500">{words.roleNote}</p>
-        <UseRolesNotice read={usePlane} />
+        <div className="space-y-1 text-xs text-stone-500">
+          <p>{words.roleNote}</p>
+          <p data-testid="adoption-usage-separate">{text.usageNote}</p>
+        </div>
         {choice ? (
           <Notice tone={choice.subject.kind === 'Group' ? 'warning' : 'info'}>
             <span data-testid="adoption-confirm-line">

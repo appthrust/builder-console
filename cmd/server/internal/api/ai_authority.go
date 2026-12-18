@@ -8,13 +8,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/appthrust/appserver-go/appserver/httpx"
 	"github.com/appthrust/appserver-go/appserver/identity"
 	"github.com/appthrust/builder-console/cmd/server/internal/buildsession"
-	"github.com/appthrust/builder-console/cmd/server/internal/domain"
 )
 
 // Inspect the decoded path, including percent-encoded route names. Resource
@@ -55,7 +54,7 @@ func aiRoute(method, path, project string) authorityRoute {
 		}
 		// A stopped owner's exact-run cancellation is authorized by Platform
 		// without reading the draft. Scoped success is 204 with no content.
-		if method == http.MethodPost && len(parts) == 6 && parts[2] != "" && parts[3] == "implementation-runs" && parts[4] != "" && parts[5] == "cancel" {
+		if method == http.MethodPost && len(parts) == 6 && parts[3] == "implementation-runs" && parts[4] != "" && parts[5] == "cancel" && !strings.HasSuffix(rest, "/") {
 			return route
 		}
 	}
@@ -109,7 +108,7 @@ func parseImprovement(payload []byte) (map[string]json.RawMessage, string, error
 	if kind == "" || kind == "creation" {
 		return nil, "", nil
 	}
-	if kind != "improvement" || json.Unmarshal(body["applicationStackId"], &stack) != nil || !domain.ValidSlug(stack) {
+	if kind != "improvement" || json.Unmarshal(body["applicationStackId"], &stack) != nil || !buildsession.ValidStackID(stack) {
 		return bad()
 	}
 	return body, stack, nil
@@ -137,34 +136,6 @@ func aiError(err error, read bool) error {
 	return response
 }
 
-// A fresh Directory view and Project client are both necessary: Maintain
-// depends on current owners, group management and Console administrator roles.
-func (a *API) withAIActor(ctx context.Context, claims identity.Identity, bearer string, apply func(*request) error) error {
-	if a.authorityPlatform == nil {
-		return aiUnavailable()
-	}
-	return a.resolveWithClient(ctx, claims, bearer, a.authorityPlatform.FreshProjectClient(), true, false, true, a.inTransaction(ctx, false, apply))
-}
-
-func improvementApp(s *request, stack string) (domain.App, error) {
-	app, err := s.tx.AppByStackID(stack)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.App{}, httpx.Forbidden()
-	}
-	return app, err
-}
-
-func (a *API) requireImprovement(ctx context.Context, claims identity.Identity, bearer, stack string, read bool) error {
-	err := a.withAIActor(ctx, claims, bearer, func(s *request) error {
-		app, err := improvementApp(s, stack)
-		if err != nil {
-			return err
-		}
-		return requireCapability(s.actor, app, "maintain")
-	})
-	return aiError(err, read)
-}
-
 func (a *API) admitImprovement(ctx context.Context, claims identity.Identity, r *http.Request, stack string, body map[string]json.RawMessage) error {
 	if a.authorityPlatform == nil {
 		return aiUnavailable()
@@ -177,48 +148,45 @@ func (a *API) admitImprovement(ctx context.Context, claims identity.Identity, r 
 	if !legacy && !scoped {
 		return httpx.Forbidden()
 	}
-	err = a.withAIActor(ctx, claims, bearer, func(s *request) error {
-		app, err := improvementApp(s, stack)
+	// Replace all browser values with the server's decision. Legacy takes
+	// precedence; false pins scoped intake even if Project access changes.
+	// Neither precondition may be stripped as a hop-by-hop header.
+	for _, line := range r.Header.Values("Connection") {
+		for field := range strings.SplitSeq(line, ",") {
+			if strings.EqualFold(strings.TrimSpace(field), buildsession.RequireLegacyHeader) {
+				return httpx.Invalid("Invalid Connection header")
+			}
+		}
+	}
+	r.Header.Set(buildsession.RequireLegacyHeader, strconv.FormatBool(legacy))
+	if !legacy {
+		// Platform discovers a different qualified administrator at intake.
+		// Scoped improvements need no Console registration or Directory.
+		delete(body, "reviewers")
+		return nil
+	}
+
+	if a.links == nil {
+		return aiUnavailable()
+	}
+	authorize := a.inTransaction(ctx, false, func(s *request) error {
+		app, err := s.tx.AppByStackID(stack)
+		if errors.Is(err, sql.ErrNoRows) {
+			return httpx.Forbidden()
+		}
 		if err != nil {
 			return err
 		}
-		permission := "maintain"
-		if legacy {
-			permission = "propose"
-		}
-		if err := requireCapability(s.actor, app, permission); err != nil {
+		if err := requireCapability(s.actor, app, "propose"); err != nil {
 			return err
 		}
-		// Fence admission and idempotent replays against a concurrent change
-		// in Project authority. A browser may not select a different route.
-		r.Header.Del(buildsession.RequireLegacyHeader)
-		if legacy {
-			// ReverseProxy strips any request header named by Connection.
-			// Refuse attempts to turn this precondition into a hop header.
-			for _, line := range r.Header.Values("Connection") {
-				for _, field := range strings.Split(line, ",") {
-					if strings.EqualFold(strings.TrimSpace(field), buildsession.RequireLegacyHeader) {
-						return httpx.Invalid("Invalid Connection header")
-					}
-				}
-			}
-			r.Header.Set(buildsession.RequireLegacyHeader, "true")
-		}
 		reviewers := ownerSubjects(app.Owners)
-		if legacy && len(reviewers) == 0 {
+		if len(reviewers) == 0 {
 			return httpx.Fail(412, "reviewers_unavailable", "An app owner must sign in before a proposal can be created")
-		}
-		// For scoped proposals these are candidates only. Platform checks a
-		// different qualified reviewer, including an eligible Project admin.
-		if !legacy {
-			reviewers = slices.DeleteFunc(reviewers, func(subject string) bool { return subject == claims.Principal.Subject })
-			if len(reviewers) == 0 {
-				delete(body, "reviewers")
-				return nil
-			}
 		}
 		body["reviewers"], err = json.Marshal(reviewers)
 		return err
 	})
+	err = a.resolveWithClient(ctx, claims, bearer, a.authorityPlatform.FreshProjectClient(), true, false, true, authorize)
 	return aiError(err, false)
 }

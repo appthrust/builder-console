@@ -6,9 +6,16 @@ import { rootRoute } from './root'
 export const mineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/mine',
-  validateSearch: z.object({ status: z.literal('problem').optional() }),
+  validateSearch: z.object({
+    status: z.literal('problem').optional(),
+    stack: z.string().optional(),
+    tool: z.enum(['settings', 'data']).optional(),
+    table: z.string().optional(),
+    q: z.string().optional(),
+    row: z.string().optional(),
+  }),
   component: function MineRoute() {
-    const { status } = mineRoute.useSearch()
-    return <MinePage status={status} />
+    const { status, stack, tool, table } = mineRoute.useSearch()
+    return <MinePage status={status} stack={stack} tool={table ? 'data' : tool} />
   },
 })

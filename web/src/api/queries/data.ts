@@ -20,7 +20,9 @@ import {
 } from '../contracts/platform/data'
 import { apiGateway, type ApiGateway } from '../gateway'
 import { isPlatformNotFound, platformErrorEnvelope } from '../platform-error'
+import { isSessionExpiredError } from '../session-expiry'
 import { keys } from './shared'
+import { accessLost, privateRead, privateReads } from './private-read'
 
 type Gateway = Pick<ApiGateway, 'platform'>
 
@@ -86,8 +88,9 @@ export function dataPreconditionReason(error: unknown): DataPreconditionReason |
 export function databaseTablesQuery(projectId: string, databaseId: string | undefined, gateway: Gateway = apiGateway) {
   return queryOptions({
     queryKey: databaseId ? keys.databaseTables(projectId, databaseId) : ['database-tables', 'none'],
+    ...privateReads,
     queryFn: databaseId
-      ? ({ signal }) => gateway.platform(listDatabaseTablesContract, { params: { projectId, id: databaseId } }, { signal })
+      ? (ctx) => privateRead(ctx, (signal) => gateway.platform(listDatabaseTablesContract, { params: { projectId, id: databaseId } }, { signal }))
       : skipToken,
     refetchInterval: false,
   })
@@ -146,7 +149,8 @@ export function databaseTableSchemaQuery(
 ) {
   return queryOptions({
     queryKey: keys.databaseTableSchema(projectId, databaseId, schema, table),
-    queryFn: ({ signal }) => gateway.platform(describeDatabaseTableContract, { params: { projectId, id: databaseId, schema, table } }, { signal }),
+    ...privateReads,
+    queryFn: (ctx) => privateRead(ctx, (signal) => gateway.platform(describeDatabaseTableContract, { params: { projectId, id: databaseId, schema, table } }, { signal })),
     refetchInterval: false,
     staleTime: 60_000,
   })
@@ -164,8 +168,9 @@ export function databaseRowsQuery(
   const q = params.q?.trim()
   return queryOptions({
     queryKey: prefix ? [...prefix, params] : ['database-rows', 'none'],
+    ...privateReads,
     queryFn: prefix
-      ? ({ signal }) =>
+      ? (ctx) => privateRead(ctx, (signal) =>
           gateway.platform(getDatabaseRowsContract, {
             params: { projectId, id: databaseId!, schema: schema!, table: table! },
             query: {
@@ -174,7 +179,7 @@ export function databaseRowsQuery(
               ...(params.orderBy ? { orderBy: params.orderBy, direction: params.direction ?? 'asc' } : {}),
               ...(q ? { q } : {}),
             },
-          }, { signal })
+          }, { signal }))
       : skipToken,
     refetchInterval: false,
     // Paging, sorting and searching keep the current rows on screen; another table never shows them.
@@ -221,6 +226,29 @@ export function updateDatabaseRow(
   gateway: Gateway = apiGateway,
 ): Promise<WrittenRow> {
   return gateway.platform(updateDatabaseRowContract(primaryKey, key), { params: { ...rowParams(target), key }, body: { values, expected } })
+}
+
+/**
+ * A row write refused for who is asking, not for the row it names (`row_not_found`): signed out, 403,
+ * the database or 表 hidden (404), membership unbound, or the authority unavailable. What the 表 showed
+ * may no longer be the caller's to see.
+ */
+export function isRowWriteAccessLost(error: unknown): boolean {
+  return accessLost(error) && platformErrorEnvelope(error)?.details?.reason !== 'row_not_found'
+}
+
+/** A row write refused to the caller itself (401, 403, membership unbound): no other write is offered. */
+export function isRowWriteRefused(error: unknown): boolean {
+  return isSessionExpiredError(error) || isDataForbidden(error) || isDataMembershipUnbound(error)
+}
+
+/**
+ * After `isRowWriteAccessLost`: the 表's cached pages are dropped at once and the shown ones read again,
+ * as is the list of 表. A refused read stays hidden (privateRead); a granted one shows again.
+ */
+export function reauthorizeRows(queryClient: QueryClient, target: DatabaseRowTarget): void {
+  void queryClient.resetQueries({ queryKey: keys.databaseRows(target.projectId, target.databaseId, target.schema, target.table) })
+  void queryClient.invalidateQueries({ queryKey: keys.databaseTables(target.projectId, target.databaseId) })
 }
 
 /** Deletes row `key`; answers that row as it was deleted. */

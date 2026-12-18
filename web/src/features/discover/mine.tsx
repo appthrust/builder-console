@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { LayoutGrid } from 'lucide-react'
 import { appsQuery } from '../../api/queries/console'
 import { copy } from '../../copy'
-import { paths } from '../../routes/paths'
+import { paths, type MineSearch } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
 import { EmptyState, LinkButton, LoadFailed, PageHeader, useDocumentTitle } from '../../ui'
 import { useAppViews } from '../app/use-app-views'
@@ -10,13 +10,15 @@ import { StaleNotice } from '../app/notices'
 import { InboxPanel } from '../inbox'
 import { AppListSkeleton, AppTable, StatusLoadNotice, usePendingAccessRequestCounts } from './app-list'
 import { text } from './copy'
+import { OperationsEntry } from './operations-entry'
 
 /**
  * Apps whose 担当者 includes the caller (ux-design §7.1 自分のアプリ); empty → the create path.
  * Only apps that exist (bound to the platform); anything half-made is under 作りかけ (drafts.tsx).
  * Every 「あなたの対応待ち」 row sits above the list: home's 「すべて見る」 leads here.
+ * Below the list, work given on a Platform app that is not listed (`stack`: the one chosen).
  */
-export function MinePage({ status }: { status?: 'problem' }) {
+export function MinePage({ status, stack, tool }: MineSearch) {
   useDocumentTitle(copy.mine.title)
   const { me, currentGroup } = useShell()
   const apps = useQuery(appsQuery({ scope: 'mine' }))
@@ -25,6 +27,8 @@ export function MinePage({ status }: { status?: 'problem' }) {
   const problemOnly = status === 'problem'
   const bound = (apps.data ?? []).filter((app) => app.stackId)
   const visible = problemOnly ? bound.filter((app) => lookup.viewFor(app).status === 'failed') : bound
+  // Offered once the list is known, so a listed app never shows up as another one.
+  const operations = !problemOnly && apps.isSuccess
   return (
     <div className="space-y-6">
       <PageHeader title={copy.mine.title} lead={problemOnly ? text.mine.problemLead : copy.mine.lead}
@@ -60,6 +64,9 @@ export function MinePage({ status }: { status?: 'problem' }) {
           }
         />
       )}
+      {operations ? (
+        <OperationsEntry projectId={me.projectId} listed={new Set(bound.flatMap((app) => app.stackId ? [app.stackId] : []))} selected={stack} tool={tool} />
+      ) : null}
     </div>
   )
 }

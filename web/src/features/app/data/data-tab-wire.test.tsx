@@ -46,7 +46,7 @@ async function mockFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   const rewrite = rewrites.find((item) => item.method === request.method && item.path.test(url.pathname))
   if (!rewrite || !response.ok) return response
   if (rewrite.once) rewrites = rewrites.filter((item) => item !== rewrite)
-  const rewritten = rewrite.body((await response.json()) as Json)
+  const rewritten = await rewrite.body((await response.json()) as Json)
   return rewritten instanceof Response ? rewritten : Response.json(rewritten, { status: response.status })
 }
 
@@ -243,6 +243,194 @@ describe('X3: the rows refresh into an unreadable answer', () => {
     expect(pageText()).toContain(copy.common.loadFailed)
     expect(pageText()).not.toContain(dataText.noTables)
     expect(pageText()).not.toContain(SECRET)
+  })
+})
+
+describe('a rows refresh the Platform refuses', () => {
+  const refuse = (status: number) =>
+    rewrites.push({ method: 'GET', path: ROWS, once: true, body: () => Response.json({ error: { code: 'refused', message: SECRET } }, { status }) })
+  /** Nothing of the 表 stays: no grid, no Sheet, no 行を追加, no stale notice. */
+  function expectClosed() {
+    expect(container.querySelector('table')).toBeNull()
+    expect(dialog()).toBeUndefined()
+    expect(buttons().some((item) => item.textContent?.trim() === dataText.addRow)).toBe(false)
+    expect(pageText()).not.toContain('ノートPC')
+    expect(pageText()).not.toContain(refreshFailed)
+    expect(pageText()).not.toContain(SECRET)
+  }
+
+  // A 401 latches the whole session as expired (api/session-expiry.ts), so it is not undone within a test here.
+  test.each([403, 404])('%i while a row is open takes the rows and the row off the screen; a granted read shows them again', async (status) => {
+    await renderData('table=public.products&row=1')
+    expect(gridRows()).toHaveLength(12)
+    expect(dialog()?.textContent).toContain('ノートPC')
+
+    refuse(status)
+    await refreshRows()
+    expectClosed()
+    if (status === 403) expect(pageText()).toContain(dataText.forbiddenTitle)
+
+    await refreshRows()
+    expect(gridRows()).toHaveLength(12)
+    expect(pageText()).not.toContain(dataText.forbiddenTitle)
+  })
+
+  test('403 while adding a row closes the new-row Sheet, which does not come back with the grant', async () => {
+    await renderData()
+    await click(button(dataText.addRow, container))
+    expect(dialog()).toBeDefined()
+
+    refuse(403)
+    await refreshRows()
+    expectClosed()
+    expect(pageText()).toContain(dataText.forbiddenTitle)
+
+    await refreshRows()
+    expect(gridRows()).toHaveLength(12)
+    expect(dialog()).toBeUndefined()
+  })
+})
+
+/** Switches an in-memory mock (`__mock/role`, `__mock/data`) for the requests that follow. */
+async function mock(path: string, body: Json) {
+  await mockFetch(`/api/v1/__mock/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+}
+
+/** The 表 select of the toolbar (it names the current 表 and its size). */
+const tableSelect = () => [...container.querySelectorAll('[aria-label]')].find((item) => item.getAttribute('aria-label') === dataText.navLabel)
+
+const hasButton = (name: string, scope: ParentNode = document.body) =>
+  buttons(scope).some((item) => item.textContent?.trim() === name || item.getAttribute('aria-label') === name)
+
+describe('a row write the Platform refuses to the caller', () => {
+  test('reading still granted: the rows and the row leave at once, come back only from a new read, and stay read-only', async () => {
+    await renderData()
+    const sheet = await editLaptop()
+    await act(async () => { type(input('在庫', sheet), '9') })
+    await settle()
+    // Only the write is refused: the console still holds the write hint.
+    await mock('role', { role: 'Viewer' })
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    rewrites.push({ method: 'GET', path: ROWS, once: true, body: async (wire) => { await held; return wire } })
+    const reads = count('GET', ROWS)
+    await click(button(writeText.sheet.save, sheet))
+    expect(count('PATCH', ROW)).toBe(1)
+
+    // While the new read is unanswered nothing read before shows, not even from the cache: no 表 name,
+    // 表 select, search, rows or row.
+    expect(count('GET', ROWS)).toBe(reads + 1)
+    expect(container.querySelector('#data-collection-title')).toBeNull()
+    expect(container.querySelector('section[aria-labelledby="data-collection-title"]')).toBeNull()
+    expect(tableSelect()).toBeUndefined()
+    expect(container.querySelector('input[type="search"]')).toBeNull()
+    expect(container.querySelector('table')).toBeNull()
+    expect(dialog()).toBeUndefined()
+    expect(pageText()).not.toContain('ノートPC')
+    expect(rowsPages().every(([, data]) => data === undefined)).toBe(true)
+
+    await act(async () => { release() })
+    await settle()
+    expect(gridRows()).toHaveLength(12)
+    expect(container.querySelector('#data-collection-title')).not.toBeNull()
+    expect(tableSelect()).toBeDefined()
+    const reopened = dialog()!
+    expect(reopened.textContent).toContain('ノートPC')
+    expect(reopened.textContent).toContain(writeText.errors.forbidden)
+    expect(reopened.querySelector('form')).toBeNull()
+    expect(reopened.querySelector('[data-field="stock"] dd')!.textContent).toBe('8')
+    expect(hasButton(writeText.sheet.edit, reopened)).toBe(false)
+    expect(hasButton(writeText.sheet.menu, reopened)).toBe(false)
+    expect(hasButton(dataText.addRow, container)).toBe(false)
+    expect(container.textContent).toContain(writeText.errors.forbidden)
+    expect(count('PATCH', ROW)).toBe(1)
+  })
+
+  test('reading refused too: no 表, row, edit or cached value of them stays', async () => {
+    await renderData()
+    const sheet = await editLaptop()
+    await act(async () => { type(input('在庫', sheet), '9') })
+    await settle()
+    await mock('data', { mode: 'forbidden' })
+    await click(button(writeText.sheet.save, sheet))
+    expect(count('PATCH', ROW)).toBe(1)
+    expect(container.querySelector('table')).toBeNull()
+    expect(container.querySelector('#data-collection-title')).toBeNull()
+    expect(dialog()).toBeUndefined()
+    expect(hasButton(dataText.addRow, container)).toBe(false)
+    expect(pageText()).toContain(dataText.forbiddenTitle)
+    expect(pageText()).not.toContain('ノートPC')
+    expect(cachedWire()).not.toContain('ノートPC')
+  })
+
+  test('a refused new row closes its Sheet; the 表 comes back read-only', async () => {
+    await renderData()
+    await click(button(dataText.addRow, container))
+    await act(async () => {
+      type(input('商品名', dialog()!), 'ヘッドセット')
+      type(input('単価', dialog()!), '9800')
+    })
+    await settle()
+    await mock('role', { role: 'Viewer' })
+    await click(button(writeText.sheet.save, dialog()!))
+    expect(count('POST', ROWS)).toBe(1)
+    expect(dialog()).toBeUndefined()
+    expect(gridRows()).toHaveLength(12)
+    expect(hasButton(dataText.addRow, container)).toBe(false)
+    expect(container.textContent).toContain(writeText.errors.forbidden)
+  })
+})
+
+describe('the write hint withdrawn while a write is being prepared', () => {
+  const EXPLANATION = /\/applications\/[^/]+\/authority\/explanation$/
+  /** The Platform now grants reading the data but not writing it; the page reads the hint again. */
+  async function withdrawWrites() {
+    rewrites.push({ method: 'GET', path: EXPLANATION, once: false, body: (wire) => ({
+      ...wire, actions: (wire.actions as { action: string }[]).filter((entry) => entry.action !== 'project.database.data.write'),
+    }) })
+    await act(async () => { await client.refetchQueries({ queryKey: ['application-operations'] }) })
+    await settle()
+  }
+
+  test('an edit ends: the row is shown as stored, with no form, 編集 or 削除, and nothing is sent', async () => {
+    await renderData()
+    const sheet = await editLaptop()
+    await act(async () => { type(input('在庫', sheet), '9') })
+    await settle()
+    await withdrawWrites()
+    const shown = dialog()!
+    expect(shown.querySelector('form')).toBeNull()
+    expect(shown.querySelector('[data-field="stock"] dd')!.textContent).toBe('8')
+    expect(hasButton(writeText.sheet.save, shown)).toBe(false)
+    expect(hasButton(writeText.sheet.edit, shown)).toBe(false)
+    expect(hasButton(writeText.sheet.menu, shown)).toBe(false)
+    expect(count('PATCH', ROW)).toBe(0)
+  })
+
+  test('a new row being filled in is dropped with its Sheet, and 行を追加 leaves', async () => {
+    await renderData()
+    await click(button(dataText.addRow, container))
+    await act(async () => { type(input('商品名', dialog()!), 'ヘッドセット') })
+    await settle()
+    await withdrawWrites()
+    expect(dialog()).toBeUndefined()
+    expect(hasButton(dataText.addRow, container)).toBe(false)
+    expect(gridRows()).toHaveLength(12)
+    expect(count('POST', ROWS)).toBe(0)
+  })
+
+  test('a delete being confirmed closes; the row stays open, read-only, and nothing is sent', async () => {
+    await renderData('table=public.products&row=1')
+    const trigger = button(writeText.sheet.menu, dialog()!)
+    await act(async () => { trigger.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event) })
+    await settle()
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.includes(writeText.sheet.delete))!)
+    expect(hasButton(writeText.deleteDialog.confirm)).toBe(true)
+    await withdrawWrites()
+    expect(hasButton(writeText.deleteDialog.confirm)).toBe(false)
+    const shown = dialog()!
+    expect(shown.textContent).toContain('ノートPC')
+    expect(hasButton(writeText.sheet.menu, shown)).toBe(false)
+    expect(count('DELETE', ROW)).toBe(0)
   })
 })
 

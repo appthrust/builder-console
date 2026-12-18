@@ -24,7 +24,7 @@ const SHOWN = 2
 export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; projectId: string; stackId: string | undefined }) {
   const comments = useQuery(commentsQuery(app.id))
   const access = useQuery({ ...capabilitiesOptions(projectId, stackId), enabled: !!stackId })
-  const allowed = app.permissions.maintain && access.isSuccess && canImprove(access.data)
+  const allowed = app.permissions.maintain && access.isSuccess && canImprove(access.data, true)
   const { data: me } = useMe()
   const inbox = useInbox()
   const unread = inbox.items.find((item) => item.kind === 'feedback' && item.app.id === app.id)?.count ?? 0

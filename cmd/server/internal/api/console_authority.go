@@ -29,7 +29,37 @@ type authorityRoute struct {
 	detail                                                     bool
 }
 
-// These paths are the Platform operations used by the app panels and data API.
+// Platform checks the exact target and the caller's live permissions, including
+// database data policy. These operations need a Project fence and no-store, but
+// never a Console registration, Directory lookup or additional app capability.
+func platformOperation(method string, parts []string) bool {
+	read := method == http.MethodGet || method == http.MethodHead
+	switch parts[0] {
+	case "databases":
+		if len(parts) < 4 {
+			return false
+		}
+		switch parts[2] {
+		case "schema":
+			return read && parts[3] == "tables" && (len(parts) == 4 || len(parts) == 6)
+		case "tables":
+			return (len(parts) == 6 && parts[5] == "rows" && (read || method == http.MethodPost)) ||
+				(len(parts) == 7 && parts[5] == "rows" && (method == http.MethodPatch || method == http.MethodDelete))
+		}
+	case "applications":
+		if read && len(parts) == 4 && parts[2] == "authority" && parts[3] == "explanation" {
+			return true
+		}
+		return (read || method == http.MethodPut) && len(parts) == 7 &&
+			parts[2] == "branches" && parts[4] == "components" && parts[6] == "env-vars"
+	case "components":
+		return (read || method == http.MethodPut) && len(parts) == 3 && parts[2] == "env-vars"
+	case "publishes":
+		return (read || method == http.MethodPut) && len(parts) == 3 && parts[2] == "access"
+	}
+	return false
+}
+
 // Match segments, not prefixes, so unrelated resources remain pass-through.
 func consoleRoute(method, path, projectID string) authorityRoute {
 	parts := strings.Split(path, "/")
@@ -40,16 +70,25 @@ func consoleRoute(method, path, projectID string) authorityRoute {
 			return authorityRoute{}
 		}
 	}
-	if len(parts) < 6 || parts[0] != "" || parts[1] != "api" || parts[2] != "v1" || parts[3] != "projects" || parts[4] != projectID {
+	if len(parts) < 6 || parts[0] != "" || parts[1] != "api" || parts[2] != "v1" || parts[3] != "projects" {
 		return authorityRoute{}
 	}
+	project := parts[4]
 	parts = parts[5:]
+	if platformOperation(method, parts) {
+		route := authorityRoute{collection: parts[0]}
+		if project != projectID {
+			route.required = "other-project"
+		}
+		return route
+	}
+	if project != projectID {
+		return authorityRoute{}
+	}
 	read := method == http.MethodGet || method == http.MethodHead
 	if len(parts) >= 3 && parts[0] == "databases" {
 		data := len(parts) == 3 && method == http.MethodPost &&
 			(parts[2] == "sql" || parts[2] == "script" || parts[2] == "temporary-credentials")
-		data = data || (len(parts) == 6 && parts[2] == "tables" && parts[5] == "rows" && (read || method == http.MethodPost))
-		data = data || (len(parts) == 7 && parts[2] == "tables" && parts[5] == "rows" && (method == http.MethodPatch || method == http.MethodDelete))
 		data = data || (parts[2] == "changes" && ((len(parts) == 3 && (read || method == http.MethodPost)) ||
 			(len(parts) == 4 && ((read && (parts[3] == "ledger" || parts[3] == "sources" || parts[3] == "source-paths")) ||
 				(method == http.MethodPost && (parts[3] == "from-dev-workspace" || parts[3] == "source-preview")))) ||
@@ -96,6 +135,9 @@ func requireCapability(actor domain.Actor, app domain.App, required string) erro
 func WithConsoleAuthority(next http.Handler, projectID string, current func() *API) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		route := aiRoute(r.Method, r.URL.Path, projectID)
+		if route.collection == "" {
+			route = consoleRoute(r.Method, r.URL.EscapedPath(), projectID)
+		}
 		if route.collection != "" {
 			w.Header().Set("Cache-Control", "no-store")
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -106,8 +148,6 @@ func WithConsoleAuthority(next http.Handler, projectID string, current func() *A
 				writeAuthorityError(w, r, httpx.NotFound())
 				return
 			}
-		} else {
-			route = consoleRoute(r.Method, r.URL.EscapedPath(), projectID)
 		}
 		if route.required == "" {
 			next.ServeHTTP(w, r)

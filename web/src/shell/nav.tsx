@@ -1,5 +1,6 @@
 // Left navigation (ux-design §7.1; role-based-views §6.1): the user view has
-// ホーム / ディレクトリ / ヘルプ only. The maker view adds 自分のアプリ, 作りかけ,
+// ホーム / 自分のアプリ / ディレクトリ / ヘルプ only (自分のアプリ also holds work given
+// on a Platform app the person does not maintain). The maker view adds 作りかけ,
 // the group tree under 組織のアプリ, 組織と人 and the console admin item, with
 // badges from `useInbox`. `RailNav` is the folded form: the fixed items as icons
 // with their names as tooltips, badges reduced to a dot; the group tree needs the full width.
@@ -65,6 +66,7 @@ function UserRailNav() {
   return (
     <nav aria-label={copy.nav.label} className="flex flex-col items-center gap-px px-2 py-2">
       {railItem(paths.home, copy.nav.home, <House aria-hidden />)}
+      {railItem(paths.mine(), copy.nav.mine, <UserRound aria-hidden />)}
       {railItem(paths.directory, copy.nav.directory, <Globe aria-hidden />)}
       <hr className="my-2 w-6 border-stone-200" />
       {railItem(paths.help, copy.nav.help, <CircleHelp aria-hidden />)}
@@ -104,6 +106,10 @@ function UserNav() {
       <HrefLink href={paths.home} className={itemClasses}>
         <House aria-hidden />
         {copy.nav.home}
+      </HrefLink>
+      <HrefLink href={paths.mine()} className={itemClasses}>
+        <UserRound aria-hidden />
+        {copy.nav.mine}
       </HrefLink>
       <HrefLink href={paths.directory} className={itemClasses}>
         <Globe aria-hidden />

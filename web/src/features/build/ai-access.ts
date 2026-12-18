@@ -5,7 +5,6 @@ const ja = {
   checkFailed: 'AI 開発の権限を確認できません。もう一度お試しください。',
   cannotCreate: 'AI でアプリを作るには、プロジェクトのアプリ作成権限が必要です。',
   platform: 'このアプリの開発権限がありません。プロジェクトの管理者にご相談ください。',
-  console: 'AI で直すには、このアプリの担当者への登録が必要です。',
   proposal: 'このアプリへの提案には、プロジェクトの開発権限が必要です。',
   unpublished: '未公開',
   privateBuild: 'アプリは未公開です。プレビューで確認できます。追加の変更は「AIで直す」から提案してください。',
@@ -24,7 +23,6 @@ const en: typeof ja = {
   checkFailed: 'Could not check access to AI development. Please try again.',
   cannotCreate: 'Creating an app with AI requires permission to create apps in this project.',
   platform: 'You need development access to this app. Contact a project administrator.',
-  console: 'Ask to be added as a maintainer of this app to improve it with AI.',
   proposal: 'Proposing changes to this app requires development access to the project.',
   unpublished: 'Unpublished',
   privateBuild: 'The app is unpublished. Check the preview, then use Improve with AI to propose further changes.',
@@ -41,7 +39,11 @@ const en: typeof ja = {
 }
 export const aiText = localized({ ja, en })
 
-/** A hint for a Console maintainer. The server chooses and rechecks the route, including for existing drafts. */
-export function canImprove(capabilities: DraftCapabilities | undefined) {
-  return !!capabilities && (capabilities.canImprove || capabilities.canProposeLegacy)
+/**
+ * A hint only; the server chooses and rechecks the route, including for existing drafts. `canImprove` is the
+ * Platform's answer for this exact stack and needs no Console role. The legacy Project route counts only where
+ * the Console still offers a conventional contribution (`legacy`: the caller maintains or may propose to the app).
+ */
+export function canImprove(capabilities: DraftCapabilities | undefined, legacy: boolean) {
+  return !!capabilities && (capabilities.canProposeLegacy ? legacy : capabilities.canImprove)
 }

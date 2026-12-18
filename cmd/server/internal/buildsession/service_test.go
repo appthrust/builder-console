@@ -231,6 +231,14 @@ type serviceFixture struct {
 	a   domain.BuildAggregate
 }
 
+func (f *serviceFixture) resolve(t *testing.T, c Caller) (string, error) {
+	t.Helper()
+	return f.s.Resolve(t.Context(), c.Access.Scope, c.Authorization, "draft", func() ([]string, error) {
+		require.False(t, f.db.open, "Directory lookup inside Store.Do")
+		return c.Access.GroupIDs, nil
+	})
+}
+
 func newServiceFixture(t *testing.T) *serviceFixture {
 	db, _ := testutil.Database(t, store.Open)
 	checked := &checkedDatabase{Store: db}
@@ -460,9 +468,9 @@ func TestMissingCapabilitiesRetainAttributionAndCloseOffer(t *testing.T) {
 	require.Empty(t, f.p.workspace.ID)
 	require.Empty(t, f.p.turns)
 	require.False(t, f.s.Offered(t.Context(), f.c.Access.Scope))
-	id, err := f.s.Resolve(t.Context(), f.c, "draft")
+	id, err := f.resolve(t, f.c)
 	require.NoError(t, err)
-	require.Equal(t, f.a.Session.ID, id.SessionID)
+	require.Equal(t, f.a.Session.ID, id)
 	for _, call := range f.p.calls {
 		require.NotContains(t, call.kind, "delete")
 	}

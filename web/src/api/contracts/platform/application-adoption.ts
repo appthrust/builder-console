@@ -1,8 +1,8 @@
 // First-manager adoption (application-adoption 03 §5) read with the published
 // Platform contract (`@appthrust/api-schema` 0.1.10): coverage, the binding
-// create and its read-back, identity lookups, Platform groups and an
-// Application's use-plane role bindings. A value outside the published contract
-// (a new candidate strength, say) is refused, never read as something known.
+// create and its read-back, identity lookups and Platform groups. A value
+// outside the published contract (a new candidate strength, say) is refused,
+// never read as something known.
 // A create answer is a success only when it is the binding asked for.
 import { platformApiRouter as routes } from '@appthrust/api-schema/platform-api-router'
 import { platformContract } from '../define'
@@ -49,9 +49,4 @@ export const resolveIdentityProfilesContract = platformContract({
 export const listPlatformGroupsContract = platformContract({
   operationId: 'platformApiListGroups', method: 'GET', routeTemplate: '/api/v1/groups',
   successStatuses: [200], reader: published(routes.platformApiListGroups['~orpc'].outputSchema),
-})
-
-export const listUseRoleBindingsContract = platformContract({
-  operationId: 'platformApiListApplicationRoleBindings', method: 'GET', routeTemplate: '/api/v1/projects/{projectId}/applications/{app}/role-bindings',
-  successStatuses: [200], reader: published(routes.platformApiListApplicationRoleBindings['~orpc'].outputSchema),
 })

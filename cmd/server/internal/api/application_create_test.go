@@ -53,7 +53,9 @@ func TestApplicationCreatorProposesOnlyWithinContributionScope(t *testing.T) {
 	app := createRequestTestApp(h, group, "Quotes")
 	path := "/apps/" + app.ID
 	call[domain.App](h, "editor", "POST", path+"/bind", map[string]string{"stackId": "quotes", "appName": "quotes"}, 200)
-	ai := &aiPlatform{scoped: true}
+	// Project authority selects the legacy contribution path even when the
+	// caller also has scoped improvement authority.
+	ai := &aiPlatform{legacy: true, scoped: true}
 	installAIPlatform(t, h.server.Config.Handler.(*API), ai)
 	proxy := WithConsoleAuthority(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var draft struct{ Reviewers []string }
@@ -74,9 +76,7 @@ func TestApplicationCreatorProposesOnlyWithinContributionScope(t *testing.T) {
 	}, 200)
 	propose(403) // Visible, but not in the app's group.
 	h.setMember(group.ID, h.directory.person("builder").ID, "member")
-	propose(403) // Console Propose and Platform scoped access, but not Maintain.
-	ai.legacy = true
-	propose(201) // An existing Project grant still permits a legacy proposal.
+	propose(201) // Group contributions do not require Maintain.
 	call[domain.App](h, "editor", "PATCH", path, map[string]any{"contribution": domain.ContributionPolicy{Scope: "off"}}, 200)
 	propose(403)
 	call[domain.App](h, "editor", "PATCH", path, map[string]any{

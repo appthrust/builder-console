@@ -103,11 +103,6 @@ func TestConsoleAuthorityDecisions(t *testing.T) {
 
 func TestConsoleAuthorityRoutes(t *testing.T) {
 	for _, tc := range []struct{ method, path, permission string }{
-		{"GET", "databases/db/tables/public/table/rows", "data"},
-		{"HEAD", "databases/db/tables/public/table/rows", "data"},
-		{"POST", "databases/db/tables/public/table/rows", "data"},
-		{"PATCH", "databases/db/tables/public/table/rows/key%2Fvalue", "data"},
-		{"DELETE", "databases/db/tables/public/table/rows/key", "data"},
 		{"POST", "databases/db/sql", "data"},
 		{"POST", "databases/db/script", "data"},
 		{"POST", "databases/db/temporary-credentials", "data"},
@@ -140,6 +135,102 @@ func TestConsoleAuthorityRoutes(t *testing.T) {
 	require.Empty(t, consoleRoute("POST", "/api/v1/projects/other/databases/db/sql", "pj-test").required)
 }
 
+func TestConsoleAuthorityPlatformOperations(t *testing.T) {
+	const (
+		rows   = "databases/quotes-db/tables/public/quotes/rows"
+		env    = "applications/quotes/branches/production/components/quotes-web/env-vars"
+		access = "publishes/quotes-public/access"
+		denied = `{"error":{"code":"forbidden","message":"Platform refused this operation"}}`
+	)
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "databases/quotes-db/schema/tables?branch=preview", "", 200},
+		{"GET", "databases/quotes-db/schema/tables/public/quotes", "", 200},
+		{"GET", rows + "?limit=10&orderBy=quoted%20at", "", 200},
+		{"HEAD", rows, "", 200},
+		{"POST", rows, `{"values": {"title":"Quote"}}`, 201},
+		{"PATCH", rows + "/key%2Fvalue", `{"values": {"title":"Changed"}}`, 200},
+		{"DELETE", rows + "/key%2Fvalue", "", 200},
+		{"GET", env, "", 200},
+		{"PUT", env, `{"variables":[{"key":"APP_TITLE","value":"Quotes","sensitive":false}]}`, 202},
+		{"GET", "components/quotes-web/env-vars", "", 200},
+		{"PUT", "components/quotes-web/env-vars", `{"variables":[]}`, 202},
+		{"GET", access, "", 200},
+		{"PUT", access, `{"mode":"Authenticated"}`, 200},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			read := tc.method == "GET" || tc.method == "HEAD"
+			granted := "Bearer " + token("viewer")
+			var calls, writes int
+			var sent http.Header
+			platform := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				require.Equal(t, tc.method, r.Method)
+				require.Equal(t, "/api/v1/projects/pj-test/"+tc.path, r.URL.RequestURI())
+				require.Equal(t, sent, r.Header)
+				body, err := io.ReadAll(r.Body)
+				require.NoError(t, err)
+				require.Equal(t, tc.body, string(body))
+				if r.Header.Get("Authorization") != granted {
+					w.WriteHeader(http.StatusForbidden)
+					if r.Method != "HEAD" {
+						_, _ = io.WriteString(w, denied)
+					}
+					return
+				}
+				if !read {
+					writes++
+				}
+				w.Header().Set("ETag", `"live"`)
+				w.WriteHeader(tc.status)
+			})
+			proxy := WithConsoleAuthority(platform, "pj-test", func() *API {
+				t.Fatal("Platform operation consulted Console authority")
+				return nil
+			})
+			request := func(project, actor string, want int) {
+				t.Helper()
+				r := httptest.NewRequest(tc.method, "/api/v1/projects/"+project+"/"+tc.path, bytes.NewBufferString(tc.body))
+				r.Header.Set("Authorization", "Bearer "+token(actor))
+				r.Header.Set("Accept", "application/json")
+				if !read {
+					r.Header.Set("Content-Type", "application/json")
+					r.Header.Set("Idempotency-Key", "operation-key")
+					r.Header.Set("If-Match", `"revision-1"`)
+				}
+				sent = r.Header.Clone()
+				if read {
+					r.Header.Set("If-None-Match", `"stale"`)
+					r.Header.Set("If-Modified-Since", "Wed, 21 Oct 2015 07:28:00 GMT")
+				}
+				before := writes
+				w := httptest.NewRecorder()
+				proxy.ServeHTTP(w, r)
+				require.Equal(t, want, w.Code, w.Body.String())
+				require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+				if want == tc.status {
+					require.Equal(t, `"live"`, w.Header().Get("ETag"))
+					if !read {
+						before++
+					}
+				} else if want == http.StatusForbidden && tc.method != "HEAD" {
+					require.Equal(t, denied, w.Body.String())
+				}
+				require.Equal(t, before, writes)
+			}
+			request("other", "viewer", http.StatusNotFound)
+			require.Zero(t, calls)
+			request("pj-test", "viewer", tc.status)
+			request("pj-test", "admin", http.StatusForbidden)
+			granted = "" // Same caller, target and mutation key after loss of Platform authority.
+			request("pj-test", "viewer", http.StatusForbidden)
+			require.Equal(t, 3, calls)
+		})
+	}
+}
+
 func TestConsoleAuthorityUnmatchedPassthrough(t *testing.T) {
 	for _, tc := range []struct{ method, path, body string }{
 		{"GET", "/api/v1/projects/pj-test/applications", ""},
@@ -169,7 +260,7 @@ func TestConsoleAuthorityUnavailable(t *testing.T) {
 	proxy := WithConsoleAuthority(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("gated request forwarded without the store")
 	}), "pj-test", func() *API { return nil })
-	for _, path := range []string{"databases/db/tables/public/table/rows", "components/web/logs"} {
+	for _, path := range []string{"databases/db/changes", "components/web/logs"} {
 		w := httptest.NewRecorder()
 		proxy.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/projects/pj-test/"+path, nil))
 		require.Equal(t, 503, w.Code)
@@ -197,13 +288,30 @@ func TestConsoleAuthorityResources(t *testing.T) {
 	client, err := buildsession.NewClient(upstream.URL, "pj-test", nil)
 	require.NoError(t, err)
 	a.ConfigureConsoleAuthority(client)
+	check := func(t *testing.T, person, method, path string, status int) {
+		t.Helper()
+		forwarded := false
+		proxy := WithConsoleAuthority(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { forwarded = true; w.WriteHeader(204) }), "pj-test", func() *API { return a })
+		r := httptest.NewRequest(method, "/api/v1/projects/pj-test/"+path, nil)
+		r.Header.Set("Authorization", "Bearer "+token(person))
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, r)
+		require.Equal(t, status, w.Code, "%s %s: %s", person, path, w.Body.String())
+		require.Equal(t, status == 204, forwarded)
+	}
 	for _, tc := range []struct {
 		person, method, path string
 		status               int
 	}{
-		{"viewer", "GET", "databases/quotes-db/tables/public/quotes/rows", 403},
+		{"viewer", "GET", "databases/quotes-db/tables/public/quotes/rows", 204},
 		{"editor", "GET", "databases/quotes-db/tables/public/quotes/rows", 204},
+		{"viewer", "POST", "databases/quotes-db/sql", 403},
+		{"editor", "POST", "databases/quotes-db/sql", 204},
+		{"viewer", "POST", "databases/quotes-db/script", 403},
+		{"viewer", "POST", "databases/quotes-db/temporary-credentials", 403},
+		{"viewer", "GET", "databases/quotes-db/changes", 403},
 		{"viewer", "GET", "components/quotes-web/logs", 403},
+		{"editor", "GET", "components/quotes-web/logs", 204},
 		{"editor", "POST", "applications/quotes/branches/production/components/quotes-web/rollback", 204},
 		{"viewer", "POST", "applications/quotes/branches/production/components/quotes-web/rollback", 403},
 		{"editor", "POST", "applications/wrong/branches/production/components/quotes-web/rollback", 403},
@@ -211,14 +319,7 @@ func TestConsoleAuthorityResources(t *testing.T) {
 		{"admin", "POST", "databases/unowned/sql", 204},
 	} {
 		t.Run(tc.person+tc.path, func(t *testing.T) {
-			forwarded := false
-			proxy := WithConsoleAuthority(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { forwarded = true; w.WriteHeader(204) }), "pj-test", func() *API { return a })
-			r := httptest.NewRequest(tc.method, "/api/v1/projects/pj-test/"+tc.path, nil)
-			r.Header.Set("Authorization", "Bearer "+token(tc.person))
-			w := httptest.NewRecorder()
-			proxy.ServeHTTP(w, r)
-			require.Equal(t, tc.status, w.Code, w.Body.String())
-			require.Equal(t, tc.status == 204, forwarded)
+			check(t, tc.person, tc.method, tc.path, tc.status)
 		})
 	}
 	before := calls.Load()
@@ -230,6 +331,12 @@ func TestConsoleAuthorityResources(t *testing.T) {
 		return nil
 	}))
 	require.Equal(t, before+1, calls.Load(), "same target resolves once in a request")
+
+	call[domain.App](h, "editor", "PATCH", "/apps/"+app.ID, map[string]any{"ownerIds": []string{h.directory.person("viewer").ID}}, 200)
+	check(t, "editor", "POST", "databases/quotes-db/sql", 403)
+	check(t, "editor", "GET", "components/quotes-web/logs", 403)
+	check(t, "editor", "POST", "applications/quotes/branches/production/components/quotes-web/rollback", 403)
+	check(t, "editor", "GET", "databases/quotes-db/tables/public/quotes/rows", 204)
 }
 
 func TestConsoleAuthorityStackClient(t *testing.T) {

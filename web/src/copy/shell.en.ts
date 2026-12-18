@@ -89,8 +89,8 @@ export const shellEn: typeof shell = {
   },
   mine: {
     title: 'My apps',
-    lead: 'Apps you look after.',
-    empty: 'You are not responsible for any apps yet.',
+    lead: 'Apps you look after in the Console.',
+    empty: 'No Console listings are assigned to you.',
     emptyAction: 'Create your first app',
   },
   directory: {

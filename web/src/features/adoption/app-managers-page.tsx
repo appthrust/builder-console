@@ -1,17 +1,16 @@
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Boxes, CheckCircle2, Loader2, RotateCw, UserPlus } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { assignFirstAdmin } from '../../api/application-adoption'
 import { platformStatus } from '../../api/application-iam'
 import { platformErrorEnvelope } from '../../api/platform-error'
-import { appUseRolesQuery, authorityBindingsQuery, coverageQuery, identityProfilesQuery } from '../../api/queries/application-adoption'
+import { authorityBindingsQuery, coverageQuery, identityProfilesQuery } from '../../api/queries/application-adoption'
 import { appsQuery, useGroups, useMe } from '../../api/queries/console'
 import { confirmsAdoption, joinCoverage, needsManager, rowName, suggestionFor, type AdoptionRow } from '../../model/application-adoption'
 import type { PlatformUser } from '../../model/contracts/adoption'
 import { ActionError, Button, Card, ConfirmDialog, EmptyState, LoadFailed, Notice, PageHeader, Skeleton, StatusPill, cn, useDocumentTitle } from '../../ui'
 import { AssignDialog, type AssignChoice } from './assign-dialog'
 import { text } from './copy'
-import { UseRolesNotice } from './use-roles-notice'
 
 /** A row's last write, as the Platform answered it; the management state itself is always the re-read coverage. */
 type Outcome =
@@ -60,8 +59,6 @@ function Adoption({ projectId }: { projectId: string }) {
   // The reviewed batch, frozen when the confirmation opens: a later read never changes what is sent.
   const [review, setReview] = useState<readonly Planned[]>()
   const bulkButton = useRef<HTMLButtonElement>(null)
-  // H4 for every reviewed app: confirming waits until each app's use plane has answered.
-  const reviewRoles = useQueries({ queries: (review ?? []).map(({ row }) => appUseRolesQuery(projectId, row.application)) })
 
   const rows = useMemo(
     () => (coverage.data ? joinCoverage(coverage.data, apps.data ?? [], groups) : []),
@@ -260,7 +257,6 @@ function Adoption({ projectId }: { projectId: string }) {
 
       {assigning ? (
         <AssignDialog
-          projectId={projectId}
           row={assigning}
           coverageReading={coverage.isFetching}
           userName={userName}
@@ -274,16 +270,16 @@ function Adoption({ projectId }: { projectId: string }) {
         returnFocusRef={bulkButton}
         title={text.bulk.title}
         confirmLabel={text.bulk.confirm(review?.length ?? 0)}
-        disabled={coverage.isFetching || reviewRoles.some((read) => read.isPending)}
+        disabled={coverage.isFetching}
         onConfirm={() => { if (review) void assignAll(review) }}
         body={
           <div className="space-y-3">
             <p>{text.bulk.body}</p>
+            <p data-testid="adoption-usage-separate" className="text-xs text-stone-500">{text.usageNote}</p>
             <ul data-testid="adoption-bulk-list" className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-stone-200 bg-stone-50 px-3 py-2">
-              {review?.map(({ row, label }, index) => (
-                <li key={row.application} className="space-y-0.5 text-sm text-stone-800">
+              {review?.map(({ row, label }) => (
+                <li key={row.application} className="text-sm text-stone-800">
                   <p data-testid="adoption-bulk-pair">{text.bulk.pair(rowName(row), label)}</p>
-                  {reviewRoles[index] ? <UseRolesNotice read={reviewRoles[index]} compact /> : null}
                 </li>
               ))}
             </ul>

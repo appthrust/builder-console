@@ -9,6 +9,9 @@ export type AppDataSearch = { table?: string; q?: string; row?: string }
 
 export type NewAppSearch = { group?: string; resume?: string; template?: string; intent?: string }
 
+/** 自分のアプリ: `stack` = the Platform stack whose operations are open below the list, with its データ deep link. */
+export type MineSearch = { status?: 'problem'; stack?: string; tool?: 'settings' | 'data' } & AppDataSearch
+
 function withSearch(path: string, values: Record<string, string | undefined>): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(values)) {
@@ -22,7 +25,7 @@ const encodePath = (path: string) => path.split('/').filter(Boolean).map(encodeU
 export const paths = {
   home: '/',
   search: (q: string) => (q ? `/?${new URLSearchParams({ q })}` : '/'),
-  mine: ({ status }: { status?: 'problem' } = {}) => withSearch('/mine', { status }),
+  mine: ({ status, stack, tool, table, q, row }: MineSearch = {}) => withSearch('/mine', { status, stack, tool, table, q, row }),
   drafts: () => '/-/drafts',
   directory: '/company',
   directorySearch: (q: string) => withSearch('/company', { q }),

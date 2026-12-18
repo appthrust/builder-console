@@ -3,7 +3,7 @@
   "info": {
     "title": "Builder Console built-in app API",
     "version": "1.0.0",
-    "description": "Viewer-authorized app catalog and Console role-based views. App permissions are derived for the caller. Personal entries default to private sharing and contributions off. Group entries default to group sharing and contributions. Changing department does not transfer maintenance rights. The inbox contains pending access requests and unseen feedback from other people on maintained apps, with zero counts omitted, ordered by kind (accessRequest, feedback) then latest activity descending. Same-origin Platform data, logs, rollback and improvement creation also enforce Console authority."
+    "description": "Viewer-authorized app catalog and Console role-based views. App permissions are derived for the caller. Personal entries default to private sharing and contributions off. Group entries default to group sharing and contributions. Changing department does not transfer maintenance rights. The inbox contains pending access requests and unseen feedback from other people on maintained apps, with zero counts omitted, ordered by kind (accessRequest, feedback) then latest activity descending. Platform authorizes scoped improvements, environment settings, database tables and rows for the caller independently of Console maintenance. Logs, rollback and legacy proposals also enforce Console authority."
   },
   "x-appthrust-definition": "builder-console",
   "servers": [
@@ -215,7 +215,7 @@
           "comment": {"type": "boolean"},
           "propose": {"type": "boolean"},
           "maintain": {"type": "boolean"},
-          "data": {"type": "boolean", "description": "Interim policy equals maintain; remains a separate capability"}
+          "data": {"type": "boolean", "description": "Console-side prerequisite for restricted workflows such as scripts and temporary credentials. Not a grant to read or write Platform tables or rows."}
         }
       },
       "AppPatch": {

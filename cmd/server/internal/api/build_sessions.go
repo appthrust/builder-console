@@ -11,6 +11,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/appthrust/appserver-go/appserver/httpx"
+	"github.com/appthrust/appserver-go/appserver/link"
 	"github.com/appthrust/appserver-go/appserver/requestlog"
 	"github.com/appthrust/builder-console/cmd/server/internal/buildsession"
 	"github.com/appthrust/builder-console/cmd/server/internal/conversation/prompts"
@@ -77,40 +79,49 @@ func authenticatedIssuer(authorization string) (string, error) {
 	}
 	return claims.Issuer, nil
 }
-func (a *API) buildCaller(s *request) (buildsession.Caller, error) {
-	return a.buildCallerAccess(s, true)
-}
-func (a *API) buildCallerAccess(s *request, authorize bool) (buildsession.Caller, error) {
+func (a *API) buildScope(s *request) (domain.BuildScope, error) {
 	if a.builds == nil || a.installationID == "" {
-		return buildsession.Caller{}, httpx.Fail(503, "service_unavailable", "Conversation service is not available")
+		return domain.BuildScope{}, httpx.Fail(503, "service_unavailable", "Conversation service is not available")
 	}
 	issuer, err := authenticatedIssuer(s.bearer)
 	if err != nil {
+		return domain.BuildScope{}, err
+	}
+	return domain.BuildScope{InstallationID: a.installationID, ProjectID: a.platform.ProjectID, OwnerIssuer: issuer, OwnerSubject: s.claims.Principal.Subject}, nil
+}
+func (a *API) buildCaller(s *request) (buildsession.Caller, error) {
+	scope, err := a.buildScope(s)
+	if err != nil {
 		return buildsession.Caller{}, err
 	}
-	caller := buildsession.Caller{Access: store.BuildAccess{Scope: domain.BuildScope{InstallationID: a.installationID, ProjectID: a.platform.ProjectID, OwnerIssuer: issuer, OwnerSubject: s.claims.Principal.Subject}, GroupIDs: s.effectiveGroupIDs}, PersonID: s.person.ID, Authorization: s.bearer}
-	if authorize {
-		write := s.r.Method != http.MethodGet && s.r.Method != http.MethodHead
-		if err := a.builds.Platform.AuthorizeLegacy(s.r.Context(), s.bearer, write); err != nil {
+	caller := buildsession.Caller{Access: store.BuildAccess{Scope: scope, GroupIDs: s.effectiveGroupIDs}, PersonID: s.person.ID, Authorization: s.bearer}
+	write := s.r.Method != http.MethodGet && s.r.Method != http.MethodHead
+	if err := a.builds.Platform.AuthorizeLegacy(s.r.Context(), s.bearer, write); err != nil {
+		return caller, err
+	}
+	// Read checks its own live draft, even for archived sessions. Check
+	// paths that can return a frozen receipt, a shared in-flight turn or
+	// a local revision before any of them can use the stored contents.
+	if s.r.PathValue("id") != "" && (write || s.r.PathValue("turnId") != "" || s.r.PathValue("revision") != "") {
+		id, err := buildID(s, "id")
+		if err != nil {
 			return caller, err
 		}
-		// Read checks its own live draft, even for archived sessions. Check
-		// paths that can return a frozen receipt, a shared in-flight turn or
-		// a local revision before any of them can use the stored contents.
-		if s.r.PathValue("id") != "" && (write || s.r.PathValue("turnId") != "" || s.r.PathValue("revision") != "") {
-			id, err := buildID(s, "id")
-			if err != nil {
-				return caller, err
-			}
-			if err := a.builds.AuthorizeSession(s.r.Context(), caller, id, write); err != nil {
-				return caller, err
-			}
+		if err := a.builds.AuthorizeSession(s.r.Context(), caller, id, write); err != nil {
+			return caller, err
 		}
 	}
 	return caller, nil
 }
+
+const buildSessionsPath = "/api/console/v1/build-sessions"
+
+func buildResolveRequest(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == buildSessionsPath+"/resolve"
+}
+
 func (a *API) registerBuildSessions() {
-	const base = "/api/console/v1/build-sessions"
+	const base = buildSessionsPath
 	for _, route := range []struct {
 		pattern string
 		handler endpoint
@@ -565,25 +576,33 @@ func (a *API) listBuildSessions(s *request) (any, int, error) {
 	return result, 200, nil
 }
 func (a *API) resolveBuildSession(s *request) (any, int, error) {
-	c, err := a.buildCallerAccess(s, false)
+	scope, err := a.buildScope(s)
 	if err != nil {
 		return nil, 0, err
 	}
-	draft := s.r.URL.Query().Get("draftId")
-	if strings.TrimSpace(draft) == "" || len(draft) > 512 {
+	query, err := url.ParseQuery(s.r.URL.RawQuery)
+	draft := query.Get("draftId")
+	if err != nil || len(query) != 1 || len(query["draftId"]) != 1 || strings.TrimSpace(draft) == "" || len(draft) > 512 {
 		return nil, 0, httpx.Fail(400, "invalid_argument", "draftId is required")
 	}
-	resolved, err := a.builds.Resolve(s.r.Context(), c, draft)
+	ctx := s.r.Context()
+	groups := func() ([]string, error) {
+		if a.links == nil {
+			return nil, directoryError(link.ErrUnavailable)
+		}
+		var ids []string
+		err := a.withResolvedRequest(ctx, s.claims, s.bearer, false, false, true, func(state *request) error {
+			ids = state.effectiveGroupIDs
+			return nil
+		})
+		return ids, err
+	}
+	id, err := a.builds.Resolve(ctx, scope, s.bearer, draft, groups)
 	if err != nil {
 		return nil, 0, err
 	}
-	if resolved.ImprovementStackID != "" {
-		if err := a.requireImprovement(s.r.Context(), s.claims, s.bearer, resolved.ImprovementStackID, true); err != nil {
-			return nil, 0, err
-		}
-	}
-	if resolved.SessionID != "" {
-		return BuildResolve{Engine: "console-v1", SessionID: &resolved.SessionID}, 200, nil
+	if id != "" {
+		return BuildResolve{Engine: "console-v1", SessionID: &id}, 200, nil
 	}
 	return BuildResolve{Engine: "platform-v1", DraftID: &draft}, 200, nil
 }

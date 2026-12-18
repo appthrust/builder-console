@@ -305,12 +305,27 @@ of `go test ./cmd/server/... -count=1`, rather than excluding startup tests.
 
 ## AI development access
 
-Install the Platform version that enforces scoped drafts before this Console.
+Upgrade Platform before this Console. It must support scoped-only improvement
+admission and discover eligible Application reviewers. Older versions refuse
+the new scoped request rather than create a legacy draft.
 Keep that version in place even when pausing new drafts. Creating a scoped
-draft uses the Platform conversation engine. Improving an existing app requires
-both Console maintenance access and Platform development access to that app.
-Changing the Console assignment does not change the Platform grant. An Editor
-with proposal access can still use the existing proposal flow.
+draft uses the Platform conversation engine. Platform authorizes scoped
+improvements, environment changes and database tables and rows on the target
+application for the signed-in person. Database access also depends on the
+database's own policy. The Console uses the caller's Application authority
+explanation and draft capabilities to show available operations, not to
+authorize a write. An Editor with proposal access can still use the existing
+proposal flow.
+
+An application developer need not manage its Console listing or have access
+to the running app. Changing the developer assignment does not change sharing,
+business roles or ownership of earlier conversations. Console maintainers
+still manage the listing, sharing, comments and contribution settings. Console
+maintenance alone does not authorize development or database access.
+
+For an app outside your listings, go to **My apps**, select the application
+and open the operation you need. Selecting it does not open its database,
+read its environment variables or change its visibility.
 
 When access is revoked the author can stop an active run without opening its
 contents. Reviewers must reopen a diff if either the proposal or the target

@@ -7,7 +7,6 @@ import {
   createAuthorityBindingContract,
   listAuthorityBindingsContract,
   listPlatformGroupsContract,
-  listUseRoleBindingsContract,
   resolveIdentityProfilesContract,
   searchIdentitiesContract,
 } from './contracts/platform/application-adoption'
@@ -24,9 +23,6 @@ export const resolveIdentityProfiles = (users: readonly PlatformUser[]) =>
   apiGateway.platform(resolveIdentityProfilesContract, { users: users.map(({ issuer, subject }) => ({ issuer, subject })) })
 
 export const platformGroups = () => apiGateway.platform(listPlatformGroupsContract, undefined)
-
-/** The Application's use-plane role bindings (access:manage; a Project manager always holds it). */
-export const applicationUseRoles = (projectId: string, app: string) => apiGateway.platform(listUseRoleBindingsContract, { projectId, app })
 
 /** The first Admin of one Application, bound to the UID the administrator saw (412 when it was re-created). */
 export function assignFirstAdmin(projectId: string, target: { application: string; applicationUid: string }, subject: BindingSubject) {

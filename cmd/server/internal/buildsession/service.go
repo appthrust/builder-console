@@ -145,52 +145,70 @@ func (s *Service) Revision(ctx context.Context, c Caller, id string, n int64) (d
 	return r, err
 }
 
-// Resolution keeps Platform-only drafts distinct from inaccessible local
-// bindings. ImprovementStackID is never read from the browser.
-type Resolution struct {
-	SessionID          string
-	ImprovementStackID string
-}
-
-func (s *Service) Resolve(ctx context.Context, c Caller, draft string) (Resolution, error) {
-	var binding store.BuildDraftBinding
-	err := s.DB.Do(ctx, false, func(tx *store.Tx) error {
-		var err error
-		binding, err = tx.ResolveBuildDraftBinding(c.Access, draft)
-		return err
-	})
+// Resolve returns a Console session ID, or an empty ID for a Platform draft.
+// Probe without groups first: a bound draft must pass the fresh Directory
+// check before any Platform read. Never downgrade a failed or lost binding.
+func (s *Service) Resolve(ctx context.Context, scope domain.BuildScope, bearer, draft string, groups func() ([]string, error)) (string, error) {
+	lookup := func(ids []string) (store.BuildDraftBinding, error) {
+		var binding store.BuildDraftBinding
+		err := s.DB.Do(ctx, false, func(tx *store.Tx) error {
+			var err error
+			binding, err = tx.ResolveBuildDraftBinding(store.BuildAccess{Scope: scope, GroupIDs: ids}, draft)
+			return err
+		})
+		return binding, err
+	}
+	binding, err := lookup(nil)
 	if err != nil {
-		return Resolution{}, err
+		return "", err
 	}
-	if binding.State == store.BuildDraftInaccessible {
-		return Resolution{}, failure(404, "not_found")
+	if binding.State != store.BuildDraftUnbound {
+		ids, err := groups()
+		if err != nil {
+			return "", err
+		}
+		binding, err = lookup(ids)
+		if err != nil {
+			return "", err
+		}
+		if binding.State != store.BuildDraftSession {
+			return "", failure(404, "not_found")
+		}
 	}
-	d, err := s.Platform.GetDraft(ctx, c.Authorization, draft)
+	d, err := s.Platform.GetDraft(ctx, bearer, draft)
 	if err != nil {
-		return Resolution{}, draftAccessError(err, false)
+		return "", draftAccessError(err, false)
 	}
-	scope := c.Access.Scope
 	if d.ID != draft || d.ProjectID != scope.ProjectID || d.OwnerIdentity.Issuer != scope.OwnerIssuer || d.OwnerIdentity.Subject != scope.OwnerSubject {
-		return Resolution{}, failure(404, "not_found")
+		return "", failure(404, "not_found")
 	}
 	if d.ScopedAI {
 		if binding.State == store.BuildDraftSession {
-			return Resolution{}, failure(404, "not_found")
+			return "", failure(404, "not_found")
 		}
 		switch d.Kind {
-		case "creation":
-			return Resolution{}, nil
 		case "improvement":
-			if d.CreatedStackID != "" {
-				return Resolution{ImprovementStackID: d.CreatedStackID}, nil
+			if !ValidStackID(d.CreatedStackID) {
+				return "", failure(503, "service_unavailable")
 			}
+			return "", nil
+		case "creation":
+		default:
+			return "", failure(503, "service_unavailable")
 		}
-		return Resolution{}, failure(503, "service_unavailable")
 	}
-	if err = s.Platform.AuthorizeLegacy(ctx, c.Authorization, false); err != nil {
-		return Resolution{}, err
+	// Only unbound scoped improvements are independent of Directory.
+	if binding.State == store.BuildDraftUnbound {
+		if _, err := groups(); err != nil {
+			return "", err
+		}
 	}
-	return Resolution{SessionID: binding.SessionID}, nil
+	if !d.ScopedAI {
+		if err := s.Platform.AuthorizeLegacy(ctx, bearer, false); err != nil {
+			return "", err
+		}
+	}
+	return binding.SessionID, nil
 }
 
 func initialSpec(intent string) string {

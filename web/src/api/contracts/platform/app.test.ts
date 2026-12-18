@@ -52,8 +52,14 @@ const logs = { clusterId: 'mock', namespace: 'commerce', service: 'mitsumori-web
 describe('applications (platformApiListApplications)', () => {
   test('wire variants', () => {
     assertWireContractCases(listApplicationsContract, [
-      { name: 'the marshalled list', variant: 'present', path: '/data', wire: { data: [application] }, expect: { accept: true, value: [{ id: 'mitsumori', name: 'mitsumori', defaultBranchId: 'production', sourceId: 'mitsumori', sourceKind: { kind: 'known', value: 'applicationStack' }, status: {} }] } },
-      { name: 'an empty project is an empty list', variant: 'empty', path: '/data', wire: { data: [] }, expect: { accept: true, value: [] } },
+      { name: 'a page keeps only the continuation from meta', variant: 'present', path: '/meta/nextCursor', wire: { data: [application], meta: { total: 2, limit: 1, nextCursor: 'after-one' } }, expect: { accept: true, value: { data: [{ id: 'mitsumori', name: 'mitsumori', defaultBranchId: 'production', sourceId: 'mitsumori', sourceKind: { kind: 'known', value: 'applicationStack' }, status: {} }], meta: { nextCursor: 'after-one' } } } },
+      { name: 'the last page has no continuation', variant: 'absent', path: '/meta/nextCursor', wire: { data: [], meta: { total: 0 } }, expect: { accept: true, value: { data: [], meta: {} } } },
+      { name: 'a list without metadata is complete', variant: 'absent', path: '/meta', wire: { data: [application] }, expect: { accept: true, check: (value) => expect(value.data[0]?.id).toBe(application.id) } },
+      { name: 'an empty project is an empty list', variant: 'empty', path: '/data', wire: { data: [] }, expect: { accept: true, value: { data: [] } } },
+      { name: 'null metadata is not a last page', variant: 'null', path: '/meta', wire: { data: [], meta: null }, expect: { accept: false, issues: [{ path: '/meta', code: 'invalid_type' }] } },
+      { name: 'a null cursor is not a last page', variant: 'null', path: '/meta/nextCursor', wire: { data: [], meta: { nextCursor: null } }, expect: { accept: false, issues: [{ path: '/meta/nextCursor', code: 'invalid_type' }] } },
+      { name: 'an empty cursor is not a last page', variant: 'empty', path: '/meta/nextCursor', wire: { data: [], meta: { nextCursor: '' } }, expect: { accept: false, issues: [{ path: '/meta/nextCursor', code: 'invalid_value' }] } },
+      { name: 'a non-string cursor is broken', variant: 'unknown', path: '/meta/nextCursor', wire: { data: [], meta: { nextCursor: { value: SECRET } } }, expect: { accept: false, issues: [{ path: '/meta/nextCursor', code: 'invalid_type' }] } },
       { name: 'an absent list is broken, never "no applications"', variant: 'absent', path: '/data', wire: {}, expect: { accept: false, issues: [{ path: '/data', code: 'missing' }] } },
       { name: 'a null list is broken', variant: 'null', path: '/data', wire: { data: null }, expect: { accept: false, issues: [{ path: '/data', code: 'invalid_type' }] } },
       { name: 'a status without its object is broken (Go always writes status)', variant: 'absent', path: '/data/*/status', wire: { data: [without(application, 'status')] }, expect: { accept: false, issues: [{ path: '/data/*/status', code: 'missing' }] } },
@@ -62,8 +68,8 @@ describe('applications (platformApiListApplications)', () => {
         name: 'an unknown source kind and projection reason stay unknown: the item is kept, never read as working', variant: 'unknown', path: '/data/*/status/reason',
         wire: { data: [{ ...application, sourceKind: SECRET, status: { ...application.status, reason: SECRET } }] },
         expect: { accept: true, check: (value) => {
-          expect(value[0]?.sourceKind).toEqual({ kind: 'unknown' })
-          expect(value[0]?.status.reason).toEqual({ kind: 'unknown' })
+          expect(value.data[0]?.sourceKind).toEqual({ kind: 'unknown' })
+          expect(value.data[0]?.status.reason).toEqual({ kind: 'unknown' })
           leaksNothing(value)
         } },
       },

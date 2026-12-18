@@ -16,7 +16,6 @@ import type {
   CandidateStrength,
   IdentityProfile,
   PlatformUser,
-  UseRoleBindings,
 } from './contracts/adoption'
 import { platformApplicationName } from './application-iam'
 
@@ -158,18 +157,4 @@ export function confirmsAdoption(
   const binding = bindings.find((entry) => entry.name === adoptionBindingName(asked.applicationUid))
   return binding !== undefined && binding.role === ADOPTION_ROLE && sameSubjects(binding.subjects, [asked.subject])
     && current?.applicationUid === asked.applicationUid && current.management === 'managed'
-}
-
-/**
- * The use-plane roles an Application manager would gain (H4): roles of the Application's role
- * bindings that name "whoever can manage the Project" (`ProjectAccess` with `project.manage`),
- * which an Application-scope Admin satisfies for this Application.
- */
-export function gainedUseRoles(bindings: UseRoleBindings): string[] {
-  const roles: string[] = []
-  for (const binding of bindings.bindings) {
-    const names = binding.subjects.some((subject) => subject.kind === 'ProjectAccess' && subject.action === 'project.manage')
-    if (names && !roles.includes(binding.role)) roles.push(binding.role)
-  }
-  return roles
 }

@@ -70,13 +70,7 @@ export const textEn: typeof textJa = {
     progress: (done: number, total: number) => `${done} of ${total} processed`,
     pair: (app: string, who: string) => `${app} → ${who}`,
   },
-  useRoles: {
-    title: 'Whoever you assign also gets these roles in this app',
-    body: 'This app gives roles to "whoever can manage the Project", and an app manager counts as one.',
-    unreadable: 'The app’s access settings could not be checked',
-    unreadableBody: 'Whoever you assign may also get roles for using the app.',
-    labels: { 'app-user': 'Open the app', 'access-manager': 'Manage access' } as Record<string, string>,
-  },
+  usageNote: 'Permission to use the app and its business roles are separate from managing it. This assignment does not give them.',
   dialog: {
     title: 'Assign a manager',
     subject: 'Assign to',

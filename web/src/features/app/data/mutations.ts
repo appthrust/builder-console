@@ -6,11 +6,18 @@
 // happened: nothing is cached, nothing is resent, and every write of the 表
 // stays off until 「最新の状態を確認する」 has read its rows back (the latch
 // outlives the Sheet, so closing and reopening it does not offer a resend).
+// A write refused for who is asking (signed out, 403, the database hidden,
+// membership unbound) fences the 表 at once: its cached pages are dropped and
+// read again, and only what that read grants is shown; a 401/403/membership
+// refusal also keeps every write of the database off while the tab stays open.
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
   createDatabaseRow,
   deleteDatabaseRow,
+  isRowWriteAccessLost,
+  isRowWriteRefused,
+  reauthorizeRows,
   updateDatabaseRow,
   writeRowToCache,
   type DatabaseRowTarget,
@@ -28,11 +35,33 @@ export interface UpdateRowInput {
   expected: Record<string, unknown>
 }
 
-/** A console-only flag per database or 表 (never fetched, never server data). */
-const useFlag = (queryKey: readonly unknown[]) =>
-  useQuery({ queryKey, queryFn: skipToken, initialData: false, staleTime: Infinity, gcTime: Infinity }).data
+/**
+ * A console-only value per database or 表 (never fetched, never server data); with `gcTime` 0 it lasts
+ * only while the データ tab shows it.
+ */
+const useFlag = (queryKey: readonly unknown[], gcTime = Infinity) =>
+  useQuery({ queryKey, queryFn: skipToken, initialData: false, staleTime: Infinity, gcTime }).data === true
 
 const unconfirmedKey = (target: DatabaseRowTarget) => ['database-row-write-unconfirmed', target.projectId, target.databaseId, target.schema, target.table] as const
+const refusedKey = (projectId: string, databaseId: string) => ['database-row-write-refused', projectId, databaseId] as const
+const fenceKey = (target: DatabaseRowTarget) => ['database-rows-fence', target.projectId, target.databaseId, target.schema, target.table] as const
+
+/**
+ * The Platform refused a row write of this database to the caller (401, 403, membership unbound):
+ * 行を追加, 編集 and 削除 stay off while the データ tab stays open, whatever the earlier hint said;
+ * a later visit asks the Platform again.
+ */
+export function useRowWritesRefused(projectId: string, databaseId: string): boolean {
+  return useFlag(refusedKey(projectId, databaseId), 0)
+}
+
+/** Resetting a query can still leave a previous page as placeholder data. */
+export function useRowsFence(projectId: string, databaseId: string, collection: Collection) {
+  const queryClient = useQueryClient()
+  const key = fenceKey({ projectId, databaseId, schema: collection.schema, table: collection.name })
+  const pending = useFlag(key, 0)
+  return { pending, lift: () => queryClient.setQueryData(key, false) }
+}
 
 /**
  * The 表's unconfirmed-write latch: `unconfirmed` while a row write of it may
@@ -77,8 +106,17 @@ export function useDatabaseRowMutations(projectId: string, databaseId: string, c
     if (!collection.primaryKey) throw new Error('a 表 without a single key column has no row writes')
     return collection.primaryKey
   }
+  const writesRefused = useRowWritesRefused(projectId, databaseId)
   const onError = (error: unknown) => {
-    if (isUnconfirmedWrite(error)) queryClient.setQueryData(unconfirmedKey(target), true)
+    if (isUnconfirmedWrite(error)) {
+      queryClient.setQueryData(unconfirmedKey(target), true)
+      return
+    }
+    // Refused for who is asking: nothing read before shows again until a new read grants it.
+    if (!isRowWriteAccessLost(error)) return
+    if (isRowWriteRefused(error)) queryClient.setQueryData(refusedKey(projectId, databaseId), true)
+    reauthorizeRows(queryClient, target)
+    queryClient.setQueryData(fenceKey(target), true)
   }
 
   const create = useMutation({
@@ -143,6 +181,8 @@ export function useDatabaseRowMutations(projectId: string, databaseId: string, c
     /** Row editing is not enabled for this database yet: the Sheet hides 編集 and 削除. */
     editingUnavailable,
     markEditingUnavailable: () => queryClient.setQueryData(unavailableKey, true),
+    /** The Platform refused a write of this database to the caller: no write is offered again on this visit. */
+    writesRefused,
     /** A write of this 表 may have happened unseen: every write stays off until `confirm`. */
     unconfirmed: confirmation.unconfirmed,
     confirming: confirmation.confirming,
