@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
-import type { ApplicationDraftCreationToolRegistryResponse } from '@appthrust/api-schema/platform-api'
+import type { ApplicationDraftCapabilities, ApplicationDraftCreationToolRegistryResponse } from '@appthrust/api-schema/platform-api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { consoleKeys } from '../../api/queries/console'
+import { capabilitiesOptions } from '../../api/queries/build'
+import { draftCapabilitiesContract } from '../../api/contracts/platform/build'
 import { createTestGateway } from '../../api/testing/gateway'
 import { groupsContract } from '../../api/contracts/console/groups'
 import { meContract } from '../../api/contracts/console/me'
@@ -20,6 +22,7 @@ import { preserveLanguage } from '../../../test/language'
 import { setLanguage } from '../../shell/language'
 import { UnsavedChangesProvider } from '../../ui/use-unsaved-changes-guard'
 import { text as createText } from '../create/copy'
+import { aiText } from './ai-access'
 import { text } from './copy'
 import { beginBuild, resolveBuildGroup } from './entry'
 
@@ -65,7 +68,7 @@ test('creation resolves the current group only when the caller belongs to it, el
 })
 
 /** `requireDepartment`: the Project requires a group for new apps (the default here); false offers 自分だけ from a ひな形. */
-async function renderPage(path: '/new' | '/-/build/draft-1' | '/-/excel2app', hasGroup: boolean, availability?: Partial<ApplicationDraftCreationToolRegistryResponse>, requireDepartment = true) {
+async function renderPage(path: '/new' | '/-/build/draft-1' | '/-/excel2app', hasGroup: boolean, availability?: Partial<ApplicationDraftCreationToolRegistryResponse>, requireDepartment = true, capabilities?: ApplicationDraftCapabilities) {
   const [{ BuildPage }, { NewAppPage }, { Excel2AppPage }] = await Promise.all([import('./build-page'), import('../create/new-app-page'), import('../excel2app/page')])
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const [me, groups] = await Promise.all([gateway.console(meContract, undefined), gateway.console(groupsContract, undefined)])
@@ -89,6 +92,8 @@ async function renderPage(path: '/new' | '/-/build/draft-1' | '/-/excel2app', ha
     client.setQueryData(['application-stack-definitions'], read(listStackDefinitionsContract, definitions))
     client.setQueryData(createConnectionsQuery(me.projectId).queryKey, { sources: read(listSourceConnectionsContract, sources).data, registries: read(listRegistryConnectionsContract, registries).data, domains: read(listDomainsContract, domains).data })
     client.setQueryData(creationToolsQuery(me.projectId).queryKey, read(creationToolsContract, { ...tools, ...availability }))
+    const access = capabilities ?? await (await fixture(`${project}/application-drafts/capabilities`)).json()
+    client.setQueryData(capabilitiesOptions(me.projectId).queryKey, read(draftCapabilitiesContract, access))
     client.setQueryData(repositoryDestinationQuery(me.projectId).queryKey, read(getRepositoryDestinationContract, await (await fixture(`/api/v1/projects/${me.projectId}/repository-destination`)).json()))
   }
   const root = createRootRoute()
@@ -123,14 +128,21 @@ test('the build gate has English copy', async () => {
   expect(html).not.toMatch(/[ぁ-んァ-ヶ一-龠]/)
 })
 
-test.each([false, true])('AI template-customization entry is gated only without membership: hasGroup=%s', async (hasGroup) => {
-  const html = await renderPage('/new', hasGroup)
+test.each([
+  { hasGroup: false, canCreate: true, canProposeLegacy: false },
+  { hasGroup: true, canCreate: true, canProposeLegacy: false },
+  { hasGroup: true, canCreate: false, canProposeLegacy: true },
+  { hasGroup: true, canCreate: false, canProposeLegacy: false },
+])('AI template customization requires membership and a current development route: %j', async ({ hasGroup, canCreate, canProposeLegacy }) => {
+  const html = await renderPage('/new', hasGroup, { codexAvailable: true }, true, { canCreate, canImprove: false, canProposeLegacy })
   expect(html).toContain(createText.customizeWithAi)
   const actions = [...html.matchAll(/<button\b([^>]*)>(.*?)<\/button>/gs)].filter((match) => match[2]?.includes(createText.customizeWithAi))
   expect(actions.length).toBeGreaterThan(0)
-  for (const action of actions) expect(action[1]?.includes('disabled=""')).toBe(!hasGroup)
+  const allowed = hasGroup && (canCreate || canProposeLegacy)
+  for (const action of actions) expect(action[1]?.includes('disabled=""')).toBe(!allowed)
   if (hasGroup) expect(html).not.toContain(text.page.noGroup.body)
   else expect(html).toContain(text.page.noGroup.body)
+  if (hasGroup && !allowed) expect(html).toContain(aiText.cannotCreate)
 })
 
 test('a no-group caller can start no creation entry on /new, Excel included, and reads why once', async () => {
