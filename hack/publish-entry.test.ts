@@ -7,6 +7,20 @@ const digest = `sha256:${'a'.repeat(64)}`
 const nextDigest = `sha256:${'b'.repeat(64)}`
 
 describe('renderEntry', () => {
+  test('a candidate is explicitly pinnable without moving stable or follow users', () => {
+    const version = '0.11.0-ink.1'
+    const current = renderEntry(template, '0.10.0', digest)
+    const candidate = renderEntry(template, version, nextDigest, current)
+    expect(candidate.versions.slice(0, -1)).toEqual(current.versions)
+    expect(candidate.versions.at(-1)).toMatchObject({ name: version, stream: `candidate-${version}`, default: false, served: true })
+    expect(YAML.parse(candidate.definitionYAML).spec.versions).toEqual(candidate.versions)
+    expect(renderEntry(template, version, nextDigest, candidate)).toEqual(candidate)
+    expect(() => renderEntry(template, version, nextDigest)).toThrow('published default')
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [candidate] }, version, nextDigest)).toBe(true)
+    candidate.versions.at(-1)!.default = true
+    expect(catalogContainsRelease({ schemaVersion: 1, entries: [candidate] }, version, nextDigest)).toBe(false)
+  })
+
   test('keeps both catalog floors and every non-version field with the new app image as the only default', () => {
     const entry = renderEntry(template, '0.3.0', digest)
     expect(entry.slug).toBe('builder-console')

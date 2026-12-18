@@ -84,6 +84,21 @@ export function renderEntry(template: string, version: string, digest: string, p
   if (existing && (existing.images.web !== image || Object.keys(existing.images).length !== 1)) {
     throw new Error(`version ${version} already has different immutable images`)
   }
+  // A prerelease is an opt-in pin. Keep both the default and every existing
+  // follow stream on the previously published graph.
+  if (version.includes('-')) {
+    const stream = `candidate-${version}`
+    if (!previous || previous.versions.filter(v => v.default && v.served !== false).length !== 1 ||
+      previous.versions.some(v => v.name === version ? v.default || v.stream !== stream || v.served === false : v.stream === stream)) {
+      throw new Error('candidate requires a published default and a separate stream')
+    }
+    const current = YAML.parse(previous.definitionYAML) as Definition
+    if (current.metadata.name !== previous.slug) throw new Error('stored definition does not match the catalog entry')
+    current.spec.versions = existing ? previous.versions : [...previous.versions, {
+      name: version, images: { web: image }, stream, served: true, default: false,
+    }]
+    return { ...previous, versions: current.spec.versions, definitionYAML: YAML.stringify(current) }
+  }
   versions.set(version, {
     ...existing,
     name: version,
@@ -122,7 +137,8 @@ export function catalogContainsRelease(index: unknown, version: string, digest: 
   if (!index || typeof index !== 'object' || !('schemaVersion' in index) || index.schemaVersion !== 1 ||
     !('entries' in index) || !Array.isArray(index.entries)) return false
   return index.entries.some(entry => entry?.slug === 'builder-console' && Array.isArray(entry.versions) &&
-    entry.versions.some((candidate: CatalogVersion) => candidate?.name === version && candidate.images?.web === `${imageRepository}@${digest}`))
+    entry.versions.some((candidate: CatalogVersion) => candidate?.name === version && candidate.images?.web === `${imageRepository}@${digest}` &&
+      (!version.includes('-') || (!candidate.default && candidate.stream === `candidate-${version}`))))
 }
 
 async function command(args: string[], deadline: number): Promise<string> {
@@ -246,8 +262,8 @@ export async function submitEntry(
   validateRelease(version, digest)
   const client = catalogClient(baseURL, token, fetcher)
   const previous = await client.currentEntry()
-  if (listing) await uploadMedia(listing.media, baseURL, token, fetcher)
   const entry = renderEntry(template, version, digest, previous, listing?.listing)
+  if (listing && !version.includes('-')) await uploadMedia(listing.media, baseURL, token, fetcher)
   await client.entryRequest('entries/builder-console', 'PUT', entry)
   return client.publish()
 }

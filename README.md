@@ -583,7 +583,10 @@ Only a `v<semver>` tag starts publication. The initial standalone release is
 **v0.3.0**, stream **0.3**, at `ghcr.io/appthrust/builder-console`. Do not reuse
 `0.1.0` or `0.2.0`: both served Platform-image floors remain verbatim in the committed
 catalog entry. The publisher retains their images, merges persisted release history,
-keeps earlier versions served, and makes the new version the only default.
+keeps earlier versions served, and makes a stable release the only default.
+A SemVer prerelease requires an existing default and preserves it. Pin the
+exact candidate version to opt in; its `candidate-<version>` stream is
+separate from existing `follow` streams.
 A version listed under the publisher-only `withdrawnVersions` key of `catalog/entry.yaml`
 is recorded with `served: false` in the submitted entry and cannot be published
 again. **This does not yet stop anyone from selecting it**: Cloud's catalog
