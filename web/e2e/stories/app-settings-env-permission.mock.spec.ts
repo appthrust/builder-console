@@ -9,6 +9,26 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('mobile edits keep IME input active and all staged actions inside the card @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`${settingsPath}#env`)
+    const card = page.getByTestId('env-table').getByRole('listitem').filter({ hasText: 'APP_TITLE' })
+    await card.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+    const input = card.getByRole('textbox', { name: 'APP_TITLE の新しい値' })
+    await input.fill('見積の新版')
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await input.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 })
+    await expect(input).toHaveValue('見積の新版')
+    await input.press('Enter')
+    const undo = card.getByRole('button', { name: 'APP_TITLE の変更を戻す' })
+    await expect(undo).toBeVisible()
+    await expect(card.getByRole('button')).toHaveCount(3)
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await undo.click()
+    await expect(card).toContainText(app.slug)
+    await expect(card).not.toContainText('見積の新版')
+  })
+
   test('a save notice belongs to the written revision and does not return after undo @mock @story', async ({ page, request }) => {
     await page.goto(`${settingsPath}#env`)
     const env = page.getByRole('region', { name: '設定値', exact: true })

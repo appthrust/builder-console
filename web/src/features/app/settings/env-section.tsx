@@ -43,7 +43,7 @@ function rowActions(entry: EnvRow, meta: EnvMeta) {
   if (entry.change === 'removed') return <span className="inline-flex gap-1">{undo}</span>
   if (meta.editing?.key === entry.key) {
     return (
-      <span className="inline-flex gap-2">
+      <span className="inline-flex max-w-full flex-wrap justify-end gap-2 md:flex-nowrap">
         <Button size="sm" tone="primary" onClick={() => meta.apply(entry.key, meta.editing?.value ?? '')}>
           {text.settings.envApply}
         </Button>
@@ -54,7 +54,7 @@ function rowActions(entry: EnvRow, meta: EnvMeta) {
     )
   }
   return (
-    <span className="inline-flex gap-1">
+    <span className="inline-flex max-w-full flex-wrap justify-end gap-1 md:flex-nowrap">
       <Button
         size="sm"
         tone="ghost"
@@ -98,7 +98,7 @@ const createColumns = () => [
             </span>
           ) : null}
           {/* Narrow screens show rows as cards; the actions sit in the card title instead of their own line. */}
-          {actions ? <span className="ml-auto md:hidden">{actions}</span> : null}
+          {actions ? <span className="ml-auto max-w-full md:hidden">{actions}</span> : null}
         </span>
       )
     },
@@ -117,6 +117,7 @@ const createColumns = () => [
             value={meta.editing.value}
             onChange={(event) => meta.setEditing({ key: entry.key, value: event.target.value })}
             onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               if (event.key === 'Enter') meta.apply(entry.key, meta.editing?.value ?? '')
               if (event.key === 'Escape') meta.setEditing(undefined)
             }}
