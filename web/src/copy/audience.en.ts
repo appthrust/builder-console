@@ -42,7 +42,11 @@ export const audienceCopyEn: typeof audienceCopyJa = {
   narrowsGuestsUnknown: 'The number of active guests cannot be confirmed. Every guest will lose access to this app.',
   narrowsRequests: (count: number) => count > 0 ? `New requests stop. ${count} ${count === 1 ? 'request is' : 'requests are'} pending.` : 'New requests stop.',
   narrowsRequestsUnknown: 'New requests stop. The number of pending requests cannot be confirmed.',
-  narrowsGuestDays: (days: number, count: number) => `Guest access will last at most ${days} ${days === 1 ? 'day' : 'days'}.${count > 0 ? ` ${count} ${count === 1 ? 'guest ends' : 'guests end'} later than that.` : ''}`,
+  narrowsGuestDays: (days: number, count: number | undefined) => {
+    const limit = `Guest access will last at most ${days} ${days === 1 ? 'day' : 'days'}.`
+    if (count === undefined) return `${limit} The number of guests whose access expires later could not be confirmed.`
+    return limit + (count ? ` ${count} ${count === 1 ? 'guest has' : 'guests have'} access beyond that limit.` : ' No guests have access beyond that limit.')
+  },
   users: 'Who can open it now',
   usersEmpty: 'Nobody can use it yet.',
   usersNote: 'This list is the Platform’s app access. The console does not rewrite sharing with people in your organization.',

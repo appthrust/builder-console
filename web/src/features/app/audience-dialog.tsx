@@ -259,14 +259,25 @@ function PolicyImpact({ saved, next, users, requests }: { saved: AudiencePolicy;
   const guests = rowsOf(users).filter((user) => user.active && knownValue(user.kind) === 'guest')
   const pending = rowsOf(requests).filter((request) => knownValue(request.state) === 'pending').length
   const limit = Date.now() + next.guestMaxDays * 86_400_000
-  const later = guests.filter((guest) => guest.expiresAt !== undefined && new Date(guest.expiresAt).getTime() > limit).length
+  let later: number | undefined
+  if (change.narrows.guestDays && usersKnown) {
+    later = 0
+    for (const guest of guests) {
+      const expiry = guest.expiresAt ? Date.parse(guest.expiresAt) : NaN
+      if (!Number.isFinite(expiry)) {
+        later = undefined
+        break
+      }
+      if (expiry > limit) later++
+    }
+  }
   const lines = [
     change.widens.requests && words.widensRequests,
     change.widens.guests && words.widensGuests,
     change.widens.guestDays && words.widensGuestDays(next.guestMaxDays),
     change.narrows.guests && (usersKnown ? words.narrowsGuests(guests.length) : words.narrowsGuestsUnknown),
     change.narrows.requests && (requestsKnown ? words.narrowsRequests(pending) : words.narrowsRequestsUnknown),
-    change.narrows.guestDays && words.narrowsGuestDays(next.guestMaxDays, usersKnown ? later : 0),
+    change.narrows.guestDays && words.narrowsGuestDays(next.guestMaxDays, later),
   ].filter((line): line is string => typeof line === 'string')
   return <ul className="list-disc space-y-1 pl-5" data-testid="audience-policy-impact">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
 }

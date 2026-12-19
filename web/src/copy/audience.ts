@@ -44,7 +44,11 @@ export const audienceCopyJa = {
   narrowsGuestsUnknown: '有効なゲストの人数を確認できません。ゲストは全員、このアプリを利用できなくなります。',
   narrowsRequests: (count: number) => count > 0 ? `新しい申請を止めます。保留中の申請が ${count} 件あります。` : '新しい申請を止めます。',
   narrowsRequestsUnknown: '新しい申請を止めます。保留中の申請の件数を確認できません。',
-  narrowsGuestDays: (days: number, count: number) => `ゲストの利用期間の上限を ${days} 日に縮めます。${count > 0 ? `期限がそれより先のゲストが ${count} 人います。` : ''}`,
+  narrowsGuestDays: (days: number, count: number | undefined) => {
+    const limit = `ゲストの利用期間の上限を ${days} 日に縮めます。`
+    if (count === undefined) return `${limit}期限がそれより先のゲストの人数を確認できません。`
+    return limit + (count ? `期限がそれより先のゲストが ${count} 人います。` : '期限がそれより先のゲストはいません。')
+  },
   // 利用者
   users: '今すぐ開ける人',
   usersEmpty: 'まだ誰も利用できません。',

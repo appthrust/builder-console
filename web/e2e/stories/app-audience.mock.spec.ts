@@ -281,6 +281,40 @@ test('an owner approves a request, widens the policy and invites a guest through
   expect(legacyWrites).toEqual([])
 })
 
+test('shortening guest access distinguishes unread pages from zero later expiries @mock @story', async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  const path = `${A}/audience-policy`
+  const { etag } = await (await request.get(path)).json()
+  const saved = await request.put(path, {
+    headers: { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': `"${etag}"` },
+    data: { allowGuests: true, acceptRequests: true, guestMaxDays: 30 },
+  })
+  expect(saved.ok()).toBe(true)
+  const { data: [member] } = await (await request.get(`${A}/users`)).json()
+  const guest = { ...member, id: 'guest-1', subject: 'partner', kind: 'guest', expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString() }
+  await page.route(url => url.pathname === `${A}/users`, route => route.fulfill({
+    json: new URL(route.request().url()).searchParams.has('cursor')
+      ? { data: [guest] }
+      : { data: [member], nextCursor: 'next' },
+  }))
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const users = page.getByRole('region', { name: '今すぐ開ける人', exact: true })
+  const more = users.getByRole('button', { name: 'さらに表示' })
+  await expect(more).toBeVisible()
+  const preview = async (days: number, impact: string) => {
+    await page.getByRole('spinbutton', { name: /上限/ }).fill(String(days))
+    await page.getByRole('button', { name: '利用できる人を保存' }).click()
+    await expect(page.getByTestId('audience-policy-impact')).toContainText(impact)
+    await page.keyboard.press('Escape')
+  }
+  await preview(7, '人数を確認できません')
+  await more.click()
+  await expect(users.getByText('partner', { exact: true })).toBeVisible()
+  await preview(7, 'ゲストが 1 人います')
+  await preview(21, 'ゲストはいません')
+})
+
 test('an accepted guest can be renewed and revoked; the guest is never re-approved @mock @story', async ({ page, mock, request }) => {
   await governByPlatform(mock)
   const etag = (await (await request.get(`${A}/audience-policy`)).json()).etag as string
