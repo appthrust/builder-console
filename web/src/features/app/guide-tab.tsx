@@ -104,7 +104,7 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
       mutation.mutate(
         {
           ...(changed('guide') && { guide: values.guide }),
-          ...(changed('capabilities') && { capabilities: parseCapabilities(values.capabilities) }),
+          ...(changed('capabilities') && { capabilities }),
         },
         { onSuccess: (updated) => {
           formApi.reset({ guide: updated.guide, capabilities: updated.capabilities.join('\n') })
@@ -114,7 +114,13 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
     },
   })
   const values = useStore(form.store, (state) => state.values)
-  const { dirty, conflict, changed, acceptLatest } = useLiveFields(guideFields, base, latest, values, mutation.isPending, setBase, form.setFieldValue)
+  const capabilities = useMemo(() => values.capabilities === base.capabilities ? undefined
+    : parseCapabilities(values.capabilities), [values.capabilities, base.capabilities])
+  const normalized = useMemo(() => ({
+    guide: values.guide,
+    capabilities: capabilities?.join('\n') ?? base.capabilities,
+  }), [values.guide, capabilities, base.capabilities])
+  const { dirty, conflict, changed, acceptLatest } = useLiveFields(guideFields, base, latest, normalized, mutation.isPending, setBase, form.setFieldValue)
   const unsaved = text.settings.unsaved(copy.app.tabs.guide)
   useUnsavedChangesGuard(dirty, unsaved)
 

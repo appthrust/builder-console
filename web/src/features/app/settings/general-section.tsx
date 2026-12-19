@@ -38,14 +38,14 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
   const form = useForm({
     defaultValues: base,
     validators: { onChange: schema },
-    onSubmit: ({ value, formApi }) => {
+    onSubmit: ({ formApi }) => {
       if (!canEdit || !dirty || conflict || mutation.isPending || confirmation.unconfirmed) return
       mutation.mutate(
         {
-          ...(value.displayName !== base.displayName && { displayName: value.displayName.trim() }),
-          ...(value.description !== base.description && { description: value.description.trim() }),
-          ...(value.tags !== base.tags && { tags: [...new Set(value.tags.split(/[,、，]/).map((tag) => tag.trim()).filter(Boolean))] }),
-          ...(value.icon !== base.icon && { icon: value.icon.trim() }),
+          ...(changed('displayName') && { displayName: normalized.displayName }),
+          ...(changed('description') && { description: normalized.description }),
+          ...(changed('tags') && { tags }),
+          ...(changed('icon') && { icon: normalized.icon }),
         },
         { onSuccess: (updated) => {
           const saved = valuesOf(updated)
@@ -56,7 +56,16 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
     },
   })
   const values = useStore(form.store, (state) => state.values)
-  const { dirty, conflict, acceptLatest } = useLiveFields(fields, base, latest, values, mutation.isPending, setBase, form.setFieldValue)
+  // Compare the values a PATCH would persist, without rewriting text as the user types.
+  const tags = useMemo(() => values.tags === base.tags ? undefined
+    : [...new Set(values.tags.split(/[,、，]/).map(tag => tag.trim()).filter(Boolean))], [values.tags, base.tags])
+  const normalized = useMemo(() => ({
+    displayName: values.displayName === base.displayName ? base.displayName : values.displayName.trim(),
+    description: values.description === base.description ? base.description : values.description.trim(),
+    icon: values.icon === base.icon ? base.icon : values.icon.trim(),
+    tags: tags?.join(', ') ?? base.tags,
+  }), [values, base, tags])
+  const { dirty, conflict, changed, acceptLatest } = useLiveFields(fields, base, latest, normalized, mutation.isPending, setBase, form.setFieldValue)
   const disabled = !canEdit || mutation.isPending
   const lastEdited = useRef<HTMLElement | null>(null)
   useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(copy.app.settings.general), lastEdited)

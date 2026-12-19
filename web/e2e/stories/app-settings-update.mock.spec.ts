@@ -1,5 +1,36 @@
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
+test('equivalent edits do not conflict or send redundant settings @mock @story', async ({ page, request }) => {
+  const app = seed.apps.mitsumori
+  const path = `/api/console/apps/${app.id}`
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+  const general = page.getByRole('region', { name: '名前と説明', exact: true })
+  const tags = general.getByLabel(/^タグ/)
+  const description = general.getByLabel('説明', { exact: true })
+  const save = general.getByRole('button', { name: '保存', exact: true })
+  await general.getByLabel(/^アプリの名前/).fill(`　${app.name} `)
+  await description.fill(` ${await description.inputValue()}　`)
+  await tags.fill('営業、書類，営業')
+  await expect(save).toBeDisabled()
+  await tags.fill('営業、企画，営業')
+  await expect(save).toBeEnabled()
+  expect((await request.patch(path, { data: { tags: ['営業', '企画'] } })).ok()).toBe(true)
+  await expect(save).toBeDisabled({ timeout: 10_000 })
+  await expect(general.getByText(/同じ項目が別の画面で更新/)).toHaveCount(0)
+  await expect(tags).toHaveValue('営業、企画，営業')
+  await description.fill('新しい説明')
+  const write = await captureWrite(page, 'PATCH', path, () => save.click())
+  expect(write.body).toEqual({ description: '新しい説明' })
+  await expect(general.getByRole('status')).toHaveText('保存しました。')
+  await page.getByRole('link', { name: 'つかいかた', exact: true }).click()
+  await page.getByRole('button', { name: '編集', exact: true }).click()
+  const capabilities = page.getByRole('textbox', { name: 'できること' })
+  await capabilities.fill(`　${await capabilities.inputValue()}\n\n`)
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'キャンセル', exact: true }).click()
+  await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible()
+})
+
 test('guide edits preserve independent changes and block conflicting drafts @mock @story', async ({ page, request }) => {
   const app = seed.apps.mitsumori
   const path = `/api/console/apps/${app.id}`
@@ -29,6 +60,7 @@ test('guide edits preserve independent changes and block conflicting drafts @moc
   await expect(capabilities).toHaveValue('手元の機能')
   const second = await captureWrite(page, 'PATCH', path, () => save.click())
   expect(second.body).toEqual({ capabilities: ['手元の機能'] })
+  await expect(edit).toBeVisible()
   await expect(page.getByText('手元の機能', { exact: true })).toBeVisible()
   await expect(page.getByText('別の担当者の本文', { exact: true })).toBeVisible()
 })
@@ -61,6 +93,7 @@ test('general settings keep independent drafts when another editor changes the a
   await expect(tags).toHaveValue('新規、営業')
   const second = await captureWrite(page, 'PATCH', path, () => save.click())
   expect(second.body).toEqual({ tags: ['新規', '営業'] })
+  await expect(general.getByRole('status')).toHaveText('保存しました。')
   await page.reload()
   await expect(name).toHaveValue('改名後')
   await expect(description).toHaveValue('先に保存した説明')
@@ -296,6 +329,7 @@ test.describe('App settings update @app', () => {
     await icon.fill(family)
     await tags.fill('見積、 営業，提案, 見積, ,営業')
     await captureWrite(page, 'PATCH', `/api/console/apps/${app.id}`, () => save.click())
+    await expect(general.getByRole('status')).toHaveText('保存しました。')
     await page.reload()
     await expect(icon).toHaveValue(family)
     await expect(tags).toHaveValue('見積, 営業, 提案')
