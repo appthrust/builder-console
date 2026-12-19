@@ -8,6 +8,8 @@ import { useAppReadBack, useUpdateApp } from '../mutations'
 import { UnconfirmedNotice, useWriteConfirmation } from '../notices'
 import { fieldError, SaveRow, SettingsCard } from './parts'
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
 const schema = z.object({
   displayName: z.string().refine((value) => value.trim().length > 0, { error: () => text.settings.nameRequired }),
   description: z.string(),
@@ -36,11 +38,10 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
         {
           displayName: value.displayName.trim(),
           description: value.description.trim(),
-          tags: value.tags
-            .split(/[,、]/)
-            .map((tag) => tag.trim())
-            .filter(Boolean),
-          icon: value.icon.trim(),
+          tags: value.tags === app.tags.join(', ')
+            ? app.tags
+            : [...new Set(value.tags.split(/[,、，]/).map((tag) => tag.trim()).filter(Boolean))],
+          icon: value.icon === app.icon ? app.icon : value.icon.trim(),
         },
         { onSuccess: (updated) => formApi.reset(valuesOf(updated)) }
       )
@@ -77,23 +78,32 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
             )
           }}
         </form.Field>
-        <form.Field name="icon">
-          {(field) => (
-            <Field id="settings-icon" label={copy.app.settings.icon}>
-              <div className="w-20">
-                <TextInput
-                  id="settings-icon"
-                  name={field.name}
-                  value={field.state.value}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  onBlur={field.handleBlur}
-                  disabled={!canEdit}
-                  maxLength={4}
-                  className="text-center text-lg"
-                />
-              </div>
-            </Field>
-          )}
+        <form.Field name="icon" validators={{
+          onChange: ({ value }) => {
+            if (value === app.icon) return
+            const icon = value.trim()
+            if (icon && graphemes.segment(icon).containing(0)?.segment !== icon) return text.settings.iconLength
+          },
+        }}>
+          {(field) => {
+            const error = fieldError(field.state.meta.errors)
+            return (
+              <Field id="settings-icon" label={copy.app.settings.icon} error={error}>
+                <div className="w-20">
+                  <TextInput
+                    id="settings-icon"
+                    name={field.name}
+                    value={field.state.value}
+                    onChange={(event) => field.handleChange(event.target.value)}
+                    onBlur={field.handleBlur}
+                    invalid={error !== undefined}
+                    disabled={!canEdit}
+                    className="text-center text-lg"
+                  />
+                </div>
+              </Field>
+            )
+          }}
         </form.Field>
         <form.Field name="description">
           {(field) => (

@@ -13,6 +13,28 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('keeps joined emoji intact and normalizes edited Japanese tags @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const general = page.getByRole('region', { name: '名前と説明', exact: true })
+    const icon = general.getByLabel(/^アイコン/)
+    const tags = general.getByLabel(/^タグ/)
+    const save = general.getByRole('button', { name: '保存', exact: true })
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'
+    await icon.fill(`${family}A`)
+    await expect(icon).toHaveValue(`${family}A`)
+    await expect(general.getByText(/アイコンは1文字/)).toBeVisible()
+    await expect(save).toBeDisabled()
+    await icon.fill(family)
+    await tags.fill('見積、 営業，提案, 見積, ,営業')
+    await captureWrite(page, 'PATCH', `/api/console/apps/${app.id}`, () => save.click())
+    await page.reload()
+    await expect(icon).toHaveValue(family)
+    await expect(tags).toHaveValue('見積, 営業, 提案')
+    await icon.fill('')
+    await expect(save).toBeEnabled()
+  })
+
   test('updates app details, sharing, environment values, and group with persisted readback @mock @story', async ({ page, mock }) => {
     // Several saves with readback, a group move and two reloads: about 13 s locally, 28–30 s on
     // GitHub runners (27.9 s and 29.5 s passing, 31.6 s timed out on run 43359019553).

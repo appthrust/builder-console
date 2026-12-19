@@ -185,6 +185,7 @@ export const textJa = {
     automatic: (count: number) => `自動で設定される値（${count} 件）`,
     advanced: '詳しい人向け',
     nameRequired: 'アプリの名前を入力してください。',
+    iconLength: 'アイコンは1文字にするか、空欄にしてください。',
     placement: '所属グループと担当者',
     placementLead: 'このアプリを持つグループと、変更や削除ができる人です。',
     moveSave: 'グループを移す',

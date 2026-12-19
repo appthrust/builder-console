@@ -178,6 +178,7 @@ export const textEn: typeof textJa = {
     automatic: (count: number) => `Automatic settings (${count})`,
     advanced: 'Advanced',
     nameRequired: 'Enter an app name.',
+    iconLength: 'Enter one character for the icon or leave it blank.',
     placement: 'Group and owners',
     placementLead: 'The group this app belongs to and the people who can change or delete it.',
     moveSave: 'Move to group',
