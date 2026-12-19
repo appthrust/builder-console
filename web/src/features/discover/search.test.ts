@@ -44,6 +44,16 @@ const entry: DirectoryEntry = {
 }
 
 describe('matchesDirectoryEntrySearch', () => {
+  test('finds the same path with or without its leading slash and preserves personal URL names', () => {
+    for (const term of [app.path, `/${app.path}`, '/ＳＡＬＥＳ/team-a/inventory　備品']) {
+      expect(matchesAppSearch(app, term)).toBe(true)
+      expect(matchesDirectoryEntrySearch(entry, term)).toBe(true)
+    }
+    const personal = { ...app, group: undefined, path: '-/personal/abc123', slug: 'stock-check' }
+    expect(matchesAppSearch(personal, 'stock-check')).toBe(true)
+    expect(matchesAppSearch(personal, '/-/personal/abc123')).toBe(true)
+    expect(matchesAppSearch(personal, '/sales/team-a/stock-check')).toBe(false)
+  })
   test('matches all directory fields without requiring full app metadata', () => {
     for (const term of ['備品棚卸', '発注', '備品', '営業1課', 'sales/team-a', 'inventory', '注文書', 'Storage', 'storage@example.com']) {
       expect(matchesDirectoryEntrySearch(entry, term)).toBe(true)

@@ -1,6 +1,26 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('an app path finds the same app on home and in the directory without expanding access @mock @story', async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.goto('/')
+    const search = page.getByRole('searchbox')
+    await search.fill(path)
+    await search.press('Enter')
+    await page.getByRole('link', { name: '見積作成を管理する' }).click()
+    await expect(page).toHaveURL(path)
+    await page.goBack()
+    await expect(search).toHaveValue(path)
+    await page.getByRole('link', { name: /ディレクトリで探す/ }).click()
+    await expect(search).toHaveValue(path)
+    await expect(page.getByRole('main').getByText(app.name, { exact: true })).toBeVisible()
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto(`/?q=${encodeURIComponent(path)}`)
+    await expect(page.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '見積作成を管理する' })).toHaveCount(0)
+  })
+
   test('Escape cancels a search draft before clearing the submitted search @mock @story', async ({ page }) => {
     for (const path of ['/', '/company']) {
       await page.goto(path)
