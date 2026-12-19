@@ -359,6 +359,11 @@ function UsersSection({ appRef, policy, users }: { appRef: AppRef; policy: Audie
   })
   const confirmation = useWriteConfirmation([change.error], change.reset, () => queryClient.refetchQueries({ queryKey: iamKeys.users(appRef) }))
   const rows = rowsOf(users)
+  // A renewal or revocation in another tab invalidates the grant being reviewed.
+  if (revoking && !rows.some((user) =>
+    user.id === revoking.id && user.active && knownValue(user.kind) === 'guest'
+    && user.issuer === revoking.issuer && user.subject === revoking.subject && user.expiresAt === revoking.expiresAt
+  )) setRevoking(undefined)
   const busy = change.isPending || confirmation.unconfirmed
   const status = platformStatus(users.error)
   return (
