@@ -38,7 +38,15 @@ export function AccountPage() {
             title: <span lang={option}>{copy.language.names[option]}</span>,
           }))}
           value={language}
-          onChange={setLanguage}
+          onChange={(next) => {
+            setLanguage(next)
+            // LocalizedRouter remounts the page, including the focused radio.
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) {
+                document.getElementById(`account-language-${next}`)?.focus({ preventScroll: true })
+              }
+            })
+          }}
           columns={2}
         />
         <p className="mt-3 text-sm text-stone-500">{copy.account.languageSaved}</p>

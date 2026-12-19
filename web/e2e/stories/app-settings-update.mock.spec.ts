@@ -13,6 +13,20 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('Back from account settings restores saved app details after discarding edits @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const description = page.getByRole('textbox', { name: '説明', exact: true })
+    const saved = await description.inputValue()
+    await description.fill('保存しない説明')
+    await page.getByRole('button', { name: 'ユーザーメニュー' }).click()
+    await page.getByRole('menuitem', { name: 'アカウントの設定' }).click()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page.getByRole('heading', { name: 'アカウントの設定' })).toBeVisible()
+    await page.goBack()
+    await expect(description).toHaveValue(saved)
+  })
+
   test('keeps joined emoji intact and normalizes edited Japanese tags @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)

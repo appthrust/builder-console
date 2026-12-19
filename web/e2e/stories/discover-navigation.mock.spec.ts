@@ -68,6 +68,23 @@ test.describe('Discover navigation @discover', () => {
     await expect(share).toBeInViewport()
   })
 
+  test('keyboard focus stays with the selected language across both switches @mock @story', async ({ page }) => {
+    await page.goto('/-/account')
+    const japanese = page.getByRole('radio', { name: '日本語' })
+    const english = page.getByRole('radio', { name: 'English' })
+    await japanese.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(english).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('heading', { name: 'Account settings' })).toBeVisible()
+    await expect(english).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(japanese).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('heading', { name: 'アカウントの設定' })).toBeVisible()
+    await expect(japanese).toBeFocused()
+  })
+
   test('guide validation follows a language change without reloading @mock @story', async ({ page }) => {
     await page.goto('/-/account')
     await expect(page.getByRole('radio', { name: '日本語' })).toBeChecked()

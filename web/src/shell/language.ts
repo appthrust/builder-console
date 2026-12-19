@@ -20,8 +20,13 @@ function readCookie(cookie: string): Language | undefined {
   for (const part of cookie.split(';')) {
     const [name, ...rest] = part.trim().split('=')
     if (name !== COOKIE_NAME) continue
-    const value = decodeURIComponent(rest.join('='))
-    return isLanguage(value) ? value : undefined
+    try {
+      const value = decodeURIComponent(rest.join('='))
+      return isLanguage(value) ? value : undefined
+    } catch (error) {
+      if (error instanceof URIError) return undefined
+      throw error
+    }
   }
   return undefined
 }

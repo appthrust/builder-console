@@ -40,39 +40,44 @@ export const resourceRoute = createRoute({
     orderBy: z.string().optional(),
     direction: z.enum(['asc', 'desc']).optional().catch(undefined),
   }),
-  loader: async ({ context: { queryClient }, params, location }): Promise<ResourceMatch> => {
-    const parsed = parseResourcePath(params._splat ?? '')
-    if (!parsed) throw notFound()
-    const answer = await queryClient.ensureQueryData(resolveQuery(`/${parsed.path}`)).catch(notFoundOn404)
-    // A resource kind this console does not know is not guessed as a group, app or entry: the route's fixed failure.
-    if (answer.kind === 'unsupported') throw new Error('unsupported resource kind')
-    const resolved = answer.value
-    // A tab URL of an app the caller cannot open shows its entry page, like the intro page does (ux-design §6.5); other subs stay 404.
-    if (resolved.kind === 'entry' && parsed.sub !== null && !Object.hasOwn(APP_TABS, parsed.sub)) throw notFound()
-    const currentPath = resolved.currentPath.replace(/^\/+|\/+$/g, '')
-    if (currentPath !== parsed.path) {
-      queryClient.setQueryData(resolveQuery(`/${currentPath}`).queryKey, answer)
-      const sub = parsed.sub ? `/-/${encodeURIComponent(parsed.sub)}` : ''
-      const hash = location.hash ? `#${location.hash}` : ''
-      throw redirect({ href: `${paths.group(currentPath)}${sub}${location.searchStr}${hash}`, replace: true })
-    }
-    if (resolved.kind === 'group') {
-      const tab = parsed.sub === null ? 'front' : Object.hasOwn(GROUP_TABS, parsed.sub) ? GROUP_TABS[parsed.sub] : null
+  loader: {
+    // On Back, finish the private app read before remounting its observers.
+    // Otherwise their StrictMode teardown can cancel the loader's shared request.
+    staleReloadMode: 'blocking',
+    handler: async ({ context: { queryClient }, params, location }): Promise<ResourceMatch> => {
+      const parsed = parseResourcePath(params._splat ?? '')
+      if (!parsed) throw notFound()
+      const answer = await queryClient.ensureQueryData(resolveQuery(`/${parsed.path}`)).catch(notFoundOn404)
+      // A resource kind this console does not know is not guessed as a group, app or entry: the route's fixed failure.
+      if (answer.kind === 'unsupported') throw new Error('unsupported resource kind')
+      const resolved = answer.value
+      // A tab URL of an app the caller cannot open shows its entry page, like the intro page does (ux-design §6.5); other subs stay 404.
+      if (resolved.kind === 'entry' && parsed.sub !== null && !Object.hasOwn(APP_TABS, parsed.sub)) throw notFound()
+      const currentPath = resolved.currentPath.replace(/^\/+|\/+$/g, '')
+      if (currentPath !== parsed.path) {
+        queryClient.setQueryData(resolveQuery(`/${currentPath}`).queryKey, answer)
+        const sub = parsed.sub ? `/-/${encodeURIComponent(parsed.sub)}` : ''
+        const hash = location.hash ? `#${location.hash}` : ''
+        throw redirect({ href: `${paths.group(currentPath)}${sub}${location.searchStr}${hash}`, replace: true })
+      }
+      if (resolved.kind === 'group') {
+        const tab = parsed.sub === null ? 'front' : Object.hasOwn(GROUP_TABS, parsed.sub) ? GROUP_TABS[parsed.sub] : null
+        if (!tab) throw notFound()
+        // Groups come from the Directory list; a group created since the last poll needs one fresh read.
+        const known = (await queryClient.ensureQueryData(groupsQuery)).find((candidate) => candidate.id === resolved.id)
+        const group = known ?? (await queryClient.fetchQuery({ ...groupsQuery, staleTime: 0 })).find((candidate) => candidate.id === resolved.id)
+        if (!group) throw notFound()
+        return { kind: 'group', id: group.id, groupPath: group.path, tab }
+      }
+      if (resolved.kind === 'entry') {
+        const entry = await queryClient.ensureQueryData(directoryEntryQuery(resolved.id)).catch(notFoundOn404)
+        return { kind: 'entry', id: entry.id, groupPath: entry.group?.path }
+      }
+      const tab = parsed.sub === null ? 'overview' : Object.hasOwn(APP_TABS, parsed.sub) ? APP_TABS[parsed.sub] : null
       if (!tab) throw notFound()
-      // Groups come from the Directory list; a group created since the last poll needs one fresh read.
-      const known = (await queryClient.ensureQueryData(groupsQuery)).find((candidate) => candidate.id === resolved.id)
-      const group = known ?? (await queryClient.fetchQuery({ ...groupsQuery, staleTime: 0 })).find((candidate) => candidate.id === resolved.id)
-      if (!group) throw notFound()
-      return { kind: 'group', id: group.id, groupPath: group.path, tab }
-    }
-    if (resolved.kind === 'entry') {
-      const entry = await queryClient.ensureQueryData(directoryEntryQuery(resolved.id)).catch(notFoundOn404)
-      return { kind: 'entry', id: entry.id, groupPath: entry.group?.path }
-    }
-    const tab = parsed.sub === null ? 'overview' : Object.hasOwn(APP_TABS, parsed.sub) ? APP_TABS[parsed.sub] : null
-    if (!tab) throw notFound()
-    const app = await queryClient.ensureQueryData(appQuery(resolved.id)).catch(notFoundOn404)
-    return { kind: 'app', id: app.id, groupPath: app.group?.path, tab }
+      const app = await queryClient.ensureQueryData(appQuery(resolved.id)).catch(notFoundOn404)
+      return { kind: 'app', id: app.id, groupPath: app.group?.path, tab }
+    },
   },
   component: function ResourceRoute() {
     const match = resourceRoute.useLoaderData()

@@ -10,12 +10,15 @@ describe('resolveInitialLanguage', () => {
   test('the saved cookie decides', () => {
     expect(resolveInitialLanguage('other=value; appthrust-language=en')).toBe('en')
     expect(resolveInitialLanguage('appthrust-language=ja; other=value')).toBe('ja')
+    expect(resolveInitialLanguage('appthrust-language=%65%6E')).toBe('en')
   })
 
   test('no or invalid cookie is Japanese regardless of the browser', () => {
     expect(resolveInitialLanguage('')).toBe('ja')
     expect(resolveInitialLanguage('appthrust-language=fr')).toBe('ja')
     expect(resolveInitialLanguage('appthrust-language=')).toBe('ja')
+    expect(resolveInitialLanguage('appthrust-language=%')).toBe('ja')
+    expect(resolveInitialLanguage('appthrust-language=%E3%81')).toBe('ja')
   })
 })
 
