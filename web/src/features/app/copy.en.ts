@@ -159,6 +159,8 @@ export const textEn: typeof textJa = {
     voicesTitle: 'User feedback',
     voicesNew: (count: number) => `${count} new`,
     voicesAll: 'See all',
+    voicesExpand: 'Show full comment',
+    voicesCollapse: 'Collapse comment',
     voicesFix: 'Fix this with AI',
     voicesEmpty: 'No feedback from users yet.',
   },

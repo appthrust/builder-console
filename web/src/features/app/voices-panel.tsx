@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
 import { useLocation } from '@tanstack/react-router'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
 import { commentsQuery, useMe } from '../../api/queries/console'
 import { capabilitiesOptions } from '../../api/queries/build'
 import { canImprove } from '../build/ai-access'
@@ -13,6 +13,38 @@ import { VOICES_ANCHOR } from '../inbox/model'
 import { useFeedbackReader } from './use-feedback-reader'
 import { ImproveDialog } from '../improve/entry'
 import { text } from './copy'
+
+function FeedbackBody({ body, onVisible }: { body: string; onVisible?: RefCallback<HTMLParagraphElement> }) {
+  const id = useId()
+  const paragraph = useRef<HTMLParagraphElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const element = paragraph.current
+    if (!element || expanded) return
+    const measure = () => setClipped(element.scrollHeight > element.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [body, expanded])
+  useLayoutEffect(() => {
+    const element = paragraph.current
+    if (!element || !onVisible || (!expanded && element.scrollHeight > element.clientHeight)) return
+    return onVisible(element)
+  }, [onVisible, expanded, clipped, body])
+  return (
+    <>
+      {clipped && (
+        <button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}
+          className="inline-flex min-h-10 items-center text-sm font-medium text-accent-strong hover:underline md:min-h-8">
+          {expanded ? text.maintainer.voicesCollapse : text.maintainer.voicesExpand}
+        </button>
+      )}
+      <p id={id} ref={paragraph} className={`mt-1 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800${expanded ? '' : ' line-clamp-3'}`}>{body}</p>
+    </>
+  )
+}
 
 // The inbox links to feedback from others. Don't let two newer replies by
 // the reader crowd that message out of the two-row preview.
@@ -94,7 +126,7 @@ export function VoicesPanel({ app, projectId, stackId, covered }: { app: Busines
                                 {ownerIds.has(comment.author.id) ? <span className="rounded bg-stone-100 px-1.5 py-0.5 text-stone-700">{text.comments.ownerBadge}</span> : null}
                                 <time dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}</time>
                               </p>
-                              <p ref={comment === feedback ? feedbackRef?.(comment.createdAt) : undefined} className="mt-1 line-clamp-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
+                              <FeedbackBody body={comment.body} onVisible={comment === feedback ? feedbackRef?.(comment.createdAt) : undefined} />
                             </div>
                           </div>
                           {stackId && allowed ? (

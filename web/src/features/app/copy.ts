@@ -166,6 +166,8 @@ export const textJa = {
     voicesTitle: '利用者の声',
     voicesNew: (count: number) => `新着 ${count}`,
     voicesAll: 'すべて見る',
+    voicesExpand: '全文を表示',
+    voicesCollapse: '折りたたむ',
     voicesFix: 'これを AIで直す',
     voicesEmpty: 'まだ利用者の声は届いていません。',
   },

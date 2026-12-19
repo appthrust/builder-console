@@ -2,6 +2,42 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('a clipped comment stays unread until keyboard expansion @mock @story', async ({ page }) => {
+  const app = seed.apps.keihi
+  const path = `/api/console/apps/${app.id}/comments`
+  const body = '経費の明細を確認してください。'.repeat(24) + '\n以上です'
+  await page.route(`**${path}`, async route => {
+    const response = await route.fetch()
+    const comments = await response.json()
+    comments[0].body = body
+    await route.fulfill({ response, json: comments })
+  })
+  let seen = 0
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === `${path}/seen`) seen++
+  })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(`/${app.groupPath}/${app.slug}#voices`)
+  const panel = page.getByTestId('voices-panel')
+  const expand = panel.getByRole('button', { name: '全文を表示' })
+  const message = panel.getByText(/以上です/)
+  await expect(expand).toBeInViewport()
+  expect(await message.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+  await page.reload()
+  await expect(expand).toBeInViewport()
+  expect(seen).toBe(0)
+  await expand.press('Enter')
+  const collapse = panel.getByRole('button', { name: '折りたたむ' })
+  await expect(collapse).toBeFocused()
+  expect(await message.evaluate(el => el.scrollHeight === el.clientHeight)).toBe(true)
+  await expect.poll(() => seen).toBe(1)
+  await collapse.press('Space')
+  await expect(expand).toBeFocused()
+  await expand.click()
+  await expect(collapse).toBeVisible()
+  expect(seen).toBe(1)
+})
+
 test('a comment notification still shows feedback behind two replies by the maintainer @mock @story', async ({ page, request }) => {
   const app = seed.apps.keihi
   await page.setViewportSize({ width: 320, height: 640 })
