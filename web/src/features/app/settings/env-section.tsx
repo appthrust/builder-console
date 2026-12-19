@@ -169,8 +169,8 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const restage = (next: (current: EnvChanges) => EnvChanges) => setStaged((current) => next(rebaseChanges(entries, current)))
   const [editing, setEditing] = useState<{ key: string; value: string }>()
   const rows = useMemo(() => pendingRows(entries, changes), [entries, changes])
-  const ownRows = useMemo(() => rows.filter((entry) => isUserOwned(entry) && !entry.key.startsWith('DATABASE_')), [rows])
-  const automaticRows = useMemo(() => rows.filter((entry) => !isUserOwned(entry) || entry.key.startsWith('DATABASE_')), [rows])
+  const ownRows = useMemo(() => rows.filter(isUserOwned), [rows])
+  const automaticRows = useMemo(() => rows.filter((entry) => !isUserOwned(entry)), [rows])
   const unsupported = hasUnsupportedEntry(entries)
 
   const mutation = useMutation({

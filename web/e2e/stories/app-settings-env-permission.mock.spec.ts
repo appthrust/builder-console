@@ -9,6 +9,36 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('a user setting with a database prefix stays editable alongside generated keys @mock @story', async ({ page }) => {
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const table = page.getByTestId('env-table')
+    const key = env.getByLabel('名前', { exact: true })
+    const add = env.getByRole('button', { name: '追加', exact: true })
+    await key.fill('DATABASE_HOST')
+    await expect(add).toBeDisabled()
+    await expect(env.getByText('同じ名前の設定値がすでにあります。')).toBeVisible()
+    await key.fill(' DATABASE_LABEL ')
+    await env.getByLabel('値', { exact: true }).fill('test')
+    await key.press('Enter')
+    const row = table.getByRole('row').filter({ hasText: 'DATABASE_LABEL' })
+    await expect(row).toContainText('追加')
+    const saved = await captureWrite(page, 'PUT', envPath, () => env.getByRole('button', { name: '保存', exact: true }).click())
+    expect(saved.body).toEqual({ variables: [
+      { key: 'APP_TITLE', value: app.slug, sensitive: false },
+      { key: 'DATABASE_LABEL', value: 'test', sensitive: false },
+    ] })
+    await expect(env.getByRole('status')).toHaveText('保存しました。')
+    await page.reload()
+    await expect(row.getByRole('button', { name: 'DATABASE_LABEL の値を変える' })).toBeVisible()
+    await env.getByRole('button', { name: '詳しい人向け' }).click()
+    await env.getByRole('button', { name: /^自動で設定される値/ }).click()
+    const generated = env.getByRole('row').filter({ hasText: 'DATABASE_HOST' })
+    await expect(generated).toBeVisible()
+    await expect(generated.getByRole('button')).toHaveCount(0)
+    await expect(table).not.toContainText('DATABASE_HOST')
+  })
+
   test('mobile edits keep IME input active and all staged actions inside the card @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(`${settingsPath}#env`)
