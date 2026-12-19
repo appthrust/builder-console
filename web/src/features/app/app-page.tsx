@@ -118,7 +118,11 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
     ? repositories.data?.data.find((repository) => repository.id === session?.progress.sourceRepositoryId)
     : sourceRepositoryFor(view, repositories.data?.data)
   const [deleting, setDeleting] = useState(false)
-  const [shareOpen, setShareOpen] = useState(false)
+  // History navigation between tabs keeps this page mounted. Discard the
+  // dialog only when the router commits the new tab, not on a cancelled Back.
+  const [shareTab, setShareTab] = useState<AppTab>()
+  if (shareTab !== undefined && shareTab !== tab) setShareTab(undefined)
+  const openShare = () => setShareTab(tab)
 
   const tabs = TABS.filter((id) => id !== 'data' || databaseId).map((id) => {
     const lockedTitle = id === 'logs' && logsForbidden ? text.logs.forbiddenTitle : id === 'data' ? dataLockedTitle : undefined
@@ -131,7 +135,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} onShare={() => setShareOpen(true)} onDelete={() => setDeleting(true)} />
+      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} onShare={openShare} onDelete={() => setDeleting(true)} />
       <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} legacy behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
 
       {/* 「利用者にはこう見えます →」 continues the tab row's rule on wide screens and sits above the tabs on phones. */}
@@ -167,14 +171,14 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
         ) : current === 'releases' ? (
           <ReleasesTab projectId={projectId} view={view} />
         ) : current === 'settings' ? (
-          <SettingsTab projectId={projectId} app={app} view={view} access={access} onShare={() => setShareOpen(true)} sourceRepository={sourceRepository} canEdit={canEdit} canEditEnvironment={operations?.editEnvironment === true} onDelete={() => setDeleting(true)} />
+          <SettingsTab projectId={projectId} app={app} view={view} access={access} onShare={openShare} sourceRepository={sourceRepository} canEdit={canEdit} canEditEnvironment={operations?.editEnvironment === true} onDelete={() => setDeleting(true)} />
         ) : (
           <LogsTab app={app} view={view} logs={logs} isAdmin={me.isConsoleAdmin} />
         )}
       </div>
 
       {canEdit ? <DeleteAppDialog projectId={projectId} app={app} view={view} sourceRepository={sourceRepository} open={deleting} onOpenChange={setDeleting} /> : null}
-      {shareOpen ? <ShareDialog app={app} me={me} canEdit={canEdit} publishId={view.platform?.publish?.id} url={view.url} access={access} open={shareOpen} onOpenChange={setShareOpen} onAccessError={setManualAccessError} /> : null}
+      {shareTab === tab ? <ShareDialog app={app} me={me} canEdit={canEdit} publishId={view.platform?.publish?.id} url={view.url} access={access} open onOpenChange={(open) => setShareTab(open ? tab : undefined)} onAccessError={setManualAccessError} /> : null}
     </div>
   )
 }

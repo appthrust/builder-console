@@ -2,6 +2,34 @@ import { captureWrite, expect, seed, test, withExpectedFailures } from '../suppo
 
 const accessWrite = '/api/v1/projects/{projectId}/publishes/{publishId}/access'
 
+test('Back between app tabs discards sharing edits only after confirmation @mock @story', async ({ page }) => {
+  const app = seed.apps.mitsumori
+  const path = `/${app.groupPath}/${app.slug}`
+  await page.goto(path)
+  await page.getByRole('link', { name: '設定', exact: true }).click()
+  const settingsShare = page.locator('#share').getByRole('button', { name: '共有' })
+  await settingsShare.click()
+  const group = page.getByRole('checkbox', { name: '営業2課' })
+  await group.click()
+  await page.goBack()
+  await page.getByRole('button', { name: '入力を続ける' }).click()
+  await expect(group).toBeChecked()
+  await page.goBack()
+  await page.getByRole('button', { name: '保存せずに移動' }).click()
+  await expect(page).toHaveURL(path)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.goForward()
+  await settingsShare.click()
+  await expect(group).not.toBeChecked()
+  await page.goBack()
+  await expect(page).toHaveURL(path)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  await page.goForward()
+  await expect(settingsShare).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
 test('browser Back protects a changed sharing group and leaves once on discard @mock @story', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('link', { name: '見積作成を管理する' }).click()
