@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { MoreHorizontal, Trash2 } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { isConsoleError } from '../../api/console'
 import { isUnknownPerson, membershipRoots, type AppComment, type Group, type Me, type PersonRef } from '../../model/contracts/console'
 import { commentsQuery, useGroups, useMe } from '../../api/queries/console'
@@ -72,7 +72,17 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
   if (deletingId !== undefined && !deleting) setDeletingId(undefined)
   const id = useId()
   const input = commentInput(body)
-  useUnsavedChangesGuard(input.body.length > 0, text.comments.unsent)
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const resumeAfterPost = useRef(false)
+  useUnsavedChangesGuard(input.body.length > 0, text.comments.unsent, composer)
+  useLayoutEffect(() => {
+    if (resumeAfterPost.current && !post.isPending) {
+      resumeAfterPost.current = false
+      // The disabled Send button loses focus. Don't interrupt a new task.
+      if (document.activeElement === document.body) composer.current?.focus()
+    }
+    if (focused) composer.current?.scrollIntoView({ block: 'nearest' })
+  }, [focused, post.isPending, body === ''])
   const department = commentDepartment(me, groups)
   // An owner the server can no longer resolve is not marked as one.
   const ownerIds = new Set(owners.filter((owner) => !isUnknownPerson(owner)).map((owner) => owner.id))
@@ -85,6 +95,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
         event.preventDefault()
         if (!input.canSend || post.isPending) return
         post.mutate(input.body, { onSuccess: () => {
+          resumeAfterPost.current = true
           setBody('')
           post.reset()
         } })
@@ -92,11 +103,12 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <TextArea
+              ref={composer}
               id={id}
               aria-label={text.comments.body}
               aria-describedby={showCounter ? `${id}-hint` : undefined}
               placeholder={text.comments.placeholder}
-              className="min-h-0 resize-y"
+              className="min-h-0 scroll-mt-24 scroll-mb-4 resize-y"
               rows={focused ? 3 : 1}
               value={body}
               onFocus={() => setFocused(true)}

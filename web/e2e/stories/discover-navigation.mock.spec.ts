@@ -1,6 +1,27 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('mobile comment entry resumes in view and supports consecutive keyboard posts @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide#comments`)
+    const composer = page.getByRole('textbox', { name: 'コメントの本文' })
+    await composer.fill('返信の途中')
+    await page.getByRole('link', { name: '概要', exact: true }).click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(composer).toBeFocused()
+    await expect(composer).toBeInViewport({ ratio: 1 })
+    await expect(composer).toHaveValue('返信の途中')
+    for (const body of ['最初のコメント', '続けて送るコメント']) {
+      await composer.fill(body)
+      await composer.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(page.getByText(body, { exact: true })).toBeVisible()
+      await expect(composer).toBeEmpty()
+      await expect(composer).toBeFocused()
+    }
+  })
+
   test('guide editing restores the field on resume and the edit button on exit @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.setViewportSize({ width: 375, height: 667 })
@@ -288,6 +309,7 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.getByText(/入力中のコメントは送信されていません/)).toBeVisible()
     await page.getByRole('button', { name: '入力を続ける' }).click()
     await expect(composer).toHaveValue('未送信のテスト')
+    await expect(composer).toBeFocused()
     await exit.click()
     await page.getByRole('button', { name: '保存せずに移動' }).click()
     await expect(page).not.toHaveURL(/as=user/)
