@@ -13,6 +13,27 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('removing and restoring a setting rechecks a duplicate name without retyping @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const key = env.getByLabel('名前', { exact: true })
+    const add = env.getByRole('button', { name: '追加', exact: true })
+    const duplicate = env.getByText('同じ名前の設定値がすでにあります。')
+    await key.fill(' APP_TITLE ')
+    await expect(duplicate).toBeVisible()
+    await expect(add).toBeDisabled()
+    await env.getByRole('button', { name: 'APP_TITLE を削除' }).click()
+    await expect(duplicate).toBeHidden()
+    await expect(add).toBeEnabled()
+    await env.getByRole('button', { name: 'APP_TITLE の変更を戻す' }).click()
+    await expect(duplicate).toBeVisible()
+    await expect(add).toBeDisabled()
+    await env.getByRole('button', { name: '変更を取り消す' }).click()
+    await expect(key).toBeEmpty()
+    await expect(duplicate).toBeHidden()
+  })
+
   test('editing or removing another setting never loses the current value @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)

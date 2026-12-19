@@ -220,6 +220,7 @@ export const textJa = {
     envChange: { added: '追加', edited: '変更', removed: '削除' },
     envPending: (count: number) => `保存していない変更が ${count} 件あります。`,
     envDiscard: '変更を取り消す',
+    envNotAdded: '入力中の設定値はまだ保存対象ではありません。「追加」を押してから保存してください。',
     envKeyRequired: '名前を入力してください。',
     envAdding: '追加する設定値',
     envForbiddenTitle: '設定値を保存する権限がありません',

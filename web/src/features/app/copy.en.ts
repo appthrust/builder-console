@@ -213,6 +213,7 @@ export const textEn: typeof textJa = {
     envChange: { added: 'Added', edited: 'Changed', removed: 'Removed' },
     envPending: (count: number) => count === 1 ? 'You have 1 unsaved change.' : `You have ${count} unsaved changes.`,
     envDiscard: 'Discard changes',
+    envNotAdded: 'The setting you are typing is not included in Save. Choose Add first.',
     envKeyRequired: 'Enter a name.',
     envAdding: 'Setting to add',
     envForbiddenTitle: 'You cannot save settings for this app',

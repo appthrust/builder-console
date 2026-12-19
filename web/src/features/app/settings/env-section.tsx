@@ -178,6 +178,8 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       // A read that started before the write must not land over the written configuration.
       await queryClient.cancelQueries({ queryKey: envVarsKey(write.scope), exact: true })
       queryClient.setQueryData(envVarsKey(write.scope), written)
+      // An unfinished add survives Save and now belongs to our own new revision.
+      setEditRevision(written.revision)
       setStaged(NO_CHANGES)
       setEditing(undefined)
     },
@@ -240,14 +242,19 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
     getRowId: (entry) => entry.key,
   })
 
+  const keyTaken = (key: string) => rows.some((entry) => entry.key === key && entry.change !== 'removed')
   const form = useForm({
     defaultValues: { key: '', value: '', sensitive: false },
     onSubmit: ({ value, formApi }) => {
+      if (busy || keyTaken(value.key.trim())) return
       restage((current) => stageAdd(entries, current, value.key.trim(), value.value, value.sensitive))
       formApi.reset()
     },
   })
   const addingDirty = useStore(form.store, (state) => !state.isDefaultValue)
+  // Removing or restoring a row changes availability without changing the input.
+  const addKey = useStore(form.store, (state) => state.values.key.trim())
+  const duplicate = Boolean(addKey) && keyTaken(addKey)
   // The inline edit participates in Save even before the row's apply button is pressed.
   const pending = useMemo(() => editing && editingDirty
     ? stageEdit(entries, changes, editing.key, editing.value)
@@ -313,13 +320,12 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
                   const trimmed = value.trim()
                   if (!trimmed) return text.settings.envKeyRequired
                   if (!ENV_KEY.test(trimmed)) return copy.app.settings.envKeyInvalid
-                  if (rows.some((entry) => entry.key === trimmed && entry.change !== 'removed')) return copy.app.settings.envKeyDuplicate
                   return undefined
                 },
               }}
             >
               {(field) => {
-                const error = field.state.meta.isTouched ? fieldError(field.state.meta.errors) : undefined
+                const error = duplicate ? copy.app.settings.envKeyDuplicate : field.state.meta.isTouched ? fieldError(field.state.meta.errors) : undefined
                 return (
                   <Field id="env-key" label={copy.app.settings.envKey} error={error}>
                     <TextInput
@@ -371,9 +377,9 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
                 />
               )}
             </form.Field>
-            <form.Subscribe selector={(state) => [state.values.key.trim().length > 0, state.canSubmit] as const}>
-              {([hasKey, canSubmit]) => (
-                <Button type="submit" icon={<Plus />} disabled={busy || !hasKey || !canSubmit}>
+            <form.Subscribe selector={(state) => state.canSubmit}>
+              {(canSubmit) => (
+                <Button type="submit" icon={<Plus />} disabled={busy || !addKey || duplicate || !canSubmit}>
                   {copy.app.settings.envAdd}
                 </Button>
               )}
@@ -393,9 +399,10 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
           className="mt-5 space-y-3"
         >
           {pendingCount > 0 ? <p className="text-sm text-stone-600">{text.settings.envPending(pendingCount)}</p> : null}
+          {addingDirty ? <p className="text-sm text-stone-600">{text.settings.envNotAdded}</p> : null}
           <div className="flex flex-wrap items-center gap-3">
             <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || conflict || pendingCount === 0} saved={mutation.isSuccess && !dirty} />
-            {pendingCount > 0 || editingDirty ? (
+            {dirty || editingDirty ? (
               <Button tone="ghost" disabled={busy} onClick={discard}>
                 {text.settings.envDiscard}
               </Button>

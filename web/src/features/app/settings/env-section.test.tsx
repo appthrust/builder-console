@@ -107,6 +107,28 @@ async function savedKeys(): Promise<string[]> {
   return config.variables.filter((entry) => entry.source === 'user').map((entry) => entry.key).sort()
 }
 
+test('saving staged changes preserves an unfinished add without a false revision conflict', async () => {
+  await render()
+  await stage('FIRST_FLAG', 'on')
+  const key = section().querySelector<HTMLInputElement>('#env-key')!
+  const value = section().querySelector<HTMLInputElement>('#env-value')!
+  await act(async () => { type(key, 'SECOND_FLAG'); type(value, 'off') })
+  await save()
+  expect(shown()).not.toContain(text.settings.envConflictTitle)
+  expect(shown()).toContain(text.settings.envNotAdded)
+  expect(await savedKeys()).toContain('FIRST_FLAG')
+  expect(await savedKeys()).not.toContain('SECOND_FLAG')
+  expect(key.value).toBe('SECOND_FLAG')
+  expect(value.value).toBe('off')
+  const latest = revision()
+  await act(async () => { addForm().requestSubmit() })
+  await settle()
+  expect(saveButton().disabled).toBe(false)
+  await save()
+  expect(puts().at(-1)?.ifMatch).toBe(`"${latest}"`)
+  expect(await savedKeys()).toContain('SECOND_FLAG')
+})
+
 test('a refused save keeps the staged change and says what to ask for; the save after the grant writes it', async () => {
   await render()
   const before = await savedKeys()
