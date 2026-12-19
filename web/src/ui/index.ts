@@ -27,6 +27,7 @@ export {
   CollapsibleContent,
   CollapsibleTrigger,
   ConfirmDialog,
+  ConfirmationInput,
   Dialog,
   Disclosure,
   DropdownMenu,

@@ -166,6 +166,10 @@ test.describe('App retire @app', () => {
     await typeName(page).fill(appName.slice(1))
     await expect(confirmButton(page)).toBeDisabled()
     await typeName(page).fill(appName)
+    await typeName(page).dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await typeName(page).dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
+    await expect(confirmButton(page)).toBeEnabled()
+    expect(writes).toEqual([`POST ${app.plans}`])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('retire-preview.png'), fullPage: true })
 

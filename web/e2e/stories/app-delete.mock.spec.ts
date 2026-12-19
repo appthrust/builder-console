@@ -2,6 +2,29 @@ import type { Route } from '@playwright/test'
 import { test, expect, seed, captureWrite, withExpectedFailures } from '../support/fixtures'
 
 test.describe('App delete @app', () => {
+  test('a long name wraps on mobile and IME Enter does not delete the app @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    const displayName = 'QA64abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    expect((await request.patch(`/api/console/apps/${app.id}`, { data: { displayName } })).ok()).toBe(true)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    await page.getByRole('region', { name: '危険な操作' }).getByRole('button', { name: '削除する', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const input = dialog.getByRole('textbox')
+    await input.fill(displayName)
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const deletes: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'DELETE') deletes.push(req.url())
+    })
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await input.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
+    await expect(dialog.getByRole('button', { name: '完全に削除する' })).toBeEnabled()
+    await dialog.getByRole('button', { name: 'キャンセル' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(deletes).toEqual([])
+  })
+
   test('renaming an app and restoring its name never restores deletion consent @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)

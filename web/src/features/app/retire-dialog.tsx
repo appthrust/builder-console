@@ -7,7 +7,7 @@ import { useMe } from '../../api/queries/console'
 import { copy } from '../../copy'
 import type { AppView } from '../../model/app'
 import type { BusinessApp } from '../../model/contracts/console'
-import { ActionError, Button, Dialog, LoadFailed, Loading, Notice, TextInput } from '../../ui'
+import { ActionError, Button, ConfirmationInput, Dialog, LoadFailed, Loading, Notice } from '../../ui'
 import { text } from './copy'
 import { retirementPlanKey, useAppRetirement } from './mutations'
 import { retireText } from './retire-copy'
@@ -217,29 +217,13 @@ const ticketBlockers = (ticket: RetirementTicket) => blockerLines({ blockers: ti
 
 /** The plan, its blockers, and the app's name typed for exactly this plan; a blocked or unproven plan takes no name. */
 function PreviewBody({ app, plan, value, onChange, onEnter }: { app: BusinessApp; plan: RetirementPlan; value: string; onChange: (value: string) => void; onEnter: () => void }) {
-  const inputId = useId()
   const blocked = !retirable(plan)
   return (
     <div className="space-y-4">
       {blocked ? <Blockers title={retireText.blockedTitle} lines={blockerLines(plan)} /> : <p>{retireText.irreversible}</p>}
       {!blocked && snapshotsFirst(plan.databases) ? <SnapshotsFirstNotice /> : null}
       <PlanLists remove={plan.remove} retain={plan.retain} databases={plan.databases} />
-      {blocked ? null : (
-        <div>
-          <label htmlFor={inputId} className="block text-sm text-stone-700">{copy.common.confirmTyping(app.displayName)}</label>
-          <TextInput
-            id={inputId}
-            className="mt-1.5"
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') onEnter()
-            }}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </div>
-      )}
+      {blocked ? null : <ConfirmationInput name={app.displayName} value={value} onChange={onChange} onEnter={onEnter} />}
     </div>
   )
 }

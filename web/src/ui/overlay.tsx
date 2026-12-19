@@ -43,7 +43,7 @@ export function Dialog({
           )}
         >
           <div className="flex items-start justify-between gap-4 px-5 pt-5">
-            <div className="min-w-0">
+            <div className="min-w-0 break-words">
               <RDialog.Title className="text-base font-semibold text-stone-900">{title}</RDialog.Title>
               {description ? <RDialog.Description className="mt-1 text-sm text-stone-500">{description}</RDialog.Description> : null}
             </div>
@@ -61,6 +61,32 @@ export function Dialog({
         </RDialog.Content>
       </RDialog.Portal>
     </RDialog.Root>
+  )
+}
+
+export function ConfirmationInput({ name, value, onChange, onEnter }: {
+  name: string
+  value: string
+  onChange: (value: string) => void
+  onEnter?: () => void
+}) {
+  const inputId = useId()
+  return (
+    <div>
+      <label htmlFor={inputId} className="block break-words text-sm text-stone-700">{copy.common.confirmTyping(name)}</label>
+      <TextInput
+        id={inputId}
+        className="mt-1.5"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        onKeyDown={(event) => {
+          // Enter can commit an IME candidate rather than confirm the action.
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) onEnter?.()
+        }}
+      />
+    </div>
   )
 }
 
@@ -98,7 +124,6 @@ export function ConfirmDialog({
   returnFocusRef?: RefObject<HTMLElement | null>
 }) {
   const [typed, setTyped] = useState('')
-  const inputId = useId()
   const ready = !disabled && (!confirmText || typed.trim() === confirmText)
   const change = (next: boolean) => {
     if (pending) return
@@ -124,24 +149,7 @@ export function ConfirmDialog({
     >
       <div className="space-y-4">
         <div>{body}</div>
-        {confirmText ? (
-          <div>
-            <label htmlFor={inputId} className="block text-sm text-stone-700">
-              {copy.common.confirmTyping(confirmText)}
-            </label>
-            <TextInput
-              id={inputId}
-              className="mt-1.5"
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && ready && !pending) onConfirm()
-              }}
-            />
-          </div>
-        ) : null}
+        {confirmText ? <ConfirmationInput name={confirmText} value={typed} onChange={setTyped} onEnter={ready && !pending ? onConfirm : undefined} /> : null}
         {error ? <ActionError error={error} /> : null}
       </div>
     </Dialog>
