@@ -49,6 +49,7 @@ export const textJa = {
     guideLink: 'つかいかたを見る →',
     guideTooLong: 'つかいかたは 4000 字以内で書いてください。',
     guideHint: '見出し・箇条書き・リンクを使って、手順を書けます。',
+    guideConflict: '編集中の項目が別の画面で更新されました。入力内容を控えてから、キャンセルして最新の内容を開き直してください。',
     edit: '編集',
     write: '書く',
     preview: 'プレビュー',

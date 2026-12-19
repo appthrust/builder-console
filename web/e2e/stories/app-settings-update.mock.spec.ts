@@ -1,5 +1,29 @@
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
+test('guide edits preserve independent changes and block conflicting drafts @mock @story', async ({ page, request }) => {
+  const app = seed.apps.mitsumori
+  const path = `/api/console/apps/${app.id}`
+  await page.goto(`/${app.groupPath}/${app.slug}/-/guide`)
+  const edit = page.getByRole('button', { name: '編集', exact: true })
+  const guide = page.getByRole('textbox', { name: 'つかいかた', exact: true })
+  const save = page.getByRole('button', { name: '保存', exact: true })
+  await edit.click()
+  await guide.fill('本文の変更')
+  expect((await request.patch(path, { data: { capabilities: ['別の担当者の変更'] } })).ok()).toBe(true)
+  const write = await captureWrite(page, 'PATCH', path, () => save.click())
+  expect(write.body).toEqual({ guide: '本文の変更' })
+  await expect(page.getByText('別の担当者の変更', { exact: true })).toBeVisible()
+  await edit.click()
+  await guide.fill('未保存の本文')
+  expect((await request.patch(path, { data: { guide: '別の担当者の本文' } })).ok()).toBe(true)
+  await expect(page.getByText(/編集中の項目が別の画面で更新/)).toBeVisible({ timeout: 10_000 })
+  await expect(guide).toHaveValue('未保存の本文')
+  await expect(save).toBeDisabled()
+  await page.getByRole('button', { name: 'キャンセル', exact: true }).click()
+  await page.getByRole('button', { name: '保存せずに閉じる' }).click()
+  await expect(page.getByText('別の担当者の本文', { exact: true })).toBeVisible()
+})
+
 function expectVariables(body: unknown, featureValue?: string) {
   if (!body || typeof body !== 'object' || !('variables' in body) || !Array.isArray(body.variables)) {
     throw new Error('Environment write must contain a variables array')

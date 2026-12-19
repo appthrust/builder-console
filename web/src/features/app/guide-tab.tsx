@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { isUnknownPerson, type BusinessApp, type Person } from '../../model/contracts/console'
 import { copy, relativeTime } from '../../copy'
 import type { AppView } from '../../model/app'
-import { ActionError, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Markdown, TextArea, useUnsavedChangesGuard } from '../../ui'
+import { ActionError, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Markdown, Notice, TextArea, useUnsavedChangesGuard } from '../../ui'
 import { Comments } from './comments'
 import { text } from './copy'
 import { useAppReadBack, useSaveGuide } from './mutations'
@@ -91,13 +91,19 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
   const mutation = useSaveGuide(app.id)
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, useAppReadBack(app.id))
   const [discarding, setDiscarding] = useState(false)
+  // Compare both editors against the same snapshot, not the latest poll.
+  const [base] = useState(() => ({ guide: app.guide, capabilities: app.capabilities.join('\n') }))
+  const latestCapabilities = app.capabilities.join('\n')
   const form = useForm({
-    defaultValues: { guide: app.guide, capabilities: app.capabilities.join('\n') },
+    defaultValues: base,
     validators: { onChange: schema },
-    onSubmit: ({ value, formApi }) => {
-      if (formApi.state.isDefaultValue || mutation.isPending || confirmation.unconfirmed) return
+    onSubmit: ({ formApi }) => {
+      if (!dirty || conflict || mutation.isPending || confirmation.unconfirmed) return
       mutation.mutate(
-        { guide: value.guide, capabilities: parseCapabilities(value.capabilities) },
+        {
+          ...(guideChanged && { guide: values.guide }),
+          ...(capabilitiesChanged && { capabilities: parseCapabilities(values.capabilities) }),
+        },
         { onSuccess: (updated) => {
           formApi.reset({ guide: updated.guide, capabilities: updated.capabilities.join('\n') })
           onSaved()
@@ -105,7 +111,12 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
       )
     },
   })
-  const dirty = useStore(form.store, (state) => !state.isDefaultValue)
+  const values = useStore(form.store, (state) => state.values)
+  const guideChanged = values.guide !== base.guide && values.guide !== app.guide
+  const capabilitiesChanged = values.capabilities !== base.capabilities && values.capabilities !== latestCapabilities
+  const dirty = guideChanged || capabilitiesChanged
+  const conflict = (guideChanged && app.guide !== base.guide) ||
+    (capabilitiesChanged && latestCapabilities !== base.capabilities)
   const unsaved = text.settings.unsaved(copy.app.tabs.guide)
   useUnsavedChangesGuard(dirty, unsaved)
 
@@ -159,9 +170,10 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
             )
           }}
         </form.Field>
+        {conflict && !mutation.isPending ? <Notice tone="warning">{text.app.guideConflict}</Notice> : null}
         <div className="flex flex-wrap items-center gap-3">
           <form.Subscribe selector={(state) => state.canSubmit}>
-            {(canSubmit) => <SaveRow pending={mutation.isPending} disabled={!dirty || !canSubmit || confirmation.unconfirmed} saved={false} />}
+            {(canSubmit) => <SaveRow pending={mutation.isPending} disabled={!dirty || conflict || !canSubmit || confirmation.unconfirmed} saved={false} />}
           </form.Subscribe>
           <Button disabled={mutation.isPending} onClick={() => dirty ? setDiscarding(true) : onCancel()}>{copy.common.cancel}</Button>
         </div>

@@ -96,7 +96,7 @@ export function useAppReadBack(appId: string) {
 export function useSaveGuide(appId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: Pick<BusinessApp, 'guide' | 'capabilities'>) => updateApp(appId, input),
+    mutationFn: (input: Pick<UpdateAppInput, 'guide' | 'capabilities'>) => updateApp(appId, input),
     onSuccess: async (updated) => {
       await writeAppCache(queryClient, updated)
       await queryClient.invalidateQueries({ queryKey: CONSOLE_ROOT })
