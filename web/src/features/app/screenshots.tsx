@@ -51,7 +51,7 @@ export function thumbWidth(shot: Pick<Screenshot, 'width' | 'height'>): number {
  * view with ←/→, and for owners add / remove / reorder. Viewers with no
  * pictures see nothing at all.
  */
-export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string; screenshots: Screenshot[]; canEdit: boolean }) {
+export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { appId: string; screenshots: Screenshot[]; canEdit: boolean }) {
   const headingId = useId()
   const fileInput = useRef<HTMLInputElement>(null)
   const strip = useRef<HTMLUListElement>(null)
@@ -60,10 +60,15 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
   const removalIndex = useRef(-1)
   const [viewing, setViewing] = useState<string>()
   const [removingId, setRemovingId] = useState<string>()
-  const [picked, setPicked] = useState<File>()
+  const [picked, setPicked] = useState<{ file: File; caption: string }>()
   const [problem, setProblem] = useState<string>()
   const [added, setAdded] = useState(false)
   const remove = useRemoveScreenshot(appId)
+  // The successful mutation can render before the refreshed app. Never
+  // return focus to the thumbnail that is about to disappear.
+  const screenshots = remove.isSuccess && received.some(shot => shot.id === remove.variables)
+    ? received.filter(shot => shot.id !== remove.variables)
+    : received
   const reorder = useReorderScreenshots(appId)
   // A change whose answer could not be read may have happened: the app (and its pictures) is read back before another.
   const confirmation = useWriteConfirmation([remove.error, reorder.error], () => { remove.reset(); reorder.reset() }, useAppReadBack(appId))
@@ -108,7 +113,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
     if (!file) return
     const found = screenshotFileProblem(file, screenshots.length)
     setProblem(found)
-    setPicked(found ? undefined : file)
+    if (!found) setPicked({ file, caption: picked?.caption ?? '' })
   }
   const addButton = (
     <Button ref={add} size="sm" icon={<ImagePlus />} onClick={pick}>{text.screenshots.add}</Button>
@@ -210,15 +215,21 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
 
       {canEdit && picked ? (
         <ScreenshotUpload
-          key={`${picked.name}-${picked.lastModified}-${picked.size}`}
+          key={`${picked.file.name}-${picked.file.lastModified}-${picked.file.size}`}
           appId={appId}
-          file={picked}
+          file={picked.file}
+          caption={picked.caption}
+          onCaptionChange={(caption) => setPicked({ file: picked.file, caption })}
+          invalidSelection={Boolean(problem)}
           onChooseAgain={pick}
           onDone={() => {
             setPicked(undefined)
             setAdded(true)
           }}
-          onCancel={() => setPicked(undefined)}
+          onCancel={() => {
+            setPicked(undefined)
+            setProblem(undefined)
+          }}
         />
       ) : null}
 
@@ -247,7 +258,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
         error={remove.error}
         onConfirm={() => {
           if (!removing || remove.isPending) return
-          remove.mutate(removing.id, { onSuccess: () => setRemovingId(undefined), onError: (error) => { if (isUnconfirmedWrite(error)) setRemovingId(undefined) } })
+          remove.mutate(removing.id, { onError: (error) => { if (isUnconfirmedWrite(error)) setRemovingId(undefined) } })
         }}
       />
     </section>
@@ -311,9 +322,12 @@ function ScreenshotViewer({ appId, screenshots, index, onSelect }: {
 }
 
 /** The chosen picture, an optional caption, then upload. */
-function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
+function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelection, onChooseAgain, onDone, onCancel }: {
   appId: string
   file: File
+  caption: string
+  onCaptionChange: (caption: string) => void
+  invalidSelection: boolean
   onChooseAgain: () => void
   onDone: () => void
   onCancel: () => void
@@ -322,7 +336,6 @@ function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
   const upload = useUploadScreenshot(appId)
   const confirmation = useWriteConfirmation([upload.error], upload.reset, useAppReadBack(appId))
   const [preview, setPreview] = useState<string>()
-  const [caption, setCaption] = useState('')
   const captionInput = useRef<HTMLInputElement>(null)
   useUnsavedChangesGuard(!upload.isPending, text.screenshots.unsaved, captionInput)
   const captionTooLong = Array.from(caption.trim()).length > MAX_CAPTION_LENGTH
@@ -339,7 +352,7 @@ function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (captionTooLong || upload.isPending || confirmation.unconfirmed) return
+    if (invalidSelection || captionTooLong || upload.isPending || confirmation.unconfirmed) return
     upload.mutate({ file, caption: caption.trim() || undefined }, { onSuccess: onDone })
   }
 
@@ -365,7 +378,7 @@ function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
             id={`${id}-caption`}
             value={caption}
             invalid={captionTooLong}
-            onChange={(event) => setCaption(event.target.value)}
+            onChange={(event) => onCaptionChange(event.target.value)}
             onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
             className="scroll-mt-24 scroll-mb-4"
             disabled={upload.isPending}
@@ -377,7 +390,7 @@ function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} /> : upload.error ? uploadError ? <Notice tone="error">{uploadError}</Notice> : <ActionError error={upload.error} /> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onCancel} disabled={upload.isPending}>{text.screenshots.cancel}</Button>
-        <Button type="submit" tone="primary" loading={upload.isPending} disabled={captionTooLong || confirmation.unconfirmed}>{text.screenshots.upload}</Button>
+        <Button type="submit" tone="primary" loading={upload.isPending} disabled={invalidSelection || captionTooLong || confirmation.unconfirmed}>{text.screenshots.upload}</Button>
       </div>
     </form>
   )

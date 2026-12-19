@@ -1,6 +1,38 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('replacing a screenshot keeps its caption and never submits a rejected replacement @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
+    const strip = page.getByRole('region', { name: '画面の写真' })
+    const choose = strip.locator('input[type=file]')
+    const caption = strip.getByRole('textbox', { name: '短い説明（任意）' })
+    const submit = strip.getByRole('button', { name: '追加する', exact: true })
+    const preview = strip.locator('form img')
+    const first = { name: 'first.png', mimeType: 'image/png', buffer: await page.screenshot() }
+    await choose.setInputFiles(first)
+    await caption.fill('入力した説明')
+    await expect(preview).toBeVisible()
+    const original = await preview.getAttribute('src')
+    await choose.setInputFiles({ name: 'invalid.txt', mimeType: 'text/plain', buffer: Buffer.from('invalid') })
+    await expect(strip.getByRole('alert')).toBeVisible()
+    await expect(preview).toHaveAttribute('src', original!)
+    await expect(caption).toHaveValue('入力した説明')
+    await expect(submit).toBeDisabled()
+    await page.setViewportSize({ width: 375, height: 667 })
+    await choose.setInputFiles({ name: 'second.png', mimeType: 'image/png', buffer: await page.screenshot() })
+    await expect(strip.getByRole('alert')).toHaveCount(0)
+    await expect(caption).toHaveValue('入力した説明')
+    await expect(preview).toHaveJSProperty('naturalWidth', 375)
+    await submit.click()
+    const added = strip.getByRole('button', { name: '入力した説明を大きく見る' })
+    await added.click()
+    await expect(page.getByRole('dialog').getByRole('img')).toHaveJSProperty('naturalWidth', 375)
+    await page.keyboard.press('Escape')
+    await choose.setInputFiles(first)
+    await expect(caption).toBeEmpty()
+  })
+
   test('a selected screenshot survives cancelled navigation until added or discarded @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`
