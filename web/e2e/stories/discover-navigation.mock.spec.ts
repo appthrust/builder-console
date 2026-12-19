@@ -1,6 +1,43 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a selected screenshot survives cancelled navigation until added or discarded @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto(`${path}#screenshots`)
+    const strip = page.getByRole('region', { name: '画面の写真' })
+    await expect(strip.getByRole('button', { name: '追加', exact: true })).toBeVisible()
+    const file = { name: 'guide.png', mimeType: 'image/png', buffer: await page.screenshot() }
+    const choose = strip.locator('input[type=file]')
+    const caption = strip.getByRole('textbox', { name: '短い説明（任意）' })
+    const settings = page.getByRole('link', { name: '設定', exact: true })
+    await choose.setInputFiles(file)
+    await settings.click()
+    await expect(page.getByRole('dialog')).toContainText('写真はまだ追加されていません')
+    await page.keyboard.press('Escape')
+    await expect(caption).toBeFocused()
+    await caption.fill('明細を確認')
+    await settings.click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(caption).toBeFocused()
+    await expect(caption).toBeInViewport({ ratio: 1 })
+    await expect(caption).toHaveValue('明細を確認')
+    await strip.getByRole('button', { name: '追加する', exact: true }).click()
+    await expect(strip.getByText('写真を追加しました。')).toBeVisible()
+    await settings.click()
+    await expect(page).toHaveURL(`${path}/-/settings`)
+    await page.goBack()
+    await expect(strip.getByRole('button', { name: '明細を確認を大きく見る' })).toBeVisible()
+    await choose.setInputFiles(file)
+    await settings.click()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).toHaveURL(`${path}/-/settings`)
+    await page.goBack()
+    await expect(strip).toBeVisible()
+    await expect(caption).toHaveCount(0)
+  })
+
   test('screenshot actions retain focus and leave modified arrows alone @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)

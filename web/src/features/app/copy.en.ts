@@ -73,6 +73,7 @@ export const textEn: typeof textJa = {
     next: 'Next screenshot',
     add: 'Add',
     addTitle: 'Add a screenshot',
+    unsaved: 'The screenshot has not been added yet. Leaving will discard the selected image and its description.',
     emptyOwner: 'Add screenshots to give people a feel for the app.',
     limits: 'Up to 5 screenshots, 2 MB each (PNG, JPEG, or WebP)',
     count: (n: number) => `${n} / 5 screenshots`,

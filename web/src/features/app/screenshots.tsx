@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, ImagePlus, Trash2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { isConsoleError, screenshotUrl } from '../../api/console'
 import { type Screenshot } from '../../model/contracts/console'
-import { ActionError, Button, ConfirmDialog, Dialog, Field, IconButton, Notice, TextInput } from '../../ui'
+import { ActionError, Button, ConfirmDialog, Dialog, Field, IconButton, Notice, TextInput, useUnsavedChangesGuard } from '../../ui'
 import { text } from './copy'
 import { useAppReadBack, useRemoveScreenshot, useReorderScreenshots, useUploadScreenshot } from './mutations'
 import { isUnconfirmedWrite, UnconfirmedNotice, useWriteConfirmation } from './notices'
@@ -323,6 +323,8 @@ function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
   const confirmation = useWriteConfirmation([upload.error], upload.reset, useAppReadBack(appId))
   const [preview, setPreview] = useState<string>()
   const [caption, setCaption] = useState('')
+  const captionInput = useRef<HTMLInputElement>(null)
+  useUnsavedChangesGuard(!upload.isPending, text.screenshots.unsaved, captionInput)
   const captionTooLong = Array.from(caption.trim()).length > MAX_CAPTION_LENGTH
   const uploadError = upload.error ? screenshotErrorText(upload.error) : undefined
 
@@ -358,7 +360,18 @@ function ScreenshotUpload({ appId, file, onChooseAgain, onDone, onCancel }: {
           error={captionTooLong ? text.screenshots.captionTooLong : undefined}
           className="min-w-0 flex-1"
         >
-          <TextInput id={`${id}-caption`} value={caption} invalid={captionTooLong} onChange={(event) => setCaption(event.target.value)} autoComplete="off" autoFocus />
+          <TextInput
+            ref={captionInput}
+            id={`${id}-caption`}
+            value={caption}
+            invalid={captionTooLong}
+            onChange={(event) => setCaption(event.target.value)}
+            onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+            className="scroll-mt-24 scroll-mb-4"
+            disabled={upload.isPending}
+            autoComplete="off"
+            autoFocus
+          />
         </Field>
       </div>
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} /> : upload.error ? uploadError ? <Notice tone="error">{uploadError}</Notice> : <ActionError error={upload.error} /> : null}

@@ -77,6 +77,7 @@ export const textJa = {
     next: '次の写真',
     add: '追加',
     addTitle: '画面の写真を追加',
+    unsaved: '写真はまだ追加されていません。移動すると選んだ画像と入力した説明が失われます。',
     emptyOwner: '画面の写真を追加すると、使う人がアプリの雰囲気をつかめます',
     limits: '1 枚 2 MB まで、5 枚まで（PNG・JPEG・WebP）',
     count: (n: number) => `${n} / 5 枚`,
