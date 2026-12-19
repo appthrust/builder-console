@@ -1,4 +1,20 @@
 import { isUnknownPerson, pathPrefixes, type BusinessApp, type DirectoryEntry, type Group } from '../../model/contracts/console'
+import { parseResourcePath } from '../../routes/resource-path'
+
+/** Keep only the resource path when submitting a pasted Console link. */
+export function appSearchTerm(input: string, origin: string): string {
+  const term = input.trim()
+  if (!/^(?:https?:\/\/|\/(?!\/))/i.test(term) || /\s/.test(term)) return term
+  let url: URL
+  try {
+    url = new URL(term, origin)
+  } catch {
+    return term
+  }
+  if (url.origin !== origin) return term
+  const resource = parseResourcePath(url.pathname)
+  return resource ? `/${resource.path}` : term
+}
 
 type SearchableApp = Pick<BusinessApp, 'displayName' | 'description' | 'path' | 'group' | 'tags' | 'capabilities' | 'owners'>
 

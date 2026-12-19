@@ -312,6 +312,28 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.getByText(/見つかりませんでした。言葉を変えて/)).toBeVisible()
   })
 
+  test('searching a pasted app link keeps only its path and respects viewer access @mock @story', async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.goto('/')
+    const search = page.getByRole('searchbox')
+    await search.fill(`${new URL(page.url()).origin}${path}/-/data?table=items&row=123#details`)
+    await search.press('Enter')
+    await expect(page).toHaveURL(`/?${new URLSearchParams({ q: path })}`)
+    await expect(search).toHaveValue(path)
+    await page.getByRole('link', { name: '見積作成を管理する' }).click()
+    await expect(page).toHaveURL(path)
+    await page.goBack()
+    await expect(search).toHaveValue(path)
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/company')
+    await search.fill(`${path}/-/guide?as=user#comments`)
+    await search.press('Enter')
+    await expect(page).toHaveURL(`/company?${new URLSearchParams({ q: path })}`)
+    await expect(page.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '見積作成を開く' })).toHaveCount(0)
+  })
+
   test('an app path finds the same app on home and in the directory without expanding access @mock @story', async ({ page, mock }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`

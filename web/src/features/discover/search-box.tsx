@@ -2,6 +2,7 @@ import { Search } from 'lucide-react'
 import { useState } from 'react'
 import { copy } from '../../copy'
 import { Button } from '../../ui'
+import { appSearchTerm } from './search'
 
 /** Typing edits a draft; only submission and explicit clearing change history. */
 export function SearchBox({ id, label, placeholder, q, onSearch }: {
@@ -21,7 +22,7 @@ export function SearchBox({ id, label, placeholder, q, onSearch }: {
   return (
     <form role="search" className="relative" onSubmit={(event) => {
       event.preventDefault()
-      const term = value.trim()
+      const term = appSearchTerm(value, window.location.origin)
       setValue(term)
       if (term !== q) onSearch(term)
     }}>

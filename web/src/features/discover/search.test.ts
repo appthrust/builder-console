@@ -1,7 +1,22 @@
 import { describe, expect, test } from 'bun:test'
 import type { DirectoryEntry } from '../../model/contracts/console'
 import { businessAppOf } from '../../api/testing/app-domain'
-import { ancestorNames, matchesAppSearch, matchesDirectoryEntrySearch } from './search'
+import { ancestorNames, appSearchTerm, matchesAppSearch, matchesDirectoryEntrySearch } from './search'
+
+describe('appSearchTerm', () => {
+  const origin = 'https://console.example.org'
+  test('drops the tab, row and fragment from Console links before search navigation', () => {
+    for (const link of ['/sales/app/', '/sales/app?as=user#comments', `${origin}/sales/app/-/data?row=123&q=test`]) {
+      expect(appSearchTerm(link, origin)).toBe('/sales/app')
+    }
+    expect(appSearchTerm('/-/personal/123/-/guide#comments', origin)).toBe('/-/personal/123')
+  })
+  test('preserves other origins, malformed links, reserved screens and multiword searches', () => {
+    for (const term of ['https://other.example.org/sales/app', '//other.example.org/sales/app', 'http://[', '/bad%zz/', '/help#share', '/sales/app ＰＤＦ', '見積 & #PDF + 50%']) {
+      expect(appSearchTerm(term, origin)).toBe(term)
+    }
+  })
+})
 
 const owner = { id: 'owner', subject: 's', pending: false, displayName: 'Storage Proof', email: 'storage@example.com', avatarVersion: null }
 const app = businessAppOf({
