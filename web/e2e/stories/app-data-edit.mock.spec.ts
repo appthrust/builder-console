@@ -259,6 +259,29 @@ test.describe('App data edit @app', () => {
     await expect(sheet.locator('[data-field="unit_price"] dd')).toHaveText('118,000')
   })
 
+  test('correcting one input keeps other errors and rechecks the value before resubmission @mock @story', async ({ page }) => {
+    await page.goto(dataPath)
+    await page.getByRole('button', { name: '行を追加', exact: true }).click()
+    const sheet = page.getByRole('dialog')
+    const save = sheet.getByRole('button', { name: '保存', exact: true })
+    await save.click()
+    await expect(sheet.getByText('商品名 は必須です')).toBeVisible()
+    await sheet.getByLabel(/^商品名/).fill('コピー用紙')
+    await expect(sheet.getByText('商品名 は必須です')).toHaveCount(0)
+    await expect(sheet.getByText('単価 は必須です')).toBeVisible()
+    await sheet.getByLabel(/^商品名/).clear()
+    await expect(sheet.getByText('商品名 は必須です')).toBeVisible()
+    await sheet.getByLabel(/^商品名/).fill('コピー用紙')
+    const price = sheet.getByLabel(/^単価/)
+    await price.fill('不正')
+    await expect(sheet.getByText('単価 は数値で入力してください')).toBeVisible()
+    await price.fill('１，２００')
+    await expect(price).not.toHaveAttribute('aria-invalid', 'true')
+    await expect(sheet.getByText('単価 は数値で入力してください')).toHaveCount(0)
+    await save.click()
+    await expect(sheet.getByText('行を追加しました。')).toBeVisible()
+  })
+
   test('a constraint violation lands on its field @mock @story', async ({ page, mock }) => {
     await page.goto(dataPath)
     const sheet = await openRow(page, 'ノートPC')
@@ -276,7 +299,12 @@ test.describe('App data edit @app', () => {
     await expect(sheet.getByText('入力内容を確認してください。', { exact: true })).toBeVisible()
 
     await test.step('Client-side checks name the field before anything is sent', async () => {
+      await sheet.getByLabel(/^メモ/).fill('別の欄を編集')
+      await expect(stock).toHaveAttribute('aria-invalid', 'true')
       await stock.fill('たくさん')
+      await expect(sheet.getByText('在庫 の値が条件を満たしていません')).toHaveCount(0)
+      await expect(sheet.getByText('入力内容を確認してください。')).toHaveCount(0)
+      await expect(sheet.getByText('在庫 は整数で入力してください')).toBeVisible()
       await sheet.getByRole('button', { name: '保存', exact: true }).click()
       await expect(sheet.getByText('在庫 は整数で入力してください', { exact: true })).toBeVisible()
       await sheet.getByLabel(/^商品名/).fill('')

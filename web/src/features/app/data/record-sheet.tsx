@@ -18,6 +18,7 @@ import {
   expectedFor,
   formatTimestampFull,
   mapSaveError,
+  parseFormField,
   parseFormValues,
   rebaseForm,
   toFormValues,
@@ -123,6 +124,7 @@ function SheetBody({
   const [base, setBase] = useState<DataRow | null>(current)
   const [form, setForm] = useState<FormValues>(() => toFormValues(collection, current))
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const validateChanges = useRef(false)
   const [saveError, setSaveError] = useState<SaveError>()
   const [notice, setNotice] = useState<SheetNotice>()
   const [reloading, setReloading] = useState(false)
@@ -160,6 +162,7 @@ function SheetBody({
   }
 
   const startEditing = () => {
+    validateChanges.current = false
     setBase(current)
     setForm(toFormValues(collection, current))
     setFieldErrors({})
@@ -197,11 +200,28 @@ function SheetBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- focus once per error
   }, [saveError, pending])
 
+  const changeField = (field: Field, value: string) => {
+    setForm((previous) => ({ ...previous, [field.name]: value }))
+    if (!validateChanges.current) return
+    // A server rejection describes the submitted value, not the next one.
+    if (saveError && Object.hasOwn(saveError.fieldErrors, field.name)) setSaveError(undefined)
+    const parsed = parseFormField(field, value, mode)
+    const error = parsed && 'error' in parsed ? parsed.error : undefined
+    if (error === fieldErrors[field.name]) return
+    setFieldErrors((previous) => {
+      const next = { ...previous }
+      if (error) next[field.name] = error
+      else delete next[field.name]
+      return next
+    })
+  }
+
   const save = (event: FormEvent) => {
     event.preventDefault()
     // A write that may have happened is read back first; nothing is sent again before that. Nothing is
     // sent once writing is withdrawn.
     if (mutations.unconfirmed || !permitted) return
+    validateChanges.current = true
     const parsed = parseFormValues(collection, form, mode)
     setFieldErrors(parsed.errors)
     setSaveError(undefined)
@@ -393,7 +413,7 @@ function SheetBody({
                 field={field}
                 value={form[field.name] ?? ''}
                 stored={base?.values[field.name]}
-                onChange={(value) => setForm((previous) => ({ ...previous, [field.name]: value }))}
+                onChange={(value) => changeField(field, value)}
                 error={fieldErrors[field.name]}
                 mode={mode}
                 referenceLabel={field.reference ? referenceLabels.get(`${field.reference.schema}.${field.reference.table}`) : undefined}

@@ -164,6 +164,14 @@ function parseValue(field: Field, raw: string): Parsed {
   }
 }
 
+/** An omitted value uses the database default on create. */
+export function parseFormField(field: Field, raw: string, mode: FormMode): Parsed | undefined {
+  if (field.readOnly) return undefined
+  if (raw.trim() !== '') return parseValue(field, raw)
+  if (mode === 'create' && field.hasDefault) return undefined
+  return field.nullable ? { value: null } : { error: writeText.validation.required(field.label) }
+}
+
 /**
  * Form → row values. Read-only fields (auto-filled keys and timestamps) are
  * never emitted. An empty input means: on create, leave it to the column
@@ -175,15 +183,8 @@ export function parseFormValues(collection: Collection, form: FormValues, mode: 
   const values: Record<string, unknown> = {}
   const errors: Record<string, string> = {}
   for (const field of collection.fields) {
-    if (field.readOnly) continue
-    const raw = form[field.name] ?? ''
-    if (raw.trim() === '') {
-      if (mode === 'create' && field.hasDefault) continue
-      if (field.nullable) values[field.name] = null
-      else errors[field.name] = writeText.validation.required(field.label)
-      continue
-    }
-    const parsed = parseValue(field, raw)
+    const parsed = parseFormField(field, form[field.name] ?? '', mode)
+    if (!parsed) continue
     if ('error' in parsed) errors[field.name] = parsed.error
     else values[field.name] = parsed.value
   }
