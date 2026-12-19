@@ -3,7 +3,7 @@
 // The route resolves `/<group-path>/<slug>` to the BusinessApp; the platform side is joined by `stackId` (src/model/app.ts).
 import { ExternalLink, Lock, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useRef, useState, type RefObject } from 'react'
 import { appAccessRequestsQuery, useGroups, useMe } from '../../api/queries/console'
 import { accessRequestsQuery } from '../../api/queries/application-iam'
@@ -123,7 +123,10 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   const [dialog, setDialog] = useState<{ tab: AppTab; kind: 'share' | 'delete' }>()
   if (dialog && dialog.tab !== tab) setDialog(undefined)
   const navigate = useNavigate()
-  const requestsLink = useLocation({ select: location => location.hash === 'requests' }) && tab === 'overview'
+  const requestsLink = useRouterState({ select: state => state.location.hash === 'requests' }) && tab === 'overview'
+  // Back removes the hash before the old overview unmounts. Only acknowledge
+  // feedback once navigation has settled on an unobstructed overview.
+  const navigating = useRouterState({ select: state => state.status === 'pending' })
   const shareButton = useRef<HTMLButtonElement>(null)
   const closeShare = () => {
     setDialog(undefined)
@@ -162,6 +165,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
           <LoadFailed onRetry={views.refetch} error={views.error} />
         ) : current === 'overview' ? (
           <OverviewTab
+            covered={navigating || requestsLink || dialog?.tab === tab}
             projectId={projectId}
             app={app}
             view={view}

@@ -2,6 +2,34 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('checking a request leaves feedback unread until the overview is revealed @mock @story', async ({ page }) => {
+  const app = seed.apps.keihi
+  const seen: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === `/api/console/apps/${app.id}/comments/seen`) {
+      seen.push(request.url())
+    }
+  })
+  await page.goto('/')
+  const feedback = page.getByRole('link', { name: `${app.name}: コメントを見る` })
+  await expect(feedback).toBeVisible()
+  await page.getByRole('link', { name: `${app.name}: 申請を見る` }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  await expect(dialog).toContainText('経費の確認で使います')
+  await expect(page.getByTestId('voices-panel')).toContainText('総務でも使いたいです')
+  await page.goBack()
+  await expect(feedback).toBeVisible()
+  expect(seen).toHaveLength(0)
+  await page.goForward()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('voices-new')).toHaveText('新着 1')
+  await expect.poll(() => seen.length).toBe(1)
+  await page.goBack()
+  await expect(page.getByRole('link', { name: `${app.name}: 申請を見る` })).toBeVisible()
+  await expect(feedback).toHaveCount(0)
+})
+
 test('Back protects an unsent request but not whitespace or a submitted message @mock @story', async ({ page, mock }) => {
   await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
   const app = seed.apps.mitsumori

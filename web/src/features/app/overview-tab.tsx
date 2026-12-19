@@ -43,6 +43,7 @@ export function UserViewLink() {
 }
 
 export function OverviewTab({
+  covered,
   projectId,
   app,
   view,
@@ -53,6 +54,7 @@ export function OverviewTab({
   canEdit,
   onDelete,
 }: {
+  covered: boolean
   projectId: string
   app: BusinessApp
   view: AppView
@@ -107,7 +109,7 @@ export function OverviewTab({
     // Keyed by app: the dismissal and the pinned new count belong to one app's page.
     <div key={app.id} className="space-y-6">
       <IntroGapNotice app={app} />
-      <VoicesPanel app={app} projectId={projectId} stackId={improvable ? app.stackId : undefined} />
+      <VoicesPanel covered={covered} app={app} projectId={projectId} stackId={improvable ? app.stackId : undefined} />
     </div>
   ) : null
 

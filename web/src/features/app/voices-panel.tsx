@@ -21,7 +21,7 @@ const SHOWN = 2
  * having seen the comments; the new count stays as it was on arrival so the badge does not vanish under the reader.
  * `stackId`: the app's stack while it can be improved (no build session running); without it there is no AI entry.
  */
-export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; projectId: string; stackId: string | undefined }) {
+export function VoicesPanel({ app, projectId, stackId, covered }: { app: BusinessApp; projectId: string; stackId: string | undefined; covered: boolean }) {
   const comments = useQuery(commentsQuery(app.id))
   const access = useQuery({ ...capabilitiesOptions(projectId, stackId), enabled: !!stackId })
   const allowed = app.permissions.maintain && access.isSuccess && canImprove(access.data, true)
@@ -33,12 +33,13 @@ export function VoicesPanel({ app, projectId, stackId }: { app: BusinessApp; pro
   const marked = useRef(false)
   // Pin the arrival count, but only mark a loaded thread with unread comments from others.
   useEffect(() => {
-    if (!inbox.ready) return
+    // A request link mounts the overview behind a dialog before the reader sees it.
+    if (covered || !inbox.ready) return
     setArrival((count) => count ?? unread)
     if (marked.current || unread <= 0 || !comments.data?.some((comment) => comment.author.id !== me.person.id)) return
     marked.current = true
     markSeen()
-  }, [inbox.ready, unread, comments.data, me.person.id, markSeen])
+  }, [covered, inbox.ready, unread, comments.data, me.person.id, markSeen])
   const [fixing, setFixing] = useState<AppComment>()
   const ownerIds = new Set(app.owners.filter((owner) => !isUnknownPerson(owner)).map((owner) => owner.id))
   const newCount = arrival ?? unread

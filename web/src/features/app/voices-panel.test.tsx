@@ -56,7 +56,7 @@ async function renderPanel({ unread, author, delayed = false }: { unread: number
     container.remove()
     client.clear()
   })
-  await act(async () => { root.render(<QueryClientProvider client={client}><RouterContextProvider router={router}><VoicesPanel app={app} projectId={me.projectId} stackId={undefined} /></RouterContextProvider></QueryClientProvider>) })
+  await act(async () => { root.render(<QueryClientProvider client={client}><RouterContextProvider router={router}><VoicesPanel app={app} projectId={me.projectId} stackId={undefined} covered={false} /></RouterContextProvider></QueryClientProvider>) })
   await settle()
   return { client, container, writes, releaseComments }
 }
