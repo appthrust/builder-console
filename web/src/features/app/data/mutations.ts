@@ -93,7 +93,7 @@ export function useRowWriteConfirmation(projectId: string, databaseId: string, c
  * the database returned, verified at the boundary to be the row addressed (an
  * answer without it is unconfirmed: nothing is patched, dropped or reported saved).
  */
-export function useDatabaseRowMutations(projectId: string, databaseId: string, collection: Collection, onDeleted: () => void) {
+export function useDatabaseRowMutations(projectId: string, databaseId: string, collection: Collection, onDeleted: () => void, onUpdated: (key: string) => void) {
   const closeDeletedRow = useRef<(() => void) | undefined>(undefined)
   useLayoutEffect(() => {
     closeDeletedRow.current = onDeleted
@@ -134,7 +134,9 @@ export function useDatabaseRowMutations(projectId: string, databaseId: string, c
     mutationFn: ({ key, values, expected }: UpdateRowInput): Promise<DataRow> => updateDatabaseRow(target, keyColumn(), key, values, expected),
     onSuccess: async (row) => {
       await writeRowToCache(queryClient, target, collection, row.key, row.values)
-      return queryClient.invalidateQueries({ queryKey: prefix })
+      await queryClient.invalidateQueries({ queryKey: prefix })
+      // The refreshed page may no longer include the row or its sheet.
+      onUpdated(row.key)
     },
     onError,
   })

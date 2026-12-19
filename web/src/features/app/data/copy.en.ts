@@ -23,6 +23,7 @@ export const dataTextEn: typeof dataTextJa = {
   firstPage: 'Return to the first page',
   missingRow: 'The linked row is not on this page. Check the search and sort order.',
   missingTable: (label: string) => `The linked table is unavailable. Showing “${label}” instead.`,
+  savedOffPage: 'Saved. The updated row is no longer on this page.',
   showList: 'Return to the list',
   noMatches: (q: string) => `No rows match “${q}”`,
   clearSearch: 'Clear search',

@@ -3,7 +3,7 @@
 // key against the visible page, not the whole table. Platform vocabulary
 // stays in src/model/data-catalog.ts and src/api/queries.ts. The app page passes
 // its app and view; an operations panel without a Console app passes a DataContext.
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { Eye, Lock, Plus, Search, Table2 } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { BusinessApp } from '../../../model/contracts/console'
@@ -141,6 +141,23 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
     ...(q ? { q } : {}),
   })
 
+  // Only the history entry that submitted the change may drop its row link.
+  const locationKey = useLocation({ select: (location) => location.state.__TSR_key })
+  const [updated, setUpdated] = useState<{ locationKey?: string; row: string }>()
+  const [moved, setMoved] = usePerCollection(JSON.stringify(grid), false)
+  const updatedHere = updated && updated.locationKey === locationKey && updated.row === search.row
+  const movedOffPage = updatedHere && rows.isSuccess && !rows.isPlaceholderData && !rows.isFetching &&
+    !rows.data.rows.some((item) => rowKey(collection, item) === updated.row)
+  useEffect(() => {
+    if (!updated) return
+    if (updatedHere && (rows.isFetching || rows.isPlaceholderData)) return
+    setUpdated(undefined)
+    if (movedOffPage) {
+      setMoved(true)
+      go(grid, true)
+    }
+  }, [updated, updatedHere, rows.isFetching, rows.isPlaceholderData, movedOffPage, setMoved, go, grid])
+
   // Typing settles for 300 ms before the search reaches the URL (and the server).
   useEffect(() => {
     const term = draft.trim()
@@ -189,6 +206,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   const openValues = search.row ? rows.data?.rows.find((item) => rowKey(collection, item) === search.row) : undefined
   const openRow: DataRow | undefined = openValues ? toDataRow(collection, openValues) : undefined
   const sheetOpen = creating || openRow !== undefined
+  if (moved && sheetOpen) setMoved(false)
   // The 表's size for the Select: the latest read unless a search narrowed it.
   const estimate = (q ? undefined : rows.data?.totalEstimate) ?? collection.rowCountEstimate
   const fetchedAt = rows.dataUpdatedAt ? relativeTime(new Date(rows.dataUpdatedAt).toISOString()) : undefined
@@ -236,7 +254,8 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
             {stale ?? (catalogQuery.stale ? <StaleNotice updatedAt={catalogQuery.stale.updatedAt} refetching={catalogQuery.isFetching} onRetry={catalogQuery.refetch} /> : null)}
             {confirmation.unconfirmed && !sheetOpen ? <UnconfirmedNotice confirming={confirmation.confirming} onConfirm={() => void confirmation.confirm()} /> : null}
             {writesRefused ? <Notice tone="warning">{writeText.errors.forbidden}</Notice> : null}
-            {search.row && !openRow && page.rows.length > 0 && !rows.isFetching && !stale ? (
+            {moved && !search.row ? <Notice tone="success">{dataText.savedOffPage}</Notice> : null}
+            {search.row && !openRow && !movedOffPage && page.rows.length > 0 && !rows.isFetching && !stale ? (
               <Notice title={dataText.missingRow} actions={
                 <Button onClick={() => go(grid, true)}>{dataText.showList}</Button>
               } />
@@ -286,6 +305,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
           collection={collection}
           row={creating ? null : openRow ?? null}
           open={sheetOpen}
+          onUpdated={(row) => setUpdated({ locationKey, row })}
           onOpenChange={(open) => {
             if (open) return
             if (creating) setCreating(false)

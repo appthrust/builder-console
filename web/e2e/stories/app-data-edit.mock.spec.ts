@@ -24,6 +24,25 @@ async function openRow(page: Page, rowName: string) {
 }
 
 test.describe('App data edit @app', () => {
+  test('saving a row outside the search returns to the filtered list even for the last match @mock @story', async ({ page }) => {
+    const list = `${dataPath}&q=${encodeURIComponent('ノート')}&orderBy=id&direction=asc`
+    await page.goto(list)
+    for (const name of ['ノートPC', 'ノート A4']) {
+      const sheet = await openRow(page, name)
+      await sheet.getByRole('button', { name: '編集', exact: true }).click()
+      await sheet.getByLabel(/^商品名/).fill(name.replace('ノート', '新商品'))
+      await sheet.getByRole('button', { name: '保存', exact: true }).click()
+      await expect(page).toHaveURL(list)
+      await expect(page.getByText('保存しました。変更した行は現在の一覧にはありません。')).toBeVisible()
+      await expect(page.getByText(/リンク先の行は/)).toHaveCount(0)
+      await expect(page.getByRole('searchbox')).toHaveValue('ノート')
+    }
+    await page.getByRole('button', { name: '検索をやめる' }).click()
+    await expect(page.getByRole('table')).toContainText('新商品PC')
+    await expect(page.getByRole('table')).toContainText('新商品 A4')
+    await expect(page.getByText(/変更した行は/)).toHaveCount(0)
+  })
+
   // A story that rewrites answers in the browser removes its routes before the next one starts.
   test.afterEach(async ({ page }) => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
