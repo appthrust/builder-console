@@ -95,6 +95,37 @@ for (const scope of ['private', 'group'] as const) {
   })
 }
 
+test('a refreshed audience invalidates a pending confirmation and never restores a removed viewer @mock @story', async ({ page, request }) => {
+  const app = seed.apps.mitsumori
+  const path = `/api/console/apps/${app.id}`
+  const setViewers = async (extraPersonIds: string[]) => {
+    const response = await request.patch(path, { data: { share: { scope: 'private', groupIds: [], extraPersonIds } } })
+    expect(response.ok()).toBe(true)
+  }
+  await setViewers(['p-suzuki'])
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  const choose = async () => {
+    await dialog.getByRole('radio', { name: /^全社 / }).click()
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  }
+  await choose()
+  const confirmation = page.getByRole('dialog', { name: '公開範囲を広げますか？' })
+  const submit = confirmation.getByRole('button', { name: '広げて保存する' })
+  await confirmation.getByRole('textbox').fill(app.name)
+  await expect(submit).toBeEnabled()
+  await setViewers([])
+  await expect(confirmation).toHaveCount(0, { timeout: 12000 })
+  await expect(dialog.getByRole('radio', { name: /^指定した人のみ / })).toBeChecked()
+  await choose()
+  await expect(confirmation.getByRole('textbox')).toHaveValue('')
+  await expect(submit).toBeDisabled()
+  await confirmation.getByRole('textbox').fill(app.name)
+  const saved = await captureWrite(page, 'PATCH', path, () => submit.click())
+  expect(saved.body).toEqual({ share: { scope: 'company', groupIds: [], extraPersonIds: [] } })
+})
+
 test('loss of administrator access dismisses a pending public confirmation @mock @story', async ({ page, mock }) => {
   const app = seed.apps.mitsumori
   await page.goto(`/${app.groupPath}/${app.slug}`)

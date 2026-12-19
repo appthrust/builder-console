@@ -52,8 +52,19 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   const share = knownShare(app.share)
   const [scope, setScope] = useState<ShareScope | undefined>(share?.scope)
   // An app without a department suggests no group: the owner picks each one.
-  const [groupIds, setGroupIds] = useState(app.share.groupIds.length ? [...app.share.groupIds] : app.group ? [app.group.id] : [])
+  const suggestedGroups = () => app.share.groupIds.length ? [...app.share.groupIds] : app.group ? [app.group.id] : []
+  const [groupIds, setGroupIds] = useState(suggestedGroups)
   const [confirm, setConfirm] = useState<KnownShare>()
+  // The confirmation includes the full audience, not just the selected radio.
+  // A refresh must not let an older choice restore a removed recipient.
+  const audience = JSON.stringify([app.id, publishId, app.displayName, app.group?.id, share, app.owners.map((owner) => owner.id)])
+  const [shownAudience, setShownAudience] = useState(audience)
+  if (shownAudience !== audience) {
+    setShownAudience(audience)
+    setScope(share?.scope)
+    setGroupIds(suggestedGroups())
+    setConfirm(undefined)
+  }
   const publicScopeBlocked = scope === 'public' && !me.isConsoleAdmin
   // A previous confirmation must not reappear if the grant is restored.
   if (confirm && (!canEdit || !share || (confirm.scope === 'public' && !me.isConsoleAdmin))) setConfirm(undefined)
