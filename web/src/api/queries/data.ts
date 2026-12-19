@@ -21,7 +21,7 @@ import {
 import { apiGateway, type ApiGateway } from '../gateway'
 import { isPlatformNotFound, platformErrorEnvelope } from '../platform-error'
 import { isSessionExpiredError } from '../session-expiry'
-import { keys } from './shared'
+import { keys, POLL_INTERVAL_MS } from './shared'
 import { accessLost, privateRead, privateReads } from './private-read'
 
 type Gateway = Pick<ApiGateway, 'platform'>
@@ -302,8 +302,15 @@ function combineSchemas(results: SchemaResult[]) {
 
 /** The app database's tables, each described (labels, kinds, keys), as one Catalog. */
 export function useDatabaseCatalog(projectId: string, databaseId: string | undefined): DatabaseCatalogQuery {
-  const tables = useQuery(databaseTablesQuery(projectId, databaseId))
-  const list = tables.data
+  const tables = useQuery({
+    ...databaseTablesQuery(projectId, databaseId),
+    refetchInterval: (query) => dataPreconditionReason(query.state.error) === 'database_waking' ? POLL_INTERVAL_MS : false,
+  })
+  // Exclude only the Platform's readiness probe, before requesting its
+  // description. Application tables with similar names remain discoverable.
+  const list = useMemo(() => tables.data?.filter((table) =>
+    table.schema !== 'public' || table.name !== 'appthrust_neon_readiness_probe'
+  ), [tables.data])
   const described = useQueries({
     queries: databaseId ? (list ?? []).map((table) => databaseTableSchemaQuery(projectId, databaseId, table.schema, table.name)) : [],
     combine: combineSchemas,

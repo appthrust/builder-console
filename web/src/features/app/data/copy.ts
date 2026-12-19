@@ -26,6 +26,7 @@ export const dataTextJa = {
   noRows: 'まだ行がありません',
   noMatches: (q: string) => `「${q}」に合う行はありません`,
   clearSearch: '検索をやめる',
+  preparing: 'データベースはまだ利用できません。しばらくしてから読み込み直してください。',
   suspended: 'データベースは停止中です。アプリを開くと起動し、データが見られます。',
   unsupported: 'この種類のデータベースはまだ対応していません',
   forbiddenTitle: 'データを見る権限がまだありません',

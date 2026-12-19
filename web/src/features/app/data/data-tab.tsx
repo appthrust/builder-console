@@ -71,7 +71,9 @@ export function DataTab(props: DataTabProps) {
 
   const visible = catalog.catalog.collections.filter((collection) => !collection.hidden)
   if (visible.length === 0) return <EmptyState icon={<Table2 />} title={dataText.noTables} />
-  const selected = visible.find((collection) => collection.id === search.table) ?? visible[0]!
+  const selected = visible.find((collection) => collection.id === search.table)
+  // A saved row key is meaningful only in its original table.
+  const missingTable = search.table !== undefined && !selected
 
   return (
     <CollectionView
@@ -82,8 +84,8 @@ export function DataTab(props: DataTabProps) {
       catalog={catalog.catalog}
       catalogQuery={catalog}
       collections={visible}
-      collection={selected}
-      search={search}
+      collection={selected ?? visible[0]!}
+      search={missingTable ? {} : search}
       go={go}
       canEdit={canEdit}
     />
@@ -291,7 +293,13 @@ function Blocked({ error, url, contact, isAdmin, onRetry }: { error: unknown; ur
   const reason = dataPreconditionReason(error)
   const notice = (title: string, actions?: ReactNode) => <Notice title={title} actions={actions} />
   if (reason === 'database_suspended' || reason === 'database_waking') {
-    return notice(dataText.suspended, url ? <LinkButton external href={url}>{copy.app.logs.open}</LinkButton> : undefined)
+    const canOpen = reason === 'database_suspended' && url
+    return notice(canOpen ? dataText.suspended : dataText.preparing, (
+      <div className="flex flex-wrap gap-2">
+        {canOpen ? <LinkButton external href={canOpen}>{copy.app.logs.open}</LinkButton> : null}
+        <Button tone="secondary" onClick={onRetry}>{dataText.refresh}</Button>
+      </div>
+    ))
   }
   if (reason === 'database_data_unsupported') return notice(dataText.unsupported)
   if (reason === 'table_read_only') return notice(dataText.readOnly)

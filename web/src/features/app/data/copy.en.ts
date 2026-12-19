@@ -21,6 +21,7 @@ export const dataTextEn: typeof dataTextJa = {
   noRows: 'No rows yet',
   noMatches: (q: string) => `No rows match “${q}”`,
   clearSearch: 'Clear search',
+  preparing: 'The database is not ready yet. Wait a moment, then reload the data.',
   suspended: 'Open the app to wake its database and view your data.',
   unsupported: 'This type of database is not supported yet',
   forbiddenTitle: 'Data access needed',

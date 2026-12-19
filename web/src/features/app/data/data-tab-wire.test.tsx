@@ -186,6 +186,32 @@ function expectOnlyConfirm(scope: HTMLElement) {
   expect(scope.textContent).not.toContain(SECRET)
 }
 
+describe('business table selection', () => {
+  const tables = new RegExp(`^${DATABASE}/schema/tables$`)
+
+  test('skips the Neon probe and does not apply a stale probe link to the first business row', async () => {
+    rewrites.push({
+      method: 'GET', path: tables, once: false,
+      body: (wire) => ({ ...wire, data: [{ schema: 'public', name: 'appthrust_neon_readiness_probe' }, ...wire.data as unknown[]] }),
+    })
+    await renderData('table=public.appthrust_neon_readiness_probe&row=1&q=probe')
+    expect(gridRows().join()).toContain('ノートPC')
+    expect(dialog()).toBeUndefined()
+    expect(count('GET', /appthrust_neon_readiness_probe/)).toBe(0)
+  })
+
+  test('a waking database can be read again without leaving the data tab', async () => {
+    rewrites.push({
+      method: 'GET', path: tables, once: true,
+      body: () => Response.json({ error: { code: 'failed_precondition', message: 'Starting', details: { reason: 'database_waking' } } }, { status: 412 }),
+    })
+    await renderData()
+    expect(pageText()).toContain(dataText.preparing)
+    await click(button(dataText.refresh))
+    expect(gridRows().join()).toContain('ノートPC')
+  })
+})
+
 describe('X3: the rows refresh into an unreadable answer', () => {
   test('the grid keeps its last good rows under one stale notice, the open Sheet keeps its unsent edit, and it clears on recovery', async () => {
     await renderData()
