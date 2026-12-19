@@ -412,21 +412,24 @@ function InvitationsSection({ appRef, policy, invitations, onDirty }: { appRef: 
   const [email, setEmail] = useState('')
   const [days, setDays] = useState<string>()
   const [review, setReview] = useState<{ email: string; days: number }>()
-  const [sent, setSent] = useState<string>()
+  const [sent, setSent] = useState<{ id: string; email: string }>()
   const daysText = days ?? String(max)
   const dayCount = Number(daysText)
   const emailValid = EMAIL.test(email.trim())
   const daysValid = validGuestDays(dayCount, max)
   const allowed = policy.effective.allowGuests && validGuestDays(max)
+  // The default duration follows the effective limit, but a reviewed invitation
+  // must never silently change duration or survive a policy that forbids it.
+  if (review && (!allowed || !daysValid || review.days !== dayCount)) setReview(undefined)
   useDraftStatus(onDirty, allowed && (email.trim() !== '' || dayCount !== max))
   const invite = useMutation({
     mutationFn: (input: { email: string; days: number }) => createInvitation(appRef, input.email, input.days, keys.current.key(`invite:${input.email}:${input.days}`)),
     onSettled: (_data, error, input) => keys.current.settle(`invite:${input.email}:${input.days}`, error ?? undefined),
-    onSuccess: async (_invitation, input) => {
+    onSuccess: async (invitation, input) => {
       setReview(undefined)
       setEmail('')
       setDays(undefined)
-      setSent(input.email)
+      setSent({ id: invitation.id, email: input.email })
       await queryClient.invalidateQueries({ queryKey: iamKeys.invitations(appRef) })
     },
     onError: (error) => {
@@ -472,7 +475,7 @@ function InvitationsSection({ appRef, policy, invitations, onDirty }: { appRef: 
           <p className="text-xs text-stone-500">{words.inviteNote}</p>
         </form>
       )}
-      {sent ? <Notice tone="success">{words.inviteSent(sent)}</Notice> : null}
+      {sent && !closed.some((row) => row.id === sent.id) ? <Notice tone="success">{words.inviteSent(sent.email)}</Notice> : null}
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />
         : invite.error && !review ? inviteStatus === 403 ? <Notice tone="error">{words.inviteDenied}</Notice> : inviteStatus === 429 ? <Notice tone="error">{words.inviteTooMany}</Notice> : <ActionError error={invite.error} />
           : cancel.error ? <ActionError error={cancel.error} /> : null}

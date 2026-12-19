@@ -11,6 +11,46 @@ async function governByPlatform(mock: { console(name: string, body?: unknown): P
   await mock.console('application-iam', { appId: app.id, mode })
 }
 
+test('a refreshed guest limit or suspension invalidates an obsolete invitation review @mock @story', async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  const changeLimit = async (days: number) => {
+    const path = `${A}/audience-policy`
+    const { etag } = await (await request.get(path)).json()
+    const result = await request.put(path, {
+      headers: { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': `"${etag}"` },
+      data: { allowGuests: true, acceptRequests: true, guestMaxDays: days },
+    })
+    expect(result.status()).toBe(200)
+  }
+  await changeLimit(30)
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const email = page.getByRole('textbox', { name: '招待先のメールアドレス' })
+  const days = page.getByRole('spinbutton', { name: '利用期間（日）', exact: true })
+  const preview = page.getByRole('button', { name: '招待を確認' })
+  const review = page.getByRole('dialog', { name: 'ゲストを招待しますか？' })
+  await email.fill('partner@example.org')
+  await preview.click()
+  await expect(review).toContainText('30 日間')
+  await changeLimit(7)
+  await expect(review).toHaveCount(0, { timeout: 10_000 })
+  await expect(email).toHaveValue('partner@example.org')
+  await expect(days).toHaveValue('7')
+  await days.fill('5')
+  await preview.click()
+  await expect(review).toContainText('5 日間')
+  await mock.platform('application-iam', { organizationAllowsGuests: false, reason: 'GuestIsolationUnverified' })
+  await expect(review).toHaveCount(0, { timeout: 10_000 })
+  await expect(preview).toHaveCount(0)
+  await mock.platform('application-iam', { organizationAllowsGuests: true })
+  await expect(preview).toBeEnabled({ timeout: 10_000 })
+  await expect(review).toHaveCount(0)
+  await expect(days).toHaveValue('5')
+  await preview.click()
+  const invitation = await captureWrite(page, 'POST', `${A}/invitations`, () => review.getByRole('button', { name: '招待を送る' }).click())
+  expect(invitation.body).toEqual({ email: 'partner@example.org', days: 5 })
+})
+
 test('closing sharing protects both policy edits and unsent invitations @mock @story', async ({ page, mock }) => {
   await governByPlatform(mock)
   await page.goto(`/${app.groupPath}/${app.slug}`)
@@ -112,6 +152,7 @@ test('an owner approves a request, widens the policy and invites a guest through
   const cancelled = await captureWrite(page, 'POST', new RegExp(`^${A}/invitations/[^/]+/cancel$`), () => pendingInvitation.getByRole('button', { name: '招待を取り消す', exact: true }).click())
   expect(cancelled.body).toEqual({})
   await expect(invite.getByRole('button', { name: '以前の招待', exact: true })).toBeVisible()
+  await expect(invite.getByText('partner@example.org に招待を送りました。', { exact: true })).toHaveCount(0)
   expect(legacyWrites).toEqual([])
 })
 
