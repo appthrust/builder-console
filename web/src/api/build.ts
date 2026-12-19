@@ -7,6 +7,7 @@ import type {
   BuildDraft, BuildDraftList, BuildGeneration, BuildTurn, CreationPlanValidation, DraftCapabilities, DraftDeletion, ImplementationRun,
 } from '../model/contracts/build'
 import type { CreatedPublish } from '../model/contracts/catalog'
+import { FIRST_URL_BRANCH, type FirstUrlTarget } from '../model/build/first-url'
 import {
   addWorkbookContract, beginCreationExecutionContract, cancelImplementationRunContract, cleanupCreationResourcesContract, createApplicationDraftContract,
   createConversationTurnContract, createImplementationRunContract, createPlanGenerationContract, deleteApplicationDraftContract, getApplicationDraftContract,
@@ -96,7 +97,23 @@ export function cleanupCreation(projectId: string, draftId: string): Promise<Bui
   return apiGateway.platform(cleanupCreationResourcesContract, { projectId, id: draftId })
 }
 
-/** The publish repair; its key is the caller's, so a retry is replayed (202 with the written publish). */
+/**
+ * The publish repair and a scoped creation's first URL; the key is the caller's, so a retry is replayed (202 with the
+ * written publish). 202 means accepted, not serving: the URL is read back from the project's publishes.
+ */
 export function createPublish(projectId: string, body: CreatePublishRequest): Promise<CreatedPublish> {
   return apiGateway.platform(createPublishContract, { params: { projectId }, body }, { idempotencyKey: body.idempotencyKey })
+}
+
+/**
+ * A scoped creation's first URL: `<applicationId>.<domain>` on the production web component, signed-in only from the
+ * start. One key per draft and exact target, so a retry or a reload replays the same request.
+ */
+export function prepareFirstUrl(projectId: string, draftId: string, target: FirstUrlTarget, domain: string): Promise<CreatedPublish> {
+  return createPublish(projectId, {
+    applicationId: target.applicationId, branchId: FIRST_URL_BRANCH, componentId: target.componentId,
+    destination: { type: 'gateway' }, customDomain: domain, hostnamePattern: 'wildcard', subdomain: target.applicationId,
+    access: { mode: 'Authenticated' },
+    idempotencyKey: `build-first-url-${draftId}-${target.applicationId}-${target.componentId}-${domain}`,
+  })
 }

@@ -47,6 +47,7 @@ import { accessLost } from '../../api/queries/private-read'
 import { ImproveButton } from '../improve/entry'
 import { aiText } from './ai-access'
 import { HiddenDraft, StopRun, useScopedRun } from './scoped-run'
+import { useFirstUrl } from './first-url'
 
 export function BuildPage({ draftId }: { draftId: string }) {
   const { me, groups, currentGroup } = useShell()
@@ -79,7 +80,7 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
   // The 作りかけ list (nav count, /-/drafts) gains this draft on arrival and changes its stage word as it moves.
   const queryClient = useQueryClient()
   useEffect(() => { void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(me.projectId) }) }, [queryClient, me.projectId, stage])
-  const { appView, creationAccess, released, url, shareText } = useCreatedAppView({ projectId: me.projectId, draft, app: build.app, groups, initialReleaseId: build.session.initialReleaseId, tasks: build.implementation.state.tasks })
+  const { lookup, appView, creationAccess, released, url, shareText } = useCreatedAppView({ projectId: me.projectId, draft, app: build.app, groups, initialReleaseId: build.session.initialReleaseId, tasks: build.implementation.state.tasks })
   const appReadOnly = Boolean(draft.scopedAI || draft.holdReason || appView?.unreadableStack || appView?.unreadableBuild)
   const planPending = isBuildPending(draft.creationPlanGenerations.at(-1))
   const updatingPlan = build.session.prepareRequested && planPending
@@ -134,6 +135,9 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
   // After an unreadable answer only the panel's re-read is offered (ImplementPanel), never another retry.
   const retryable = !appReadOnly && !build.implementation.state.failure
   const privateBuilt = draft.scopedAI && build.result.outcome?.kind === 'built'
+  // Once its sign-in URL is proven working, the page no longer calls the app unpublished anywhere. A draft whose last
+  // refresh failed (a hold or a withdrawn assignment may be unseen) offers and claims nothing.
+  const firstUrl = useFirstUrl({ projectId: me.projectId, draft, lookup, appView, built: Boolean(privateBuilt) && !runId && !stale })
   // A reopened draft can name its stack before this tab knows the Console app ID. Resolve only
   // the action target here: never use draft ownership or feed an inferred app into creation effects.
   const stackId = draft.createdApplicationStackId
@@ -147,13 +151,16 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
     : draft.scopedAI && build.closed ? null
       : <StageAction stage={stage} primary={primary} progress={progress} onPrimary={onPrimary} />
   const outcome = draft.holdReason ? <Notice tone="warning">{aiText.hold[draft.holdReason]}</Notice>
-    : privateBuilt ? <Notice actions={improvable && stackId
-      ? <ImproveButton app={improvable} stackId={stackId} projectId={me.projectId} legacy={improvable.permissions.maintain} /> : undefined}>{aiText.privateBuild}</Notice>
+    : privateBuilt ? <div className="space-y-3">
+      <Notice actions={improvable && stackId
+        ? <ImproveButton app={improvable} stackId={stackId} projectId={me.projectId} legacy={improvable.permissions.maintain} /> : undefined}>{firstUrl.ready ? aiText.privateBuildWithUrl : aiText.privateBuild}</Notice>
+      {firstUrl.node}
+    </div>
     : <BuildOutcomeTurn outcome={build.result.outcome} audience={shareScope ? shareScopeLabel(shareScope, ownerGroupName) : undefined} notice={behind}
     publish={{ label: buildCopy.primary.publish, enabled: primary.action === 'publish' && primary.enabled, onClick: onPrimary }}
     retry={retryable ? { pending: Boolean(build.implementation.state.retryPending), onClick: build.implementation.retry } : undefined} />
   return <div className="flex min-h-0 flex-1 flex-col" data-testid="build-session" data-stage={stage}>
-    <SessionHeader name={name} stage={stage} released={released} unsupported={build.result.unsupported} outcome={draft.holdReason ? undefined : build.result.outcome} action={action} unpublished={draft.scopedAI} />
+    <SessionHeader name={name} stage={stage} released={released} unsupported={build.result.unsupported} outcome={draft.holdReason ? undefined : build.result.outcome} action={action} unpublished={draft.scopedAI} signedInUrl={firstUrl.ready} />
     {draft.scopedAI && stage === 'decide' ? <p className="px-5 py-2 text-sm text-stone-600">{aiText.privatePlan}</p> : null}
     {/* Page-level notices share one inset place under the header, whatever raised them. */}
     {stale || build.result.unsupported || draft.buildFailure || creationAccess.error ? <div className="mx-5 mt-3 space-y-3">
@@ -173,7 +180,7 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
         <ConversationPane messages={build.messages} stage={stage} answering={build.busy} closed={build.closed} unsupported={build.result.unsupported || build.planBlocksStart} thinking={isBuildPending(draft.conversationTurns.at(-1))} waitingForAi={build.waitingForAi} planning={planning} proposalAction={proposalAction} queued={build.queued} progress={progress} prepareOpen={build.prepareOpen} ownerGroupName={ownerGroupName} failure={failure} planRejected={build.planRejected ? (build.planRecheck ? 'recheck' : 'replan') : undefined} canRecheck={build.canRecheck} end={outcome} onSend={build.send} onRetry={build.retry} onUseName={useName} />
       </div>
       <div id="build-artifact" role="tabpanel" aria-labelledby="build-tab-artifact" className={cn('relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain', tab === 'artifact' ? 'block' : 'hidden', artifactCollapsed ? 'md:hidden' : 'md:block')}>
-        <ArtifactPane draft={draft} spec={build.spec} proposal={build.proposal} stage={stage} progress={progress} implementation={build.implementation.state} changeByReply={build.changeByReply} failure={build.failure} url={url} shareText={shareText} previewDatabaseReset={build.implementation.previewDatabaseReset} onOpenPreview={openPreview} onRetry={build.implementation.retry} onSkipTask={build.implementation.skipTask} onConfirm={build.implementation.confirm} onCollapse={() => setArtifactCollapsed(true)} databaseChanges={<DatabaseChanges projectId={me.projectId} databaseId={!appReadOnly && build.app?.permissions.data ? appView?.stack?.databaseComponentId : undefined} />} shareStep={sharing && build.app && !appReadOnly ? <>{behind}<PublishStep app={build.app} publishId={appView?.platform?.publish?.id} publishPreferences={draft.publishPreferences} onPublished={() => { build.published(); setSharing(false) }} onCancel={() => setSharing(false)} /></> : undefined} />
+        <ArtifactPane draft={draft} spec={build.spec} proposal={build.proposal} stage={stage} progress={progress} implementation={build.implementation.state} changeByReply={build.changeByReply} failure={build.failure} url={url} shareText={shareText} signedInUrl={firstUrl.ready} previewDatabaseReset={build.implementation.previewDatabaseReset} onOpenPreview={openPreview} onRetry={build.implementation.retry} onSkipTask={build.implementation.skipTask} onConfirm={build.implementation.confirm} onCollapse={() => setArtifactCollapsed(true)} databaseChanges={<DatabaseChanges projectId={me.projectId} databaseId={!appReadOnly && build.app?.permissions.data ? appView?.stack?.databaseComponentId : undefined} />} shareStep={sharing && build.app && !appReadOnly ? <>{behind}<PublishStep app={build.app} publishId={appView?.platform?.publish?.id} publishPreferences={draft.publishPreferences} onPublished={() => { build.published(); setSharing(false) }} onCancel={() => setSharing(false)} /></> : undefined} />
       </div>
       {artifactCollapsed ? (
         <div className="hidden min-h-0 flex-col items-center gap-2 bg-white py-2 md:flex">

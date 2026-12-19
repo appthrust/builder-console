@@ -412,7 +412,8 @@ export function useDraftCreationEffects(creation: DraftCreation, host: DraftCrea
         const kept = await bindCreatedConsoleApp(
           { projectId, displayName: host.displayName, description: host.description, tags: [], groupId: host.currentTab().groupId, urlName: appName, share: { scope: 'private', groupIds: [], extraPersonIds: [] } },
           { stackId: draft.createdApplicationStackId!, createdAppId: host.currentTab().createdAppId },
-          { api: createApi, onCreatedAppId: (createdAppId) => host.patch({ createdAppId }) },
+          // A scoped AI creation's users are the Platform's: its binding queues no console access write.
+          { api: createApi, onCreatedAppId: (createdAppId) => host.patch({ createdAppId }), queueAccess: !draft.scopedAI },
         )
         host.patch({ createdAppId: kept.id, prepareRequested: false })
         // The decoded bind answer is the app; a read that started before the bind must not overwrite it.

@@ -11,16 +11,25 @@ import { matchesAccess } from '../../model/access'
 
 const pendingApps = new Set<string>()
 const key = (id: string) => `builder-console:create-access:${id}`
+/**
+ * The stored marker of an access write queued by a conventional creation's binding. A scoped AI creation never queues
+ * one. An older marker (`pending`) proves neither, so it never runs a write and is dropped when read.
+ */
+const CONVENTIONAL = 'conventional-v1'
 
 /** Mark before binding: a failed/reloaded bind must not lose the access operation. */
 export function queueCreatedAppAccess(id: string): void {
   pendingApps.add(id)
-  try { sessionStorage.setItem(key(id), 'pending') } catch { /* In-memory state still owns the operation. */ }
+  try { sessionStorage.setItem(key(id), CONVENTIONAL) } catch { /* In-memory state still owns the operation. */ }
 }
 
 export function hasCreatedAppAccess(id: string): boolean {
   if (pendingApps.has(id)) return true
-  try { return sessionStorage.getItem(key(id)) === 'pending' } catch { return false }
+  try {
+    const stored = sessionStorage.getItem(key(id))
+    if (stored !== null && stored !== CONVENTIONAL) sessionStorage.removeItem(key(id))
+    return stored === CONVENTIONAL
+  } catch { return false }
 }
 
 /**

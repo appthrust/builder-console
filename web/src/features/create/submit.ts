@@ -870,9 +870,12 @@ export function reconsiderCandidate(progress: CreateProgress): CreateProgress {
   return { ...progress, candidate, notMine: notMine?.length ? notMine : undefined, unsettled: undefined, unsettledSearched: undefined }
 }
 
-/** Both creation paths bind the console app to the actual platform name and stack. */
-export async function bindCreatedApp(api: Pick<CreateApi, 'bindApp'>, app: BusinessApp, stackId: string, appName: string): Promise<BusinessApp> {
+/**
+ * Both creation paths bind the console app to the actual platform name and stack. `queueAccess: false` (a scoped AI
+ * creation, whose users the Platform decides) queues no console access write for the app.
+ */
+export async function bindCreatedApp(api: Pick<CreateApi, 'bindApp'>, app: BusinessApp, stackId: string, appName: string, queueAccess = true): Promise<BusinessApp> {
   if (app.stackId === stackId && app.appName === appName) return app
-  queueCreatedAppAccess(app.id)
+  if (queueAccess) queueCreatedAppAccess(app.id)
   return api.bindApp(app.id, { stackId, appName })
 }

@@ -55,6 +55,7 @@ export const textJa = {
     interrupted: { title: '基盤の更新で中断しました。自動で再開します。', hint: '最大 15 分ほどお待ちください。画面はこのままで大丈夫です。' },
     steps: { check: '内容を確認する', source: '作ったものの置き場', release: '最初の版', url: 'URL', ready: 'アプリの準備を確認する', records: '記録する内容を整える' },
     publishReady: '公開準備',
+    signedInUrl: { title: 'アプリができました', step: 'サインインで使えるURL' },
     observe: {
       source: '置き場',
       phases: {

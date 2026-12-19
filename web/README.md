@@ -572,6 +572,20 @@ non-engineers, with engineering words only under 「詳しい人向け」
   failure label explicitly warns that anyone can still access the URL.
   Closing the dialog does not clear the failure; a successful apply clears it.
   Console share metadata is updated only after the Platform access write succeeds.
+- A finished scoped AI creation stays unpublished. Its build page offers 「URLを用意する」
+  only for the draft's own application and stack (production web component), while that
+  application has no publish, the Project's standard domain (`<projectId>.<base>`) is
+  usable, and the app's authority explanation reports `canManage` with
+  `project.network.write`. The request is `POST …/publishes` with `subdomain` = the
+  application ID, `access.mode: Authenticated` and one idempotency key per draft and
+  target; Platform decides again. 202 only says 受け付けました: the URL is called working
+  (and linked) only when the publish inventory, not the stack snapshot, says `serving: true`,
+  `runningAccessCheck.state: passed`, the Authenticated policy applied, and `publicUrl` is
+  exactly `https://<applicationId>.<standard domain>/`; a stale or failed inventory read
+  claims nothing. Only then do the header and the outcome stop saying 未公開
+  (「サインインで利用可」). No answer, a 5xx or an unreadable 2xx offers only
+  「最新の状態を確認する」 before the same request can be sent again
+  (`features/build/first-url.tsx`, `model/build/first-url.ts`).
 - Draft, draft-list, and individual app reads retry HTTP 500/502/503/504
   (including coded errors), network failures and read timeouts up to five times
   after 3, 6, 12, 24 and 30 seconds. HTTP 4xx answers are not retried.

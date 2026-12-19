@@ -17,12 +17,13 @@ export class ConsoleAppCreationError extends ConsoleApiError {
  * Resume console registration after the platform stack already exists. A saved
  * console id is only a hint: not_found clears it before creating a replacement.
  * Reuse a slug collision only in the requested group and never steal another
- * stack's record. Persist the selected id before binding so a retry keeps it.
+ * stack's record. Persist the selected id before binding so a retry keeps it. `queueAccess: false` (a scoped AI
+ * creation) binds without queueing the console's own access write.
  */
 export async function bindCreatedConsoleApp(
   request: AppDetails,
   resume: { stackId: string; createdAppId?: string },
-  deps: { api: Pick<CreateApi, 'myApps' | 'app' | 'createApp' | 'updateApp' | 'bindApp'>; onCreatedAppId: (appId: string | undefined) => void },
+  deps: { api: Pick<CreateApi, 'myApps' | 'app' | 'createApp' | 'updateApp' | 'bindApp'>; onCreatedAppId: (appId: string | undefined) => void; queueAccess?: boolean },
 ): Promise<BusinessApp> {
   const apps = await deps.api.myApps()
   let kept = apps.find((app) => app.stackId === resume.stackId)
@@ -52,5 +53,5 @@ export async function bindCreatedConsoleApp(
     if (!kept || (kept.stackId && kept.stackId !== resume.stackId)) throw error
   }
   deps.onCreatedAppId(kept.id)
-  return bindCreatedApp(deps.api, kept, resume.stackId, request.urlName)
+  return bindCreatedApp(deps.api, kept, resume.stackId, request.urlName, deps.queueAccess ?? true)
 }

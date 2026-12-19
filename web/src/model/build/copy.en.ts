@@ -49,6 +49,7 @@ export const textEn: typeof textJa = {
     interrupted: { title: 'Paused for an update; work will resume automatically.', hint: 'This may take up to 15 minutes; you can leave this page open.' },
     steps: { check: 'Check the details', source: 'Saved app files', release: 'First version', url: 'URL', ready: 'Check app readiness', records: 'Set up records' },
     publishReady: 'Ready to publish',
+    signedInUrl: { title: 'Your app is ready', step: 'Sign-in URL' },
     observe: {
       source: 'Saved files',
       phases: {

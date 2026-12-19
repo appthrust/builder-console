@@ -24,6 +24,7 @@ export const textEn: typeof textJa = {
   open: 'Take a look',
   newTab: 'Open in new tab',
   previewAudience: 'This is a preview before publishing. It does not appear for other people until you publish.',
+  previewOnly: 'This is the AI work preview. It is separate from the sign-in URL.',
   retry: 'Try again',
   retryPending: 'Preparing to resume',
   unmetCriteria: (count: number) => `${count} unmet acceptance criteria`,

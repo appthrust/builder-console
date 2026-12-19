@@ -83,7 +83,7 @@ export function PublishCard({ url, shareText, published = false }: { url: string
   </CardBody></Card></section>
 }
 
-export function ArtifactPane({ draft, spec, proposal, stage, progress, implementation, changeByReply, failure, url, shareText, shareStep, databaseChanges, previewDatabaseReset, onOpenPreview, onRetry, onSkipTask, onConfirm, onCollapse }: {
+export function ArtifactPane({ draft, spec, proposal, stage, progress, implementation, changeByReply, failure, url, shareText, signedInUrl = false, shareStep, databaseChanges, previewDatabaseReset, onOpenPreview, onRetry, onSkipTask, onConfirm, onCollapse }: {
   draft: BuildDraft
   spec: BuildSpec
   proposal?: BuildProposal
@@ -96,6 +96,8 @@ export function ArtifactPane({ draft, spec, proposal, stage, progress, implement
   url?: string
   shareText: string
   shareStep?: ReactNode
+  /** A scoped app's sign-in URL is proven working (features/build/first-url.tsx); the build ladder ends there. */
+  signedInUrl?: boolean
   /** The created app's 「データベースの変更」 (features/app/database-changes.tsx); shown once building starts. */
   databaseChanges?: ReactNode
   /** 「データベースを作り直す」 for the workspace's preview database (useImplementation().previewDatabaseReset). */
@@ -142,7 +144,7 @@ export function ArtifactPane({ draft, spec, proposal, stage, progress, implement
     </Notice> : null}
     {shareStep}
     {stage === 'publish' && url ? <PublishCard url={url} shareText={shareText} published /> : null}
-    {built && !draft.holdReason ? <ImplementPanel state={implementation} preparation={progress} released={Boolean(url)} published={Boolean(draft.publishedAt)} changeByReply={changeByReply} previewNotice={previewNotice} previewDatabase={previewDatabase} onOpenPreview={onOpenPreview} onRetry={onRetry} onSkipTask={draft.scopedAI ? undefined : onSkipTask} onConfirm={onConfirm} /> : null}
+    {built && !draft.holdReason ? <ImplementPanel state={implementation} preparation={progress} released={Boolean(url)} published={Boolean(draft.publishedAt)} signedInUrl={signedInUrl} changeByReply={changeByReply} previewNotice={previewNotice} previewDatabase={previewDatabase} onOpenPreview={onOpenPreview} onRetry={onRetry} onSkipTask={draft.scopedAI ? undefined : onSkipTask} onConfirm={onConfirm} /> : null}
     {built ? databaseChanges : null}
     {stage === 'build' && url ? <PublishCard url={url} shareText={shareText} /> : null}
     {built && !url && !draft.scopedAI ? <p className="text-xs text-stone-500">{text.artifact.waitingForApp}</p> : null}

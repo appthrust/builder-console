@@ -86,6 +86,9 @@
 //   `__mock/advance`). The `__mock/data` mode `forbidden` makes the list answer 403 too.
 // - `POST /api/v1/__mock/access-forbidden {forbidden}` denies access PUTs without changing policy.
 //   Each accepted access write reports pending for one GET poll, then ready.
+// - `POST /api/v1/__mock/unpublish {app}` removes the app's publish (as a scoped AI creation leaves it), so its first
+//   URL can be prepared. `POST …/publishes` admits the app's scoped developer (`__mock/adoption {developer}`) whatever
+//   the Team role; `access: {mode: 'Authenticated'}` is reported pending for one GET poll, then applied.
 // - `POST /api/v1/__mock/lifecycle` controls explicit creation/retirement re-entry (./mock-lifecycle.ts).
 // - `POST /api/v1/__mock/lifecycle-admin {application, personId}` hands a lifecycle Application's Platform Admin to that
 //   person (explicit succession); Console owners and sharing are unchanged.
@@ -1465,6 +1468,11 @@ function toPublish(stack: MockStack): Publish {
     serving: phase === 'succeeded',
     servingReason: phase === 'succeeded' ? 'Serving' : 'NotEstablished',
     access,
+    // Platform's inventory always attaches the check (publish_running_access_check.go): passed only once served with
+    // the sign-in policy applied, not applicable to a public URL, unverified otherwise.
+    runningAccessCheck: access.mode === 'Public' ? { state: 'notApplicable', reason: 'PublicOnly', servingVersions: [] }
+      : phase === 'succeeded' && !access.pending ? { state: 'passed', reason: 'AllServingVersionsPassed', servingVersions: [] }
+        : { state: 'unverified', reason: 'ObservationUnavailable', servingVersions: [] },
   }
 }
 
@@ -1899,6 +1907,14 @@ const routes: MockRoute[] = [
     const input = await request.json() as { forbidden?: boolean }
     state.accessForbidden = input.forbidden ?? true
     return json({ forbidden: state.accessForbidden })
+  }],
+  ['POST', /^\/api\/v1\/__mock\/unpublish$/, async (_, request) => {
+    const input = await request.json() as { app?: string }
+    const stack = state.stacks.get(input.app ?? '')
+    if (!stack) return error(404, 'not_found', 'stack not found')
+    stack.host = ''
+    state.access.delete(webId(stack))
+    return json({ unpublished: stack.id })
   }],
   ['POST', /^\/api\/v1\/__mock\/logs$/, async (_, request) => {
     const input = await request.json() as { componentId: string; status: 200 | 403 | 500 }
@@ -2768,8 +2784,8 @@ const routes: MockRoute[] = [
     'POST',
     new RegExp(`^${P}/publishes$`),
     async (_, request) => {
-      if (state.role === 'Viewer') return error(403, 'forbidden', 'Team Editor is required')
-      const body = await request.json() as { applicationId: string; branchId: string; componentId: string; destination: { type: string }; customDomain?: string; hostnamePattern?: 'wildcard' | 'apex'; subdomain?: string; idempotencyKey?: string }
+      const body = await request.json() as { applicationId: string; branchId: string; componentId: string; destination: { type: string }; customDomain?: string; hostnamePattern?: 'wildcard' | 'apex'; subdomain?: string; idempotencyKey?: string; access?: { mode: 'Public' | 'Authenticated' } }
+      if (state.role === 'Viewer' && !scopedDeveloper(body.applicationId)) return error(403, 'forbidden', 'Team Editor is required')
       const stack = state.stacks.get(body.applicationId)
       if (!stack || body.branchId !== 'production' || body.componentId !== webId(stack)) return error(404, 'not_found', 'production web component not found')
       const refusal = publishRefusal(stack)
@@ -2779,6 +2795,8 @@ const routes: MockRoute[] = [
       if (problem === PUBLISH_URL_TAKEN) return error(409, 'conflict', 'publish endpoint is already owned by another publish', { reason: 'publish_url_conflict' })
       if (body.destination?.type !== 'gateway' || problem) return error(400, 'invalid_argument', problem ?? 'gateway destination is required')
       stack.host = body.hostnamePattern === 'wildcard' ? `${body.subdomain}.${body.customDomain}` : body.customDomain!
+      // The answer below reads the policy once; the next GET still reports it pending, the one after applied.
+      if (body.access?.mode === 'Authenticated') state.access.set(webId(stack), { value: { mode: 'Authenticated', authorization: { defaultAction: 'Allow', ruleCount: 0 }, pending: { reason: 'PolicyReferencesPending', message: 'Waiting for policy application' } }, pendingReads: 2 })
       // Like the platform (internal/handler/publish.go:1631): 202 with the mutation envelope.
       const publish = toPublish(stack)
       return json(mutation('HTTPPublish', publish.id, publish), 202)

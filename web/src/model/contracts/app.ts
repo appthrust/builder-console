@@ -16,6 +16,7 @@ import type {
   PublishAccessRequest,
   PublishPhase as CanonicalPublishPhase,
   ReleasePhase as CanonicalReleasePhase,
+  RunningAccessCheck,
 } from '@appthrust/api-schema/platform-api'
 import type { OpenValue } from '../../api/boundary'
 
@@ -60,6 +61,10 @@ export interface AppPublish {
   tailnetUrl?: string
   phase?: OpenValue<PublishPhase>
   access?: PublishAccess
+  /** Platform observes the URL served; absent when this answer did not say (never read as serving). */
+  serving?: boolean
+  /** Independent access-check evidence for the serving versions; only `passed` proves them checked. */
+  runningAccessCheck?: { state: OpenValue<RunningAccessCheck['state']> }
 }
 
 /** The server's record of a failed source build on a stack. */

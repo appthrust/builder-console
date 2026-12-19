@@ -78,7 +78,11 @@ export interface RegistryConnection {
 
 /** A custom-domain base of the project, as far as choosing the publish base reads it. */
 export interface PublishDomain {
+  /** The inventory id; a `projectHostname` row's `parentDomainId` names the Project base domain's id. */
+  id: string
   name: string
+  /** Set only on `projectHostname` rows: the id of the Project base domain the hostname was issued under. */
+  parentDomainId?: string
   source: OpenValue<DomainSource>
   usableForPublish: boolean
   publishDnsManaged: boolean

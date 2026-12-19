@@ -29,5 +29,5 @@ export function useCreatedAppView({ projectId, draft, app, groups, initialReleas
   const released = !draft.scopedAI && !draft.holdReason && (draft.creationPlanUnreadable && draft.createdApplicationId ? Boolean(appView?.url) : implementedReleaseReady(appView?.platform, releases, { draftId: draft.id, initialReleaseId, taskCount: tasks.length, tasks }))
   const url = released ? appView?.platform?.publish?.publicUrl ?? appView?.platform?.publish?.tailnetUrl : undefined
   const shareText = app ? deriveAccess(appView?.platform?.publish?.access, app, groups, creationAccess.error instanceof AccessForbiddenError ? 'forbidden' : creationAccess.error ? 'failed' : undefined).label : shareScopeLabel('private')
-  return { appView, creationAccess, released, url, shareText }
+  return { lookup, appView, creationAccess, released, url, shareText }
 }

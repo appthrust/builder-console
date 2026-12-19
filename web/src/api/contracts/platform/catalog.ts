@@ -78,7 +78,7 @@ export const sourceConnectionReader: z.ZodType<SourceConnection> = GitHubSourceC
 
 export const registryConnectionReader: z.ZodType<RegistryConnectionValue> = RegistryConnection.pick({ id: true, registryHost: true }).extend({ status: connectionStatus })
 
-export const publishDomainReader: z.ZodType<PublishDomain> = Domain.pick({ name: true, usableForPublish: true, publishDnsManaged: true, publishUnavailableReason: true }).extend({
+export const publishDomainReader: z.ZodType<PublishDomain> = Domain.pick({ id: true, name: true, parentDomainId: true, usableForPublish: true, publishDnsManaged: true, publishUnavailableReason: true }).extend({
   source: openCanonical(DomainSource),
 })
 

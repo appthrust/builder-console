@@ -67,7 +67,7 @@ test('create connections: the three lists are read through their contracts into 
   expect(value).toEqual({
     sources: [{ id: 'github-source-207cb7ce', capabilities: [{ kind: 'known', value: 'createRepositories' }, { kind: 'known', value: 'readTemplateRepositories' }], status: { kind: 'known', value: 'ready' } }],
     registries: [{ id: 'ghcr-acme', registryHost: 'ghcr.io', status: { kind: 'known', value: 'ready' } }],
-    domains: [{ name: 'pj-1.appthrust.test', usableForPublish: true, publishDnsManaged: true, source: { kind: 'known', value: 'seed' } }],
+    domains: [{ id: 'pj-1.appthrust.test', name: 'pj-1.appthrust.test', usableForPublish: true, publishDnsManaged: true, source: { kind: 'known', value: 'seed' } }],
   })
   expect(requests.map((request) => new URL(request.url).pathname).sort()).toEqual(['/api/v1/projects/pj-1/domains', '/api/v1/projects/pj-1/source-connections', '/api/v1/registry-connections'])
 })
@@ -79,7 +79,7 @@ test('create connections: only registry 403 means no visible registries; sources
     const value = await client.fetchQuery(createConnectionsQuery('pj-1'))
     expect(value.registries).toEqual([])
     expect(value.sources.map((source) => source.id)).toEqual([wireSource.id])
-    expect(value.domains).toEqual([{ name: wireDomain.name, usableForPublish: true, publishDnsManaged: true, source: { kind: 'known', value: 'seed' } }])
+    expect(value.domains).toEqual([{ id: wireDomain.id, name: wireDomain.name, usableForPublish: true, publishDnsManaged: true, source: { kind: 'known', value: 'seed' } }])
     expect(requests.map((request) => [request.method, new URL(request.url).pathname]).sort()).toEqual([
       ['GET', '/api/v1/projects/pj-1/domains'], ['GET', '/api/v1/projects/pj-1/source-connections'], ['GET', '/api/v1/registry-connections'],
     ])

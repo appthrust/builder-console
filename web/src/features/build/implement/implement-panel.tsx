@@ -11,13 +11,15 @@ import { implemented, type ImplementationState } from './state'
 import { text } from '../copy'
 
 
-export function ImplementPanel({ state, preparation, released, published, changeByReply, previewNotice, previewDatabase, onOpenPreview, onRetry, onSkipTask, onConfirm }: {
+export function ImplementPanel({ state, preparation, released, published, signedInUrl = false, changeByReply, previewNotice, previewDatabase, onOpenPreview, onRetry, onSkipTask, onConfirm }: {
   state: ImplementationState
   preparation?: ProgressCard
   /** The run's release is live (the progress ladder's last step); not publication. */
   released: boolean
   /** The draft has been published at least once (`draft.publishedAt`); access granted then is not taken back, so the preview is no longer a check before publishing. */
   published: boolean
+  /** A scoped app's sign-in URL is proven working: the ladder ends there and the preview is labelled as only a preview. */
+  signedInUrl?: boolean
   /** A reply typed in this page's conversation starts a run with that change (the build page's session does). */
   changeByReply: boolean
   /** The 「データベースなし」 notice, for workspaces without their own preview database. */
@@ -45,7 +47,7 @@ export function ImplementPanel({ state, preparation, released, published, change
   // A run that fails before any task started has no task to skip: the sentence then leaves the skip out.
   const skip = offers?.skip && failedTask && onSkipTask ? () => onSkipTask(failedTask.id) : undefined
   const nothingImplemented = state.phase === 'done' && !implemented(state)
-  const progress = buildProgress(preparation, state, now, released)
+  const progress = buildProgress(preparation, state, now, released, signedInUrl)
   const previewReady = Boolean(state.previewUrl) && state.previewStatus === 'ready'
   const taskStarted = state.tasks.some((task) => isOneOf(task.status, 'running', 'done', 'failed'))
   // The preview first appears with the first task. A new run (retry, skip, change)
@@ -74,7 +76,7 @@ export function ImplementPanel({ state, preparation, released, published, change
             </Button> : <Button tone="ghost" size="sm" disabled>{copy.newTab}</Button>}
           </div>
         )} />
-        {published ? null : <p className="border-t border-stone-100 px-4 py-2 text-xs leading-relaxed text-stone-600">{copy.previewAudience}</p>}
+        {published ? null : <p data-testid="preview-audience" className="border-t border-stone-100 px-4 py-2 text-xs leading-relaxed text-stone-600">{signedInUrl ? copy.previewOnly : copy.previewAudience}</p>}
         {previewNotice ? <p role="note" className="border-t border-amber-100 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">{previewNotice}</p> : null}
         {previewDatabase ? <PreviewDatabaseLine control={previewDatabase} /> : null}
         {previewReady ? (

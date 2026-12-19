@@ -52,6 +52,15 @@ export function useCreateConnections(projectId: string) {
   return useQuery(createConnectionsQuery(projectId))
 }
 
+/** The project's domain inventory alone: where a created app's first URL may be prepared. */
+export function useProjectDomains(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.domains(projectId),
+    queryFn: ({ signal }) => apiGateway.platform(listDomainsContract, { projectId }, { signal }),
+    enabled,
+  })
+}
+
 /**
  * Where Platform creates a new repository (ひな形, AI). Not polled and not
  * re-read on focus: the destination shown is the one a create binds, and it is

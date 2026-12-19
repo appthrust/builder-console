@@ -48,11 +48,12 @@ function outcomeState(stage: BuildStage, outcome: BuildOutcome | undefined): { s
  * One row from lg: back · name · state · rail · stage action. When the width runs
  * out (390px) the rail and the action wrap to a second row, action right-aligned.
  * While the implementation runs, the state word is followed by its tasks done and the run's 経過.
+ * `signedInUrl`: an unpublished (scoped) app's sign-in URL is proven working; it is then not called unpublished.
  */
-export function SessionHeader({ name, stage, action, released = false, unsupported = false, outcome, unpublished = false }: { name: string; stage: BuildStage; action?: ReactNode; released?: boolean; unsupported?: boolean; outcome?: BuildOutcome; unpublished?: boolean }) {
+export function SessionHeader({ name, stage, action, released = false, unsupported = false, outcome, unpublished = false, signedInUrl = false }: { name: string; stage: BuildStage; action?: ReactNode; released?: boolean; unsupported?: boolean; outcome?: BuildOutcome; unpublished?: boolean; signedInUrl?: boolean }) {
   const back = stage === 'publish' ? { href: paths.mine(), label: text.header.myApps } : { href: paths.drafts(), label: text.header.drafts }
   const state = unpublished && outcome?.kind === 'built'
-    ? { status: 'unfinished' as const, label: aiText.unpublished, rail: 'build' as const }
+    ? signedInUrl ? { status: 'live' as const, label: aiText.signedInOnly, rail: 'build' as const } : { status: 'unfinished' as const, label: aiText.unpublished, rail: 'build' as const }
     : outcomeState(stage, outcome)
   const running = stage === 'build' && outcome?.kind === 'implementing' ? outcome : undefined
   return <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line bg-white px-3 py-2 sm:px-5">

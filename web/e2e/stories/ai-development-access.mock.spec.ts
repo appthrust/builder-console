@@ -130,6 +130,76 @@ test.describe('AI development access @mock @story @ja', () => {
     await expect(page.getByTestId('improve-session')).toBeVisible()
   })
 
+  test('first URL: the creator who manages a finished scoped app prepares one sign-in URL, accepted first and working only once served', async ({ page, request, mock }, testInfo) => {
+    await mock.console('caller', { personId: seed.me.id, role: 'Viewer' })
+    await mock.platform('role', { role: 'Viewer' })
+    await mock.platform('adoption', { developer: { app: maintained.slug, personId: seed.me.id } })
+    // A scoped AI creation leaves its app without any publish.
+    await mock.platform('unpublish', { app: maintained.slug })
+    const created = await request.post(drafts, { data: { kind: 'improvement', applicationStackId: maintained.slug, intent: '見積を管理する', title: maintained.name } })
+    expect(created.status()).toBe(201)
+    const id = (await created.json()).id as string
+    const draftPath = `${drafts}/${id}`
+    const { kind: _kind, ...draft } = await (await request.get(draftPath)).json()
+    // The same app as this scoped creation made it: its application and stack, first implementation done.
+    const scopedDraft = {
+      ...draft, scopedAI: true, phase: 'created', createdApplicationId: maintained.slug, createdApplicationStackId: maintained.slug, conversationTurns: [],
+      implementationRuns: [{ id: 'initial', status: 'succeeded', taskIds: ['first'], startedAt: '2026-11-13T00:00:00Z', devWorkspaceId: '', tasks: [{ id: 'first', title: '見積一覧', status: 'done' }] }],
+    }
+    await page.route(`**${draftPath}`, (route) => route.fulfill({ json: scopedDraft }))
+    await page.route((url) => url.pathname === drafts, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const response = await route.fetch()
+      const list = await response.json()
+      return route.fulfill({ response, json: { ...list, data: list.data.map((row: { id: string }) => row.id === id ? scopedDraft : row) } })
+    })
+    const publishes = `/api/v1/projects/${seed.projectId}/publishes`
+    const sent: string[] = []
+    page.on('request', (sentRequest) => { if (sentRequest.method() === 'POST' && new URL(sentRequest.url()).pathname === publishes) sent.push(sentRequest.url()) })
+    await page.goto(`/-/build/${id}`)
+    const firstUrl = page.getByTestId('first-url')
+    await expect(firstUrl).toHaveAttribute('data-state', 'offer')
+    await expect(page.getByTestId('build-state')).toHaveText('未公開')
+    expect(sent).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('first-url-offer.png') })
+    const write = await captureWrite(page, 'POST', publishes, () => page.getByRole('button', { name: 'URLを用意する', exact: true }).click())
+    expect(write.body).toMatchObject({
+      applicationId: maintained.slug, branchId: 'production', destination: { type: 'gateway' }, customDomain: `${seed.projectId}.appthrust.test`,
+      hostnamePattern: 'wildcard', subdomain: maintained.slug, access: { mode: 'Authenticated' },
+      // The header and the body carry the same key.
+      idempotencyKey: write.request.headers()['idempotency-key'],
+    })
+    // Accepted is not working: no link until the publish is served with sign-in applied.
+    await expect(firstUrl).toHaveAttribute('data-state', /^(accepted|preparing)$/)
+    await expect(page.getByRole('link', { name: 'URLを開く' })).toHaveCount(0)
+    await expect(page.getByTestId('build-state')).toHaveText('未公開')
+    await page.screenshot({ path: testInfo.outputPath('first-url-accepted.png') })
+    // Working only once the inventory shows it served, its running access check passed and sign-in applied.
+    await expect(firstUrl).toHaveAttribute('data-state', 'ready', { timeout: 15_000 })
+    await expect(page.getByRole('link', { name: 'URLを開く' })).toHaveAttribute('href', `https://${maintained.slug}.${seed.projectId}.appthrust.test/`)
+    await expect(page.getByTestId('build-state')).toHaveText('サインインで利用可')
+    await expect(page.getByText('アプリは未公開です', { exact: false })).toHaveCount(0)
+    // The side panel says the same: the ladder ends at the sign-in URL, and the preview is labelled only as a preview.
+    const artifact = page.locator('#build-artifact')
+    await expect(artifact.getByRole('heading', { name: 'アプリができました', exact: true })).toHaveCount(1)
+    await expect(artifact.getByText('アプリを作っています', { exact: true })).toHaveCount(0)
+    await expect(artifact.getByText('公開準備', { exact: true })).toHaveCount(0)
+    await expect(artifact.getByText('公開するまで、ほかの人の画面には出ません', { exact: false })).toHaveCount(0)
+    await expect(artifact.getByTestId('preview-audience')).toHaveText('AI の作業用プレビューです。サインインで使えるURLとは別のものです。')
+    await expect(page.getByRole('button', { name: 'URLを用意する', exact: true })).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('first-url-ready.png') })
+    expect(sent).toHaveLength(1)
+    // A stored access marker without proof of a conventional creation never runs a write on the app's page, and is dropped.
+    const queued = `builder-console:create-access:${maintained.id}`
+    await page.evaluate((name) => sessionStorage.setItem(name, 'pending'), queued)
+    const accessWrites: string[] = []
+    page.on('request', (sentRequest) => { if (sentRequest.method() === 'PUT' && /\/publishes\/[^/]+\/access$/.test(new URL(sentRequest.url()).pathname)) accessWrites.push(sentRequest.url()) })
+    await page.goto(appPath(maintained))
+    await expect(page.getByRole('heading', { name: maintained.name, level: 1 })).toBeVisible()
+    await expect.poll(() => page.evaluate((name) => sessionStorage.getItem(name), queued)).toBeNull()
+    expect(accessWrites).toEqual([])
+  })
+
   test('an Editor can still propose on a shared app without Maintain', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Editor' })
     await page.goto(appPath(shared))

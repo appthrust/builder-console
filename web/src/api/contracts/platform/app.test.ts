@@ -112,6 +112,17 @@ describe('publishes (platformApiListProjectPublishes)', () => {
         expect: { accept: true, check: (value) => { expect([value[0]?.phase, value[0]?.access?.mode]).toEqual([{ kind: 'unknown' }, { kind: 'unknown' }]); leaksNothing(value) } },
       },
       { name: 'a phase that is not a string is broken', variant: 'unknown', path: '/data/*/phase', wire: { data: [{ ...publish, phase: 7 }] }, expect: { accept: false, issues: [{ path: '/data/*/phase', code: 'invalid_type' }] } },
+      {
+        name: 'serving and the running access check are read', variant: 'present', path: '/data/*/runningAccessCheck',
+        wire: { data: [{ ...publish, serving: true, servingReason: 'Serving', runningAccessCheck: { state: 'passed', reason: 'AllServingVersionsPassed', servingVersions: [] } }] },
+        expect: { accept: true, check: (value) => expect([value[0]?.serving, value[0]?.runningAccessCheck]).toEqual([true, { state: { kind: 'known', value: 'passed' } }]) },
+      },
+      {
+        name: 'an unknown running access check state never reads as passed', variant: 'unknown', path: '/data/*/runningAccessCheck/state',
+        wire: { data: [{ ...publish, runningAccessCheck: { state: SECRET, reason: 'NoReceipt', servingVersions: [] } }] },
+        expect: { accept: true, check: (value) => { expect(value[0]?.runningAccessCheck?.state).toEqual({ kind: 'unknown' }); leaksNothing(value) } },
+      },
+      { name: 'an omitted serving is not serving', variant: 'absent', path: '/data/*/serving', wire: { data: [publish] }, expect: { accept: true, check: (value) => expect(value[0]?.serving).toBeUndefined() } },
     ])
   })
 })

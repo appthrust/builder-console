@@ -17,7 +17,8 @@
 //   `conflict: {app, subject}` lets another administrator create the app's adoption binding first (`subject` is a
 //   binding subject), so the next write answers 409; `refuse: 403 | 503` makes the next binding write answer that
 //   status; `identitySearch: 'forbidden' | 'ok'` makes identity reads answer 403 (no `identity.search`) or not;
-//   `developer: {app, personId}` grants scoped development on one app; null revokes it.
+//   `developer: {app, personId}` grants scoped development on one app; null revokes it. The explanation reports that
+//   developer (and a Project administrator) as managing the app, with `project.network.write` for the first URL.
 // Reset (`POST /api/v1/__mock/reset`) calls `resetApplicationAdoption`.
 import { mockIdentities, mockLifecycleAccess, mockPersonSubject, mockSubject } from './mock-console'
 import type { MockRoute } from './mock-platform'
@@ -143,10 +144,11 @@ export function mockApplicationAdoptionRoutes(seededNames: readonly string[]): M
       if (!caller.member) return forbidden('project.read')
       const application = decodeURIComponent(match[2]!)
       const actions = ['project.application.read', 'project.database.read']
-      if (caller.canCreateApps || scopedDeveloper(application)) {
-        actions.push('project.application.write', 'project.database.write', 'project.database.data.read', 'project.database.data.write')
+      const developer = scopedDeveloper(application)
+      if (caller.canCreateApps || developer) {
+        actions.push('project.application.write', 'project.database.write', 'project.database.data.read', 'project.database.data.write', 'project.network.write')
       }
-      return json({ projectId: match[1], application, canManage: caller.canManageProject, actions: actions.map((action) => ({ action, grants: [] })) })
+      return json({ projectId: match[1], application, canManage: caller.canManageProject || developer, actions: actions.map((action) => ({ action, grants: [] })) })
     }],
     ['GET', /^\/api\/v1\/identity\/search$/, (_, __, url) => {
       if (!manages() || state.identityForbidden) return forbidden('identity.search')

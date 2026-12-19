@@ -68,6 +68,8 @@ export const publishReader: z.ZodType<AppPublish> = Publish.pick({ id: true, app
   componentId: dnsLabelOrEmpty,
   phase: openCanonical(PublishPhase).optional(),
   access: publishAccessReader.optional(),
+  serving: Publish.shape.serving.optional(),
+  runningAccessCheck: z.object({ state: openCanonical(Publish.shape.runningAccessCheck.unwrap().shape.state) }).optional(),
 })
 
 export const stackReader: z.ZodType<AppStack> = ApplicationStack.pick({

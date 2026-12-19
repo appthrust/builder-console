@@ -3,6 +3,7 @@ import { ConsoleApiError } from '../../api/console'
 import { createCreateApi, type CreateAppInput } from '../../api/create'
 import { createTestGateway } from '../../api/testing/gateway'
 import { consoleRoutes } from '../../dev/mock-console'
+import { hasCreatedAppAccess } from '../create/access'
 import type { AppDetails } from '../create/submit'
 import { bindCreatedConsoleApp, ConsoleAppCreationError } from './bind-created-console-app'
 import { initialSession, readBuildSession, saveBuildSession } from './session'
@@ -54,11 +55,22 @@ function harness(createdAppId?: string) {
       saveBuildSession(draftId, session, storage)
     },
   }
-  const run = (details = request) => bindCreatedConsoleApp(details, { stackId, createdAppId: session.createdAppId }, deps)
+  const run = (details = request, queueAccess?: boolean) => bindCreatedConsoleApp(details, { stackId, createdAppId: session.createdAppId }, { ...deps, queueAccess })
   return { api, apps, savedIds, run, saved: () => readBuildSession(draftId, storage)! }
 }
 
 describe('bindCreatedConsoleApp', () => {
+  test('a scoped AI creation binds without queueing the console access write', async () => {
+    const app = await harness().run(request, false)
+    expect(app).toMatchObject({ stackId, appName: request.urlName })
+    expect(hasCreatedAppAccess(app.id)).toBe(false)
+  })
+
+  test('an ordinary creation still queues its access write when it binds', async () => {
+    const app = await harness().run()
+    expect(hasCreatedAppAccess(app.id)).toBe(true)
+  })
+
   test('only a legacy create not_found carries the creation-operation marker', async () => {
     const h = harness()
     const error = new ConsoleApiError(404, { error: 'not_found', message: 'The requested resource was not found' })

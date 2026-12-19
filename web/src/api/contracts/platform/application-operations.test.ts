@@ -6,7 +6,7 @@ const answer = (...names: string[]) => ({
   projectId: 'commerce', application: 'orders', canManage: true,
   actions: names.map((action) => ({ action, grants: [] })),
 })
-const denied = { editEnvironment: false, readData: false, writeData: false }
+const denied = { editEnvironment: false, readData: false, writeData: false, prepareFirstUrl: false }
 
 describe('application operations', () => {
   test('management is not a DB grant, and read and write each require both actions on this target', () => {
@@ -20,6 +20,14 @@ describe('application operations', () => {
       { name: 'read only', variant: 'present', path: '/', wire: read, expect: { accept: true, value: { ...denied, readData: true } } },
       { name: 'environment only', variant: 'present', path: '/', wire: answer('project.application.write'), expect: { accept: true, value: { ...denied, editEnvironment: true } } },
       { name: 'row write only', variant: 'present', path: '/', wire: answer('project.database.write', 'project.database.data.write'), expect: { accept: true, value: { ...denied, writeData: true } } },
+    ])
+  })
+
+  test('the first URL needs both management of this application and network writes', () => {
+    assertWireContractCases(applicationOperationsContract('commerce', 'orders'), [
+      { name: 'manager with network write', variant: 'present', path: '/', wire: answer('project.network.write'), expect: { accept: true, value: { ...denied, prepareFirstUrl: true } } },
+      { name: 'network write without management', variant: 'present', path: '/canManage', wire: { ...answer('project.network.write'), canManage: false }, expect: { accept: true, value: denied } },
+      { name: 'management without network write', variant: 'present', path: '/actions', wire: answer('project.application.write'), expect: { accept: true, value: { ...denied, editEnvironment: true } } },
     ])
   })
 })

@@ -149,20 +149,24 @@ export function implementationProgress(input: ImplementationProgressInput, now: 
   })
 }
 
-/** One ladder, including the retained preparation rungs and final publication readiness. */
-export function buildProgress(preparation: ProgressCard | undefined, input: ImplementationProgressInput, now: number, released: boolean): ProgressCard {
+/**
+ * One ladder, including the retained preparation rungs and final publication readiness. `signedInUrl`: a scoped app's
+ * sign-in URL is proven working (features/build/first-url.tsx); the ladder then ends there instead of at publication.
+ */
+export function buildProgress(preparation: ProgressCard | undefined, input: ImplementationProgressInput, now: number, released: boolean, signedInUrl = false): ProgressCard {
   const tasks = implementationProgress(input, now)
   const complete = input.tasks.length > 0 && input.tasks.every((task) => knownValue(task.status) === 'done' || knownValue(task.status) === 'skipped')
   return {
     ...preparation,
-    kind: 'prepare', title: buildCopy.progress.prepare.title, staged: true,
+    kind: 'prepare', title: signedInUrl ? buildCopy.progress.signedInUrl.title : buildCopy.progress.prepare.title, staged: true,
     interrupted: preparation?.interrupted ?? false,
     // Raw AI activity belongs exclusively in 「詳しい人向け」.
     activity: undefined, currentActivity: undefined,
     steps: [
       ...(preparation?.steps ?? [buildCopy.progress.observe.source, buildCopy.progress.observe.phases.syncing.label, buildCopy.progress.observe.phases.starting.label].map((label) => ({ label, state: 'done' as const }))),
       ...tasks,
-      { label: buildCopy.progress.publishReady, state: preparation?.buildFailed ? 'todo' : complete && released ? 'done' : complete && input.tasks.some((task) => knownValue(task.status) === 'done') ? 'doing' : 'todo' },
+      signedInUrl ? { label: buildCopy.progress.signedInUrl.step, state: 'done' as const }
+        : { label: buildCopy.progress.publishReady, state: preparation?.buildFailed ? 'todo' : complete && released ? 'done' : complete && input.tasks.some((task) => knownValue(task.status) === 'done') ? 'doing' : 'todo' },
     ],
   }
 }

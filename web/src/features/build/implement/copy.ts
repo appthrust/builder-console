@@ -32,6 +32,8 @@ export const textJa = {
    * Project namespace are outside this claim, so the wording speaks only of other people's screens.
    */
   previewAudience: '公開する前の確認用です。公開するまで、ほかの人の画面には出ません。',
+  /** Beside a scoped app's working sign-in URL: this is still only the AI's work preview, not that URL. */
+  previewOnly: 'AI の作業用プレビューです。サインインで使えるURLとは別のものです。',
   retry: 'もう一度試す',
   retryPending: '再開の準備をしています',
   unmetCriteria: (count: number) => `満たせなかった条件 ${count} 件`,

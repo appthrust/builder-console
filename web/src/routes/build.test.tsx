@@ -22,6 +22,8 @@ import { platformRoutes } from '../dev/mock-platform'
 import { startConsoleBuild } from '../features/build/entry'
 import { initialSession, saveBuildSession } from '../features/build/session'
 import { buildCopy } from '../model/build/copy'
+import { text as appText } from '../features/app/copy'
+import { hasCreatedAppAccess } from '../features/create/access'
 import { setLanguage } from '../shell/language'
 import { UnsavedChangesProvider } from '../ui/use-unsaved-changes-guard'
 import { preserveLanguage } from '../../test/language'
@@ -141,6 +143,214 @@ test('a database hold keeps a completed scoped implementation unpublished and pr
   expect(page.querySelector('[data-testid="build-outcome"]')).toBeNull()
   expect(page.querySelector('#build-reply')).toBeNull()
   expect(mock.requests.filter((request) => request.method !== 'GET')).toEqual([])
+})
+
+const PUBLISHES = /^\/api\/v1\/projects\/commerce\/publishes$/
+const post = (path: string, body: unknown) => mock.fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const firstUrlButton = (page: HTMLElement) => [...page.querySelectorAll('button')].find((button) => button.textContent === aiText.firstUrl.action)
+const firstUrlState = (page: HTMLElement) => page.querySelector('[data-testid="first-url"]')?.getAttribute('data-state') ?? undefined
+
+/**
+ * A finished scoped AI creation of `mitsumori` (its creator, a Team Viewer, made it): the draft names the created
+ * application and stack, and its first implementation run is done. `developer` grants that person the app's management.
+ */
+async function scopedCreation({ developer, published = false }: { developer: boolean; published?: boolean }) {
+  const id = await legacyDraft()
+  if (!published) await post('/api/v1/__mock/unpublish', { app: 'mitsumori' })
+  await post('/api/v1/__mock/role', { role: 'Viewer' })
+  await post('/api/console/__mock/caller', { personId: 'p-yamada', role: 'Viewer' })
+  if (developer) await post('/api/v1/__mock/adoption', { developer: { app: 'mitsumori', personId: 'p-yamada' } })
+  mock.rewrites.push({ method: 'GET', path: new RegExp(`/application-drafts/${id}$`), once: false, body: (draft) => ({
+    ...draft, phase: 'created', scopedAI: true, createdApplicationId: 'mitsumori', createdApplicationStackId: 'mitsumori',
+    implementationRuns: [{
+      id: 'initial', status: 'succeeded', taskIds: ['first'], startedAt: '2026-11-13T00:00:00Z', devWorkspaceId: '',
+      tasks: [{ id: 'first', title: '見積一覧', status: 'done' }],
+    }],
+  }) })
+  return id
+}
+
+test('the creator who manages a finished scoped app prepares one sign-in URL on the standard domain, and it is called working only once served', async () => {
+  const id = await scopedCreation({ developer: true })
+  const page = await open(id)
+  expect(page.textContent).toContain(aiText.privateBuild)
+  expect(firstUrlState(page)).toBe('offer')
+  // Nothing is prepared on its own.
+  expect(mock.count('POST', PUBLISHES)).toBe(0)
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  const sent = mock.requests.filter((request) => request.method === 'POST' && PUBLISHES.test(request.path))
+  expect(sent).toHaveLength(1)
+  expect(sent[0]!.idempotencyKey).toMatch(new RegExp(`^build-first-url-${id}-mitsumori-[a-z0-9-]+-commerce\\.appthrust\\.test$`))
+  // Accepted is not serving: the sign-in policy is still being applied on the first read back.
+  expect(firstUrlState(page)).toBe('preparing')
+  expect(firstUrlButton(page)).toBeUndefined()
+  expect(page.querySelector('a[href="https://mitsumori.commerce.appthrust.test/"]')).toBeNull()
+  expect(page.querySelector('[data-testid="build-state"]')!.textContent).toBe(aiText.unpublished)
+  await refetchPublishes()
+  expect(firstUrlState(page)).toBe('ready')
+  // The URL is the application's ID under the Project's standard domain; the page no longer calls the app unpublished.
+  expect(page.querySelector('a[href="https://mitsumori.commerce.appthrust.test/"]')).not.toBeNull()
+  expect(page.querySelector('[data-testid="build-state"]')!.textContent).toBe(aiText.signedInOnly)
+  expect(page.textContent).toContain(aiText.privateBuildWithUrl)
+  expect(page.textContent).not.toContain(aiText.privateBuild)
+  expect(mock.count('POST', PUBLISHES)).toBe(1)
+})
+
+const refetchPublishes = async () => {
+  await act(async () => { await mounted[0]!.client.refetchQueries({ queryKey: ['publishes', 'commerce'], exact: true }) })
+  await settle()
+}
+
+/** Rewrites the created app's publish in every later inventory read. */
+const rewritePublish = (change: (publish: Record<string, unknown>) => Record<string, unknown>) => mock.rewrites.push({
+  method: 'GET', path: PUBLISHES, once: false,
+  body: (wire) => ({ ...wire, data: (wire.data as Record<string, unknown>[]).map((publish) => publish.applicationId === 'mitsumori' ? change(publish) : publish) }),
+})
+
+for (const variant of [
+  { name: 'not served (serving: false)', change: (publish: Record<string, unknown>) => ({ ...publish, serving: false, servingReason: 'NotEstablished' }) },
+  { name: 'served without a passed running access check', change: (publish: Record<string, unknown>) => ({ ...publish, runningAccessCheck: { state: 'unverified', reason: 'NoReceipt', servingVersions: [] } }) },
+  { name: 'served at another origin', change: (publish: Record<string, unknown>) => ({ ...publish, publicUrl: 'https://mitsumori.elsewhere.test/' }) },
+  { name: 'served below another path', change: (publish: Record<string, unknown>) => ({ ...publish, publicUrl: 'https://mitsumori.commerce.appthrust.test/admin' }) },
+  { name: 'served with userinfo', change: (publish: Record<string, unknown>) => ({ ...publish, publicUrl: 'https://user@mitsumori.commerce.appthrust.test/' }) },
+]) {
+  test(`a first URL ${variant.name} is never called working or linked, and the app stays unpublished`, async () => {
+    const id = await scopedCreation({ developer: true })
+    const page = await open(id)
+    await act(async () => { firstUrlButton(page)!.click() })
+    await settle()
+    rewritePublish(variant.change)
+    await refetchPublishes()
+    await refetchPublishes()
+    expect(firstUrlState(page)).toBe('preparing')
+    expect(page.querySelector('a[href^="https://mitsumori."]')).toBeNull()
+    expect(page.querySelector('[data-testid="build-state"]')!.textContent).toBe(aiText.unpublished)
+    expect(page.textContent).toContain(aiText.privateBuild)
+  })
+}
+
+test('a standard URL reported without its trailing slash is the same root and works', async () => {
+  const id = await scopedCreation({ developer: true })
+  const page = await open(id)
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  rewritePublish((publish) => ({ ...publish, publicUrl: 'https://mitsumori.commerce.appthrust.test' }))
+  await refetchPublishes()
+  expect(firstUrlState(page)).toBe('ready')
+  expect(page.querySelector('a[href="https://mitsumori.commerce.appthrust.test/"]')).not.toBeNull()
+})
+
+test('an access marker without proof of a conventional creation never runs a write, before or after the first URL', async () => {
+  // An older build stored this marker for the app; it does not prove a conventional creation queued it.
+  const marker = 'builder-console:create-access:a-mitsumori'
+  sessionStorage.setItem(marker, 'pending')
+  const id = await scopedCreation({ developer: true })
+  const page = await open(id)
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  await refetchPublishes()
+  expect(firstUrlState(page)).toBe('ready')
+  expect(hasCreatedAppAccess('a-mitsumori')).toBe(false)
+  expect(sessionStorage.getItem(marker)).toBeNull()
+  expect(mock.requests.filter((request) => request.method === 'PUT' && /\/publishes\/[^/]+\/access$/.test(request.path))).toEqual([])
+})
+
+const DOMAINS = /^\/api\/v1\/projects\/commerce\/domains$/
+const domainRow = (name: string, extra: Record<string, unknown> = {}) => ({ id: name, name, source: 'seed', usableForPublish: true, publishDnsManaged: true, ...extra })
+/** Builder Console's own URL: Platform issued it under the Project base domain and says so. */
+const consoleHostname = (parent: string) => domainRow(`console.${parent}`, { source: 'projectHostname', parentDomainId: parent, usableForPublish: false })
+
+for (const scenario of [
+  { name: 'two publish-ready seeds without evidence of the Project base', rows: [domainRow('commerce.a.test'), domainRow('commerce.z.test')] },
+  { name: 'hostnames naming different Project bases', rows: [domainRow('commerce.a.test'), domainRow('commerce.z.test'), consoleHostname('commerce.a.test'), consoleHostname('commerce.z.test')] },
+  { name: 'the Project base still pending beside another ready seed', rows: [domainRow('commerce.a.test'), domainRow('commerce.z.test', { usableForPublish: false, publishUnavailableReason: 'ProjectGatewayPending' })] },
+  { name: 'the named Project base still pending beside another ready seed', rows: [domainRow('commerce.a.test'), consoleHostname('commerce.z.test'), domainRow('commerce.z.test', { usableForPublish: false, publishUnavailableReason: 'ProjectGatewayPending' })] },
+]) {
+  test(`no first URL is offered with ${scenario.name}`, async () => {
+    const id = await scopedCreation({ developer: true })
+    mock.rewrites.push({ method: 'GET', path: DOMAINS, once: false, body: () => ({ data: scenario.rows, meta: { total: scenario.rows.length } }) })
+    const page = await open(id)
+    expect(page.textContent).toContain(aiText.privateBuild)
+    expect(firstUrlButton(page)).toBeUndefined()
+    expect(mock.count('POST', PUBLISHES)).toBe(0)
+  })
+}
+
+test('the Project base named by its issued hostnames is used, not the first publish-ready seed', async () => {
+  const id = await scopedCreation({ developer: true })
+  const rows = [domainRow('commerce.a.test'), consoleHostname('commerce.z.test'), domainRow('commerce.z.test')]
+  mock.rewrites.push({ method: 'GET', path: DOMAINS, once: false, body: () => ({ data: rows, meta: { total: rows.length } }) })
+  const page = await open(id)
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  const sent = mock.requests.filter((request) => request.method === 'POST' && PUBLISHES.test(request.path))
+  expect(sent.map((request) => request.idempotencyKey)).toEqual([expect.stringMatching(/-commerce\.z\.test$/)])
+  await refetchPublishes()
+  expect(firstUrlState(page)).toBe('ready')
+  expect(page.querySelector('a[href="https://mitsumori.commerce.z.test/"]')).not.toBeNull()
+})
+
+test('a failed refresh of the draft itself withdraws the offer', async () => {
+  const id = await scopedCreation({ developer: true })
+  const page = await open(id)
+  expect(firstUrlState(page)).toBe('offer')
+  // Answered and not retried (a 5xx is retried for seconds; a 401/403/404 or coded 503 hides the draft instead).
+  mock.rewrites.unshift({ method: 'GET', path: new RegExp(`/application-drafts/${id}$`), once: false, response: () => Response.json({ error: { code: 'conflict', message: 'draft changed' } }, { status: 409 }) })
+  await act(async () => { await mounted[0]!.client.refetchQueries({ queryKey: buildKeys.draft('commerce', id), exact: true }) })
+  await settle()
+  expect(page.querySelector('[data-testid="build-session"]')).not.toBeNull()
+  expect(firstUrlButton(page)).toBeUndefined()
+  expect(firstUrlState(page)).toBeUndefined()
+  expect(mock.count('POST', PUBLISHES)).toBe(0)
+})
+
+test('a working first URL is not claimed from a failed inventory refresh', async () => {
+  const id = await scopedCreation({ developer: true })
+  const page = await open(id)
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  await refetchPublishes()
+  expect(firstUrlState(page)).toBe('ready')
+  mock.rewrites.push({ method: 'GET', path: PUBLISHES, once: false, response: () => Response.json({ error: { code: 'unavailable', message: 'try again later' } }, { status: 503 }) })
+  await refetchPublishes()
+  expect(firstUrlState(page)).toBeUndefined()
+  expect(page.querySelector('a[href^="https://mitsumori."]')).toBeNull()
+  expect(page.querySelector('[data-testid="build-state"]')!.textContent).toBe(aiText.unpublished)
+})
+
+for (const scenario of [
+  { name: 'without management of the created app', developer: false, published: false },
+  { name: 'when the created app is already published', developer: true, published: true },
+]) {
+  test(`a finished scoped app stays private ${scenario.name}: no URL is offered or sent`, async () => {
+    const id = await scopedCreation(scenario)
+    const page = await open(id)
+    expect(page.textContent).toContain(aiText.privateBuild)
+    expect(firstUrlButton(page)).toBeUndefined()
+    expect(firstUrlState(page)).toBeUndefined()
+    expect(mock.count('POST', PUBLISHES)).toBe(0)
+  })
+}
+
+test('an unknown outcome is read back before the same request, with the same key, is offered again', async () => {
+  const id = await scopedCreation({ developer: true })
+  const page = await open(id)
+  mock.rewrites.push({ method: 'POST', path: PUBLISHES, once: true, response: () => Response.json({ error: { code: 'unavailable', message: 'try again later' } }, { status: 503 }) })
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  expect(firstUrlState(page)).toBe('unconfirmed')
+  expect(firstUrlButton(page)).toBeUndefined()
+  const confirm = [...page.querySelectorAll('button')].find((button) => button.textContent === appText.unconfirmed.confirm)!
+  await act(async () => { confirm.click() })
+  await settle()
+  expect(firstUrlState(page)).toBe('offer')
+  await act(async () => { firstUrlButton(page)!.click() })
+  await settle()
+  const keys = mock.requests.filter((request) => request.method === 'POST' && PUBLISHES.test(request.path)).map((request) => request.idempotencyKey)
+  expect(keys).toHaveLength(2)
+  expect(keys[1]).toBe(keys[0])
+  expect(firstUrlState(page)).toBe('preparing')
 })
 
 test('a denied refresh forgets the last conversation, not just the controls, and a saved tab cannot reopen it', async () => {

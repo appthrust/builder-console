@@ -13,10 +13,12 @@ export const applicationOperationsContract = (projectId: string, application: st
   successStatuses: [200],
   reader: explanation
     .refine((answer) => answer.projectId === projectId && answer.application === application, { path: ['application'] })
-    .transform(({ actions }) => {
+    .transform(({ canManage, actions }) => {
       const allowed = new Set(actions.map((entry) => entry.action))
       return {
         editEnvironment: allowed.has('project.application.write'),
+        // Preparing the app's first URL needs management of this application and network writes on it.
+        prepareFirstUrl: canManage && allowed.has('project.network.write'),
         readData: allowed.has('project.database.read') && allowed.has('project.database.data.read'),
         writeData: allowed.has('project.database.write') && allowed.has('project.database.data.write'),
       }
