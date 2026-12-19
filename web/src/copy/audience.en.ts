@@ -57,6 +57,8 @@ export const audienceCopyEn: typeof audienceCopyJa = {
   revokeBody: (who: string) => `${who} will no longer be able to use this app. Earlier invitations and credentials cannot be reused; invite them again if needed.`,
   issuer: (host: string) => `Issued by ${host}`,
   more: 'Show more',
+  partialCount: (count: number) => count ? `${count}+` : 'Not counted',
+  moreRequests: 'Some requests have not been loaded. Select “Show more” to check for pending requests and history.',
   requestsSection: 'Access requests',
   requestsDenied: 'You cannot decide this app’s requests.',
   requestsClosed: 'Requests are not accepted.',

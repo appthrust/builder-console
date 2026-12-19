@@ -306,7 +306,8 @@ function RequestsSection({ appRef, policy, requests }: { appRef: AppRef; policy:
   const status = platformStatus(requests.error)
   return (
     <section aria-label={words.requestsSection} className="space-y-3">
-      <h3 className="flex items-center gap-2 font-medium text-stone-900">{words.requestsSection}<PendingBadge count={pending.length} /></h3>
+      <h3 className="flex flex-wrap items-center gap-2 font-medium text-stone-900">{words.requestsSection}<PendingBadge count={pending.length} partial={requests.hasNextPage} /></h3>
+      {requests.hasNextPage && <p className="text-xs text-stone-600">{words.moreRequests}</p>}
       {requests.isPending ? <Loading /> : null}
       {!requests.data && requests.isError ? status === 403 || status === 404 ? <Notice tone="info">{words.requestsDenied}</Notice> : <LoadFailed error={requests.error} onRetry={() => void requests.refetch()} /> : null}
       {requests.data && pending.length === 0 && applying.length === 0 && !policy.effective.acceptRequests ? <p className="text-sm text-stone-500">{words.requestsClosed}</p> : null}

@@ -58,6 +58,30 @@ for (const timing of ['during review', 'during submission']) test(`a concurrent 
   await expect(save).toBeDisabled()
 })
 
+test('a history-only first page does not imply there are no pending requests @mock @story', async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  const path = `${A}/requests`
+  const { data: [pending] } = await (await request.get(path)).json()
+  await page.route(url => url.pathname === path, route => route.fulfill({
+    json: new URL(route.request().url()).searchParams.has('cursor')
+      ? { data: [pending] }
+      : { data: [{ ...pending, id: 'old', state: 'withdrawn' }], nextCursor: 'next' },
+  }))
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  const share = page.getByRole('button', { name: '共有', exact: true })
+  const badge = share.getByTestId('access-request-pending-badge')
+  await expect(badge).toHaveText('未集計')
+  await share.click()
+  const requests = page.getByRole('region', { name: 'アクセスのリクエスト', exact: true })
+  await expect(requests.getByText(/未取得の申請があります/)).toBeVisible()
+  await requests.getByRole('button', { name: 'さらに表示' }).click()
+  await expect(requests.getByRole('button', { name: '利用を承認' })).toBeVisible()
+  await expect(requests.getByTestId('access-request-pending-badge')).toHaveText('1')
+  await expect(requests.getByText(/未取得の申請があります/)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(badge).toHaveText('1')
+})
+
 test('request history shows every loaded page without mixing in pending decisions @mock @story', async ({ page, mock, request }) => {
   await governByPlatform(mock)
   const path = `${A}/requests`
@@ -76,6 +100,7 @@ test('request history shows every loaded page without mixing in pending decision
   const requests = page.getByRole('region', { name: 'アクセスのリクエスト', exact: true })
   await requests.getByRole('button', { name: '以前のリクエスト' }).click()
   await expect(requests.getByText('former-48', { exact: true })).toBeVisible()
+  await expect(requests.getByTestId('access-request-pending-badge')).toHaveText('1件以上')
   const more = requests.getByRole('button', { name: 'さらに表示' })
   await more.click()
   await expect(requests.getByText('former-50', { exact: true })).toBeVisible()

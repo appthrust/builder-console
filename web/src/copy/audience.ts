@@ -60,6 +60,8 @@ export const audienceCopyJa = {
   revokeBody: (who: string) => `${who} はこのアプリを利用できなくなります。以前の招待や資格は再利用できません。もう一度使ってもらうには、新しく招待してください。`,
   issuer: (host: string) => `発行元 ${host}`,
   more: 'さらに表示',
+  partialCount: (count: number) => count ? `${count}件以上` : '未集計',
+  moreRequests: '未取得の申請があります。「さらに表示」で残りの承認待ちと履歴を確認できます。',
   // 決裁
   requestsSection: 'アクセスのリクエスト',
   requestsDenied: 'このアプリの申請を決裁する権限がありません。',

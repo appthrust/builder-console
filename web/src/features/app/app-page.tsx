@@ -98,6 +98,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   // The badge only counts; deciding stays the Platform's (access:manage) inside the dialog.
   const platformName = platformApplicationName(app)
   const platformRequests = useInfiniteQuery({ ...accessRequestsQuery({ projectId, app: platformName ?? '' }), enabled: canEdit && iamMode === 'platform' && platformName !== undefined })
+  const partialCount = canEdit && iamMode === 'platform' && platformName !== undefined && platformRequests.hasNextPage
   const pendingCount = !canEdit ? 0
     : legacy ? requests.data?.filter((request) => isOneOf(request.status, 'pending')).length ?? 0
       : platformRequests.data?.pages.flatMap((page) => page.data).filter((request) => knownValue(request.state) === 'pending').length ?? 0
@@ -130,7 +131,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} onShare={() => setShareOpen(true)} onDelete={() => setDeleting(true)} />
+      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} onShare={() => setShareOpen(true)} onDelete={() => setDeleting(true)} />
       <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} legacy behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
 
       {/* 「利用者にはこう見えます →」 continues the tab row's rule on wide screens and sits above the tabs on phones. */}
@@ -185,6 +186,7 @@ function AppHeader({
   sharing,
   canEdit,
   pendingCount,
+  partialCount,
   onShare,
   onDelete,
 }: {
@@ -194,6 +196,7 @@ function AppHeader({
   sharing: string
   canEdit: boolean
   pendingCount: number
+  partialCount: boolean
   onShare: () => void
   onDelete: () => void
 }) {
@@ -238,7 +241,7 @@ function AppHeader({
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-4">
           {canEdit && view.stack?.applicationId ? <LinkButton href={paths.proposals(view.stack.applicationId)} size="sm">{proposalText.title}<PendingBadge count={proposals.data?.data.length ?? 0} /></LinkButton> : null}
           {improvable && app.stackId ? <ImproveButton app={app} stackId={app.stackId} projectId={projectId} legacy /> : null}
-          <Button onClick={onShare} icon={<Users />} aria-label={sharingCopy.title}>{sharingCopy.title}<PendingBadge count={pendingCount} /></Button>
+          <Button onClick={onShare} icon={<Users />} aria-label={sharingCopy.title} aria-description={partialCount ? audienceCopy.moreRequests : undefined}>{sharingCopy.title}<PendingBadge count={pendingCount} partial={partialCount} /></Button>
           {canEdit ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
