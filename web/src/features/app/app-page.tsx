@@ -4,7 +4,7 @@
 import { ExternalLink, Lock, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { appAccessRequestsQuery, useGroups, useMe } from '../../api/queries/console'
 import { accessRequestsQuery } from '../../api/queries/application-iam'
 import { audienceCopy } from '../../copy/audience'
@@ -124,6 +124,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   if (dialog && dialog.tab !== tab) setDialog(undefined)
   const navigate = useNavigate()
   const requestsLink = useLocation({ select: location => location.hash === 'requests' }) && tab === 'overview'
+  const shareButton = useRef<HTMLButtonElement>(null)
   const closeShare = () => {
     setDialog(undefined)
     if (requestsLink) void navigate({ hash: '', search: true, replace: true, resetScroll: false })
@@ -142,7 +143,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} onShare={openShare} onDelete={openDelete} />
+      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} shareButton={shareButton} onShare={openShare} onDelete={openDelete} />
       <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} legacy behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
 
       {/* 「利用者にはこう見えます →」 continues the tab row's rule on wide screens and sits above the tabs on phones. */}
@@ -185,7 +186,13 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
       </div>
 
       {canEdit ? <DeleteAppDialog projectId={projectId} app={app} view={view} sourceRepository={sourceRepository} open={dialog?.kind === 'delete'} onOpenChange={(open) => setDialog(open ? { tab, kind: 'delete' } : undefined)} /> : null}
-      {dialog?.kind === 'share' || (requestsLink && canEdit && !views.loading) ? <ShareDialog app={app} me={me} canEdit={canEdit} publishId={view.platform?.publish?.id} url={view.url} access={access} open onOpenChange={(open) => open ? openShare() : closeShare()} onAccessError={setManualAccessError} /> : null}
+      {dialog?.kind === 'share' || (requestsLink && canEdit && !views.loading) ? (
+        <ShareDialog
+          app={app} me={me} canEdit={canEdit} publishId={view.platform?.publish?.id} url={view.url} access={access}
+          open onOpenChange={(open) => open ? openShare() : closeShare()} onAccessError={setManualAccessError}
+          returnFocusRef={requestsLink ? shareButton : undefined}
+        />
+      ) : null}
     </div>
   )
 }
@@ -198,6 +205,7 @@ function AppHeader({
   canEdit,
   pendingCount,
   partialCount,
+  shareButton,
   onShare,
   onDelete,
 }: {
@@ -208,6 +216,7 @@ function AppHeader({
   canEdit: boolean
   pendingCount: number
   partialCount: boolean
+  shareButton: RefObject<HTMLButtonElement | null>
   onShare: () => void
   onDelete: () => void
 }) {
@@ -252,7 +261,7 @@ function AppHeader({
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-4">
           {canEdit && view.stack?.applicationId ? <LinkButton href={paths.proposals(view.stack.applicationId)} size="sm">{proposalText.title}<PendingBadge count={proposals.data?.data.length ?? 0} /></LinkButton> : null}
           {improvable && app.stackId ? <ImproveButton app={app} stackId={app.stackId} projectId={projectId} legacy /> : null}
-          <Button onClick={onShare} icon={<Users />} aria-label={sharingCopy.title} aria-description={partialCount ? audienceCopy.moreRequests : undefined}>{sharingCopy.title}<PendingBadge count={pendingCount} partial={partialCount} /></Button>
+          <Button ref={shareButton} onClick={onShare} icon={<Users />} aria-label={sharingCopy.title} aria-description={partialCount ? audienceCopy.moreRequests : undefined}>{sharingCopy.title}<PendingBadge count={pendingCount} partial={partialCount} /></Button>
           {canEdit ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

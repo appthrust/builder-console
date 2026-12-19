@@ -4,7 +4,7 @@
 // legacy share, people and request writes are not offered here at all.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseInfiniteQueryResult, type InfiniteData } from '@tanstack/react-query'
 import { Building2, Clock3, Mail, MessageSquareOff, UserRoundCheck, Users } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { z } from 'zod'
 import {
   approveAccessRequest,
@@ -74,7 +74,8 @@ function useDraftStatus(report: ReportDirty, dirty: boolean) {
   }, [report, dirty])
 }
 
-export function AudienceShareDialog({ app, projectId, url, mode, open, onOpenChange }: {
+export function AudienceShareDialog({ app, projectId, url, mode, open, onOpenChange, returnFocusRef }: {
+  returnFocusRef?: RefObject<HTMLElement | null>
   app: BusinessApp; projectId: string; url?: string; mode: 'frozen' | 'platform'; open: boolean; onOpenChange: (open: boolean) => void
 }) {
   const name = platformApplicationName(app)
@@ -85,7 +86,7 @@ export function AudienceShareDialog({ app, projectId, url, mode, open, onOpenCha
   useUnsavedChangesGuard(open && policyDirty, text.settings.unsaved(words.policy))
   useUnsavedChangesGuard(open && inviteDirty, text.settings.unsaved(words.invite))
   return (
-    <Dialog open={open} onOpenChange={(next) => {
+    <Dialog open={open} returnFocusRef={returnFocusRef} onOpenChange={(next) => {
       if (!next && dirty) setDiscarding(true)
       else onOpenChange(next)
     }} title={sharingCopy.title} description={app.displayName} className="sm:max-w-2xl">

@@ -7,6 +7,18 @@ const app = seed.apps.mitsumori
 const A = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/access`
 const ANY_A = '/api/v1/projects/{projectId}/applications/{app}/access'
 
+test('closing a mobile request link returns focus to Share @mock @story', async ({ page, mock }) => {
+  await governByPlatform(mock)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(`/${app.groupPath}/${app.slug}#requests`)
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  const share = page.getByRole('button', { name: '共有', exact: true })
+  await expect(share).toBeFocused()
+  await expect(share).toBeInViewport()
+})
+
 async function governByPlatform(mock: { console(name: string, body?: unknown): Promise<void> }, mode: 'platform' | 'frozen' = 'platform') {
   await mock.console('application-iam', { appId: app.id, mode })
 }

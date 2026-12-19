@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type RefObject } from 'react'
 import { Building2, Globe, Lock, Users } from 'lucide-react'
 import { buildGroupTree, flattenGroupTree, isUnknownPerson, type AccessRequest, type BusinessApp, type Me, type Person, type PersonRef } from '../../model/contracts/console'
 import { isOneOf, knownValue } from '../../model/contracts/build'
@@ -25,6 +25,7 @@ const SCOPES: readonly ShareScope[] = ['private', 'group', 'company', 'public']
 const ICONS = { private: Lock, group: Users, company: Building2, public: Globe }
 
 type ShareDialogProps = {
+  returnFocusRef?: RefObject<HTMLElement | null>
   app: BusinessApp; me: Me; canEdit: boolean; publishId?: string; url?: string; access: AccessDisplay
   open: boolean; onOpenChange: (open: boolean) => void; onAccessError: (error: unknown) => void
 }
@@ -33,10 +34,10 @@ type ShareDialogProps = {
 export function ShareDialog(props: ShareDialogProps) {
   const mode = applicationIamMode(props.app)
   if (mode === 'legacy') return <LegacyShareDialog {...props} />
-  return <AudienceShareDialog app={props.app} projectId={props.me.projectId} url={props.url} mode={mode} open={props.open} onOpenChange={props.onOpenChange} />
+  return <AudienceShareDialog app={props.app} projectId={props.me.projectId} url={props.url} mode={mode} open={props.open} onOpenChange={props.onOpenChange} returnFocusRef={props.returnFocusRef} />
 }
 
-function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onOpenChange, onAccessError }: ShareDialogProps) {
+function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onOpenChange, onAccessError, returnFocusRef }: ShareDialogProps) {
   const groups = useGroups().data
   const flatGroups = useMemo(() => flattenGroupTree(buildGroupTree(groups)), [groups])
   const extraIds = app.share.extraPersonIds.filter((id) => !app.owners.some((owner) => owner.id === id))
@@ -137,7 +138,7 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   const selectedEmail = reachable.some((person) => person.email === invitationEmail) ? invitationEmail : reachable.find((person) => !app.owners.some((owner) => owner.id === person.id))?.email ?? reachable[0]?.email
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => {
+      <Dialog open={open} returnFocusRef={returnFocusRef} onOpenChange={(next) => {
         if (busy) return
         if (!next && canEdit && dirty) setDiscarding(true)
         else onOpenChange(next)
