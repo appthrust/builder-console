@@ -35,6 +35,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
     defaultValues: valuesOf(app),
     validators: { onChange: schema },
     onSubmit: ({ value, formApi }) => {
+      if (formApi.state.isDefaultValue) return
       mutation.mutate(
         {
           displayName: value.displayName.trim(),
@@ -48,7 +49,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
       )
     },
   })
-  const dirty = useStore(form.store, (state) => state.isDirty)
+  const dirty = useStore(form.store, (state) => !state.isDefaultValue)
   const lastEdited = useRef<HTMLElement | null>(null)
   useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(copy.app.settings.general), lastEdited)
 
@@ -138,8 +139,8 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
           )}
         </form.Field>
         <div className="sm:col-span-2">
-          <form.Subscribe selector={(state) => [state.isDirty, state.canSubmit] as const}>
-            {([dirty, canSubmit]) => (
+          <form.Subscribe selector={(state) => state.canSubmit}>
+            {(canSubmit) => (
               <SaveRow pending={mutation.isPending} disabled={!canEdit || !dirty || !canSubmit || confirmation.unconfirmed} saved={mutation.isSuccess && !dirty} />
             )}
           </form.Subscribe>

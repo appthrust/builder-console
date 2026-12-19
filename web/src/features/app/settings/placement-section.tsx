@@ -53,12 +53,12 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
     // '' = no department yet: nothing to save until a group is chosen (a department is never removed here).
     defaultValues: { groupId: app.group?.id ?? '' },
     onSubmit: ({ value, formApi }) => {
-      if (!value.groupId) return
+      if (!value.groupId || formApi.state.isDefaultValue) return
       setMovedFrom(app.path)
       move.mutate({ groupId: value.groupId }, { onSuccess: (updated) => formApi.reset({ groupId: updated.group?.id ?? '' }) })
     },
   })
-  const dirty = useStore(form.store, (state) => state.isDirty)
+  const dirty = useStore(form.store, (state) => !state.isDefaultValue)
   useUnsavedChangesGuard(canEdit && dirty && !move.isPending, text.settings.unsaved(text.settings.placement))
 
   return (
@@ -92,8 +92,8 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
             {text.settings.managedByValue(managing)}
           </p>
         ) : null}
-        <form.Subscribe selector={(state) => [state.isDirty, Boolean(state.values.groupId)] as const}>
-          {([dirty, chosen]) => <SaveRow pending={move.isPending} disabled={!canEdit || !dirty || !chosen || confirmation.unconfirmed} saved={false} label={app.group ? text.settings.moveSave : text.settings.assignSave} />}
+        <form.Subscribe selector={(state) => Boolean(state.values.groupId)}>
+          {(chosen) => <SaveRow pending={move.isPending} disabled={!canEdit || !dirty || !chosen || confirmation.unconfirmed} saved={false} label={app.group ? text.settings.moveSave : text.settings.assignSave} />}
         </form.Subscribe>
         {move.isSuccess ? <Notice tone="success">{move.data.path === movedFrom ? text.settings.movedKeptUrl : text.settings.moved}</Notice> : null}
         {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} /> : move.isError ? <ActionError error={move.error} /> : null}

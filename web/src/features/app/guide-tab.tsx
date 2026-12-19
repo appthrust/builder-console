@@ -95,7 +95,7 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
     defaultValues: { guide: app.guide, capabilities: app.capabilities.join('\n') },
     validators: { onChange: schema },
     onSubmit: ({ value, formApi }) => {
-      if (mutation.isPending || confirmation.unconfirmed) return
+      if (formApi.state.isDefaultValue || mutation.isPending || confirmation.unconfirmed) return
       mutation.mutate(
         { guide: value.guide, capabilities: parseCapabilities(value.capabilities) },
         { onSuccess: (updated) => {
@@ -105,7 +105,7 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
       )
     },
   })
-  const dirty = useStore(form.store, (state) => state.isDirty)
+  const dirty = useStore(form.store, (state) => !state.isDefaultValue)
   const unsaved = text.settings.unsaved(copy.app.tabs.guide)
   useUnsavedChangesGuard(dirty, unsaved)
 
@@ -160,8 +160,8 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
           }}
         </form.Field>
         <div className="flex flex-wrap items-center gap-3">
-          <form.Subscribe selector={(state) => [state.isDirty, state.canSubmit] as const}>
-            {([dirty, canSubmit]) => <SaveRow pending={mutation.isPending} disabled={!dirty || !canSubmit || confirmation.unconfirmed} saved={false} />}
+          <form.Subscribe selector={(state) => state.canSubmit}>
+            {(canSubmit) => <SaveRow pending={mutation.isPending} disabled={!dirty || !canSubmit || confirmation.unconfirmed} saved={false} />}
           </form.Subscribe>
           <Button disabled={mutation.isPending} onClick={() => dirty ? setDiscarding(true) : onCancel()}>{copy.common.cancel}</Button>
         </div>

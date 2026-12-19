@@ -13,6 +13,49 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('manual undo removes only restored sections from the leave prompt @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const general = page.getByRole('region', { name: '名前と説明' })
+    const description = general.getByLabel('説明', { exact: true })
+    const original = await description.inputValue()
+    const tags = general.getByLabel(/^タグ/)
+    const initialTags = await tags.inputValue()
+    await description.fill('変更')
+    await tags.fill('別のタグ')
+    await description.fill(original)
+    const save = general.getByRole('button', { name: '保存', exact: true })
+    await expect(save).toBeEnabled()
+    await tags.fill(initialTags)
+    await expect(save).toBeDisabled()
+    const group = page.getByRole('combobox', { name: '所属グループ' })
+    for (const name of ['営業2課', '営業1課']) {
+      await group.click()
+      await page.getByRole('option', { name, exact: true }).click()
+    }
+    await expect(page.getByRole('button', { name: 'グループを移す' })).toBeDisabled()
+    const key = page.getByRole('textbox', { name: '名前', exact: true })
+    await key.fill('DRAFT_KEY')
+    const guide = page.getByRole('link', { name: 'つかいかた', exact: true })
+    await guide.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('「設定値」')
+    await expect(dialog).not.toContainText('「名前と説明」')
+    await expect(dialog).not.toContainText('「所属グループと担当者」')
+    await dialog.getByRole('button', { name: '入力を続ける' }).click()
+    await key.clear()
+    await guide.click()
+    await page.getByRole('button', { name: '編集', exact: true }).click()
+    const capabilities = page.getByRole('textbox', { name: 'できること' })
+    const initial = await capabilities.inputValue()
+    await capabilities.fill('一時変更')
+    await capabilities.fill(initial)
+    await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'キャンセル', exact: true }).click()
+    await expect(page.getByRole('button', { name: '編集', exact: true })).toBeVisible()
+  })
+
   test('one leave prompt names every unsaved section and drops only the saved section @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)

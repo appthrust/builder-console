@@ -242,7 +242,7 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       formApi.reset()
     },
   })
-  const addingDirty = useStore(form.store, (state) => state.isDirty)
+  const addingDirty = useStore(form.store, (state) => !state.isDefaultValue)
   const edited = editing ? rows.find((entry) => entry.key === editing.key) : undefined
   const editingDirty = Boolean(editing && editing.value !== (edited?.sensitive ? '' : edited?.value ?? ''))
   const pendingCount = Object.keys(changes).length
