@@ -95,7 +95,7 @@ export const textJa = {
     moveEarlier: (n: number) => `${n} 枚目を前へ`,
     moveLater: (n: number) => `${n} 枚目を後ろへ`,
     remove: (n: number) => `${n} 枚目を削除`,
-    removeTitle: 'この写真を削除しますか？',
+    removeTitle: (n: number, caption?: string | null) => `${n} 枚目の写真${caption ? `「${caption}」` : ''}を削除しますか？`,
     removeBody: '使う人のページからも消えます。元に戻せません。',
     removeConfirm: '削除する',
     added: '写真を追加しました。',

@@ -91,7 +91,7 @@ export const textEn: typeof textJa = {
     moveEarlier: (n: number) => `Move screenshot ${n} earlier`,
     moveLater: (n: number) => `Move screenshot ${n} later`,
     remove: (n: number) => `Delete screenshot ${n}`,
-    removeTitle: 'Delete this screenshot?',
+    removeTitle: (n: number, caption?: string | null) => `Delete screenshot ${n}${caption ? ` “${caption}”` : ''}?`,
     removeBody: 'It will also disappear from the page people see. This cannot be undone.',
     removeConfirm: 'Delete',
     added: 'Screenshot added.',

@@ -76,7 +76,8 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
   const busy = remove.isPending || reorder.isPending || confirmation.unconfirmed
   const ids = screenshots.map((shot) => shot.id)
   const index = viewing === undefined ? -1 : ids.indexOf(viewing)
-  const removing = removingId === undefined ? undefined : screenshots.find(shot => shot.id === removingId)
+  const removingIndex = removingId === undefined ? -1 : ids.indexOf(removingId)
+  const removing = screenshots[removingIndex]
   if (viewing !== undefined && index < 0) setViewing(undefined)
   if (removingId !== undefined && (!removing || !canEdit)) setRemovingId(undefined)
   const room = screenshots.length < MAX_SCREENSHOTS
@@ -99,14 +100,14 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
 
   useLayoutEffect(() => {
     if (removingId !== undefined) {
-      removalIndex.current = screenshots.findIndex(shot => shot.id === removingId)
+      removalIndex.current = removingIndex
       afterRemoval.current = null
     } else if (removalIndex.current >= 0) {
       const buttons = strip.current?.querySelectorAll<HTMLButtonElement>('figure button')
       afterRemoval.current = buttons?.[Math.min(removalIndex.current, buttons.length - 1)] ?? add.current
       removalIndex.current = -1
     }
-  }, [removingId, screenshots])
+  }, [removingId, removingIndex])
 
   const move = (index: number, direction: -1 | 1) => {
     const thumbnail = strip.current?.children[index]?.querySelector<HTMLButtonElement>('figure button')
@@ -266,7 +267,7 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
             if (!confirmation.unconfirmed) remove.reset()
           }
         }}
-        title={text.screenshots.removeTitle}
+        title={removing ? text.screenshots.removeTitle(removingIndex + 1, removing.caption) : null}
         body={removing ? (
           <div className="space-y-3">
             <img src={screenshotUrl(appId, removing.id)} alt="" className="max-h-40 rounded-md border border-stone-200 object-contain" />

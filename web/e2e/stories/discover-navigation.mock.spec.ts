@@ -1,6 +1,22 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('screenshot removal identifies the selected photo after a remote reorder @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    const api = `/api/console/apps/${app.id}`
+    const { screenshots: [first, second, third] } = await (await request.get(api)).json()
+    await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
+    await page.getByRole('button', { name: '2 枚目を削除' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toHaveAccessibleName('2 枚目の写真「品目の入力」を削除しますか？')
+    const result = await request.patch(`${api}/screenshots`, { data: { order: [second.id, first.id, third.id] } })
+    expect(result.ok()).toBe(true)
+    await expect(dialog).toHaveAccessibleName('1 枚目の写真「品目の入力」を削除しますか？', { timeout: 10_000 })
+    await dialog.getByRole('button', { name: '削除する' }).click()
+    await expect(page.getByRole('button', { name: '品目の入力を大きく見る' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '見積の一覧を大きく見る' })).toBeVisible()
+  })
+
   test('screenshot upload focuses the new image and retires its notice on deletion @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.setViewportSize({ width: 375, height: 667 })
