@@ -129,7 +129,7 @@ function MakerNav() {
   const { inbox, problems, unfinished } = useNavBadges()
   const tree = useMemo(() => buildGroupTree(groups), [groups])
 
-  // Open the caller's membership paths by default, plus the page's own path.
+  // Open membership paths by default. A direct link can be outside them.
   const [open, setOpen] = useState<Set<string>>(() => {
     const byPath = new Map(groups.map((group) => [group.path, group.id]))
     const ids = new Set<string>()
@@ -141,8 +141,8 @@ function MakerNav() {
     }
     return ids
   })
-  // A page inside a collapsed subtree reveals its ancestors; derived during render, not in an effect.
-  const [revealedPath, setRevealedPath] = useState(pageGroupPath)
+  // Reveal the current path once per navigation, including a newly mounted drawer.
+  const [revealedPath, setRevealedPath] = useState<string>()
   if (revealedPath !== pageGroupPath) {
     setRevealedPath(pageGroupPath)
     if (pageGroupPath) {

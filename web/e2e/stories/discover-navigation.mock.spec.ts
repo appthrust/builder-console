@@ -1,6 +1,29 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('the department tree reveals a direct link outside the maker’s memberships on desktop and mobile @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-tanaka', role: 'Admin' })
+    const team = seed.groups.teamA
+    await page.goto(`/${team.path}`)
+    const menu = page.getByRole('navigation', { name: 'メインメニュー' })
+    const current = menu.getByRole('link', { name: team.name, exact: true })
+    await expect(current).toBeVisible()
+    await menu.getByRole('button', { name: '営業本部 を閉じる' }).click()
+    await expect(current).toBeHidden()
+    await expect(menu.getByRole('button', { name: '営業本部 を開く' })).toBeVisible()
+    await page.reload()
+    await expect(current).toBeVisible()
+    await page.setViewportSize({ width: 320, height: 640 })
+    const trigger = page.getByRole('button', { name: 'メニューを開く' })
+    const drawer = page.getByRole('dialog', { name: 'メインメニュー' })
+    await trigger.click()
+    await expect(drawer.getByRole('link', { name: team.name, exact: true })).toBeVisible()
+    await drawer.getByRole('link', { name: '営業2課', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '営業2課' })).toBeVisible()
+    await trigger.click()
+    await expect(drawer.getByRole('link', { name: '営業2課', exact: true })).toBeVisible()
+  })
+
   test('app list sorting survives details and reload without adding history entries @mock @story', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: '自分のアプリ', exact: true }).click()
