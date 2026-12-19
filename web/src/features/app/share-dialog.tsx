@@ -12,7 +12,7 @@ import { accessRequestCopy } from '../../copy/access-request'
 import { movePerson, type AccessDisplay } from '../../model/access'
 import { knownShare, shareSentence, widensShare, type KnownShare, type ShareScope } from '../../model/share'
 import { locale } from '../../shell/language'
-import { ActionError, Avatar, Button, ConfirmDialog, CopyButton, Dialog, Disclosure, GroupChecklist, LoadFailed, Notice, RadioCards, Select, Tooltip } from '../../ui'
+import { ActionError, Avatar, Button, ConfirmDialog, CopyButton, Dialog, Disclosure, GroupChecklist, LoadFailed, Notice, RadioCards, Select, Tooltip, useUnsavedChangesGuard } from '../../ui'
 import { text } from './copy'
 import { ensurePerson, useApproveAccessRequest, useDeclineAccessRequest, useUpdateApp } from './mutations'
 import { PersonSearch, personPickKey, type PersonPick } from './settings/parts'
@@ -121,6 +121,7 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   // Only resolved people have an address; an unknown person is never offered where an email is needed.
   const reachable = members.filter((person): person is Person => !isUnknownPerson(person))
   const dirty = scope !== share?.scope || (scope === 'group' && (groupIds.length !== app.share.groupIds.length || groupIds.some((id) => !app.share.groupIds.includes(id))))
+  useUnsavedChangesGuard(open && canEdit && dirty, text.settings.unsaved(text.settings.sections.share))
   const saveScope = () => {
     if (!canEdit || !share || !scope || publicScopeBlocked) return
     const next: KnownShare = { ...share, scope, groupIds: scope === 'group' ? groupIds : [] }

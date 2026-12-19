@@ -38,7 +38,7 @@ import {
   type Page,
 } from '../../model/application-iam'
 import { locale } from '../../shell/language'
-import { ActionError, Button, ConfirmDialog, CopyButton, Dialog, Disclosure, Field, Loading, LoadFailed, Notice, RadioCards, TextInput } from '../../ui'
+import { ActionError, Button, ConfirmDialog, CopyButton, Dialog, Disclosure, Field, Loading, LoadFailed, Notice, RadioCards, TextInput, useUnsavedChangesGuard } from '../../ui'
 import { text } from './copy'
 import { PendingBadge } from './pending-badge'
 import { UnconfirmedNotice, useWriteConfirmation } from './notices'
@@ -82,6 +82,8 @@ export function AudienceShareDialog({ app, projectId, url, mode, open, onOpenCha
   const [inviteDirty, setInviteDirty] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const dirty = policyDirty || inviteDirty
+  useUnsavedChangesGuard(open && policyDirty, text.settings.unsaved(words.policy))
+  useUnsavedChangesGuard(open && inviteDirty, text.settings.unsaved(words.invite))
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (!next && dirty) setDiscarding(true)

@@ -2,6 +2,28 @@ import { captureWrite, expect, seed, test, withExpectedFailures } from '../suppo
 
 const accessWrite = '/api/v1/projects/{projectId}/publishes/{publishId}/access'
 
+test('browser Back protects a changed sharing group and leaves once on discard @mock @story', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: '見積作成を管理する' }).click()
+  const share = page.getByRole('button', { name: '共有', exact: true })
+  await share.click()
+  const group = page.getByRole('checkbox', { name: '営業2課' })
+  await group.click()
+  await page.goBack()
+  await expect(page.getByText(/「公開範囲」に入力した内容/)).toBeVisible()
+  await page.getByRole('button', { name: '入力を続ける' }).click()
+  await expect(group).toBeChecked()
+  await page.goBack()
+  await page.getByRole('button', { name: '保存せずに移動' }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.goForward()
+  await share.click()
+  await expect(group).not.toBeChecked()
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+})
+
 test('closing a changed scope asks once, keeps the draft on cancel and never writes on discard @mock @story', async ({ page }) => {
   const app = seed.apps.mitsumori
   const writes: string[] = []
