@@ -1,6 +1,36 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('screenshot upload focuses the new image and retires its notice on deletion @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
+    const strip = page.getByRole('region', { name: '画面の写真' })
+    const add = strip.getByRole('button', { name: '追加', exact: true })
+    await expect(add).toBeVisible()
+    const file = { name: 'guide.png', mimeType: 'image/png', buffer: await page.screenshot() }
+    const choose = strip.locator('input[type=file]')
+    await choose.setInputFiles(file)
+    await strip.getByRole('button', { name: 'やめる' }).click()
+    await expect(add).toBeFocused()
+    await expect(add).toBeInViewport({ ratio: 1 })
+    await choose.setInputFiles(file)
+    await strip.getByRole('textbox', { name: '短い説明（任意）' }).fill('明細画面')
+    await strip.getByRole('button', { name: '追加する', exact: true }).click()
+    const photo = strip.getByRole('button', { name: '明細画面を大きく見る' })
+    await expect(photo).toBeFocused()
+    await expect(photo).toBeInViewport()
+    const notice = strip.getByText('写真を追加しました。')
+    await expect(notice).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toContainText('明細画面')
+    await page.keyboard.press('Escape')
+    await strip.getByRole('button', { name: '4 枚目を削除' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '削除する' }).click()
+    await expect(photo).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
+  })
+
   test('a screenshot draft waits for a free slot when another editor fills the gallery @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     const api = `/api/console/apps/${app.id}/screenshots`

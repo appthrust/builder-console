@@ -62,7 +62,8 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
   const [removingId, setRemovingId] = useState<string>()
   const [picked, setPicked] = useState<{ file: File; caption: string }>()
   const [problem, setProblem] = useState<string>()
-  const [added, setAdded] = useState(false)
+  const [addedId, setAddedId] = useState<string>()
+  const focusAfterUpload = useRef(false)
   const remove = useRemoveScreenshot(appId)
   // The successful mutation can render before the refreshed app. Never
   // return focus to the thumbnail that is about to disappear.
@@ -79,6 +80,22 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
   if (viewing !== undefined && index < 0) setViewing(undefined)
   if (removingId !== undefined && (!removing || !canEdit)) setRemovingId(undefined)
   const room = screenshots.length < MAX_SCREENSHOTS
+  const addedIndex = addedId === undefined ? -1 : ids.indexOf(addedId)
+  useLayoutEffect(() => {
+    if (!focusAfterUpload.current || picked) return
+    if (document.activeElement !== document.body) {
+      focusAfterUpload.current = false
+      return
+    }
+    // The refreshed list may arrive after the upload response.
+    if (addedId !== undefined && addedIndex < 0) return
+    focusAfterUpload.current = false
+    const target = addedId === undefined
+      ? add.current ?? strip.current?.lastElementChild?.querySelector<HTMLButtonElement>('figure button')
+      : strip.current?.children[addedIndex]?.querySelector<HTMLButtonElement>('figure button')
+    target?.focus()
+    if (target === add.current) target?.scrollIntoView({ block: 'nearest', inline: 'end' })
+  }, [picked, addedId, addedIndex])
 
   useLayoutEffect(() => {
     if (removingId !== undefined) {
@@ -104,13 +121,13 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
 
   // Opened from the click itself so the browser treats it as the user's choice.
   const pick = () => {
-    setAdded(false)
     fileInput.current?.click()
   }
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file || !room) return
+    setAddedId(undefined)
     const found = screenshotFileProblem(file, screenshots.length)
     setProblem(found)
     if (!found) setPicked({ file, caption: picked?.caption ?? '' })
@@ -195,6 +212,7 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
           {canEdit && room && !picked ? (
             <li className="shrink-0 snap-start">
               <button
+                ref={add}
                 type="button"
                 onClick={pick}
                 className="flex w-40 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-stone-300 bg-white text-sm text-stone-600 hover:border-stone-400 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -211,7 +229,7 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
       {canEdit && !room ? <p className="text-xs text-stone-500">{text.screenshots.full}</p> : null}
       {problem ? <Notice tone="error">{problem}</Notice> : null}
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} /> : reorder.error ? <ActionError error={reorder.error} /> : null}
-      {added ? <p role="status" className="text-sm text-accent-strong">{text.screenshots.added}</p> : null}
+      {addedIndex >= 0 ? <p role="status" className="text-sm text-accent-strong">{text.screenshots.added}</p> : null}
 
       {canEdit && picked ? (
         <ScreenshotUpload
@@ -223,11 +241,13 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
           invalidSelection={Boolean(problem)}
           full={!room}
           onChooseAgain={pick}
-          onDone={() => {
+          onDone={(shot) => {
+            focusAfterUpload.current = true
             setPicked(undefined)
-            setAdded(true)
+            setAddedId(shot.id)
           }}
           onCancel={() => {
+            focusAfterUpload.current = true
             setPicked(undefined)
             setProblem(undefined)
           }}
@@ -331,7 +351,7 @@ function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelect
   invalidSelection: boolean
   full: boolean
   onChooseAgain: () => void
-  onDone: () => void
+  onDone: (shot: Screenshot) => void
   onCancel: () => void
 }) {
   const id = useId()
