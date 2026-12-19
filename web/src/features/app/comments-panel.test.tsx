@@ -6,6 +6,8 @@ import { commentsQuery, consoleKeys } from '../../api/queries/console'
 import { queryClient } from '../../api/queries/shared'
 import { copy } from '../../copy'
 import type { Me } from '../../model/contracts/console'
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
+import { UnsavedChangesProvider } from '../../ui/use-unsaved-changes-guard'
 import { Comments } from './comments'
 
 const SECRET = 'SENTINEL-comments-5be1'
@@ -40,7 +42,18 @@ async function renderPanel(answers: unknown[]) {
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  await act(async () => { root.render(<QueryClientProvider client={client}><Comments appId="app-1" owners={[]} canDeleteAny={false} /></QueryClientProvider>) })
+  const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory({ initialEntries: ['/'] }) })
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <RouterContextProvider router={router}>
+          <UnsavedChangesProvider>
+            <Comments appId="app-1" owners={[]} canDeleteAny={false} />
+          </UnsavedChangesProvider>
+        </RouterContextProvider>
+      </QueryClientProvider>,
+    )
+  })
   await settle()
   const cleanup = async () => {
     await act(async () => { root.unmount() })

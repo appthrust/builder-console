@@ -6,6 +6,11 @@ import { ConfirmDialog } from './overlay'
 type RegisterGuard = (message: string) => () => void
 const GuardContext = createContext<RegisterGuard | null>(null)
 
+// Preview is a raw URL parameter, not part of every route's typed search.
+function isUserPreview(search: object) {
+  return 'as' in search && search.as === 'user'
+}
+
 /** One blocker per page tree: multiple dirty settings sections produce one prompt, not one each. */
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<Map<symbol, string>>(() => new Map())
@@ -21,6 +26,8 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const blocker = useBlocker({
     // On /mine the selected stack and tool identify the form, not just the path.
     shouldBlockFn: ({ current, next }) => messages.size > 0 && (current.pathname !== next.pathname ||
+      // Entering or leaving the user preview replaces the form at the same path.
+      isUserPreview(current.search) !== isUserPreview(next.search) ||
       (current.routeId === '/mine' && next.routeId === '/mine' &&
         (current.search.stack !== next.search.stack || current.search.tool !== next.search.tool))),
     withResolver: true,

@@ -100,6 +100,7 @@ export const textEn: typeof textJa = {
     loadingTitle: 'Comments',
     placeholder: 'Write a comment…',
     body: 'Comment text',
+    unsent: 'Your comment has not been sent. Leaving will discard it.',
     send: 'Send',
     empty: 'No comments yet. Be the first to leave one.',
     tooMany: 'There are too many comments. Delete some older ones.',

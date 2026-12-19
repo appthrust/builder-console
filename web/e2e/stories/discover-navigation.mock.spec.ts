@@ -1,6 +1,27 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a preview comment survives cancelling departure and is discarded only on confirmation @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.goto(`${path}?as=user`)
+    const composer = page.getByRole('textbox', { name: 'コメントの本文' })
+    const exit = page.getByRole('button', { name: 'もとに戻る' })
+    await composer.fill('未送信のテスト')
+    await exit.click()
+    await expect(page.getByText(/入力中のコメントは送信されていません/)).toBeVisible()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(composer).toHaveValue('未送信のテスト')
+    await exit.click()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).not.toHaveURL(/as=user/)
+    await page.getByRole('link', { name: /利用者にはこう見えます/ }).click()
+    await expect(composer).toHaveValue('')
+    await composer.fill('  　')
+    await exit.click()
+    await expect(page).not.toHaveURL(/as=user/)
+  })
+
   test('finds seeded apps by search, ownership, company, and group, tells 作りかけ from 問題あり, and follows stable links @mock @story', async ({ page, mock }) => {
     // An abandoned draft (25 minutes idle): it reads 作りかけ, not 問題あり, and never feeds the problem badge.
     await mock.console('app-draft', {})

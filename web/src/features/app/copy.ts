@@ -104,6 +104,7 @@ export const textJa = {
     loadingTitle: 'コメント',
     placeholder: '本文を書く…',
     body: 'コメントの本文',
+    unsent: '入力中のコメントは送信されていません。移動すると入力内容が消えます。',
     send: '送る',
     empty: 'まだコメントはありません。最初のコメントを書きませんか？',
     tooMany: 'コメントが多すぎます。古いものを消してください。',

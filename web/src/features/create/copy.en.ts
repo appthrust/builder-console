@@ -133,7 +133,7 @@ export const textEn: typeof textJa = {
   },
   loadingDraft: 'Loading your unfinished app…',
   pageTitle: (step: number) => `New app (${step}/4)`,
-  unsavedChanges: 'Your changes have not been saved. Leave this page?',
+  unsavedChanges: 'App creation is not complete. This tab may retain your input.',
   buildFailed: 'Could not start building',
   retryBuild: 'Try again',
   inputKept: 'Your input has been kept.',

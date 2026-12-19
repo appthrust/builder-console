@@ -6,6 +6,7 @@ import { isUnknownPerson, membershipRoots, type AppComment, type Group, type Me,
 import { commentsQuery, useGroups, useMe } from '../../api/queries/console'
 import { copy, relativeTime } from '../../copy'
 import { ActionError, Avatar, Button, ConfirmDialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Notice, ResourceBoundary, Section, TextArea } from '../../ui'
+import { useUnsavedChangesGuard } from '../../ui/use-unsaved-changes-guard'
 import { text } from './copy'
 import { usePostComment, useRemoveComment } from './mutations'
 
@@ -67,6 +68,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
   const [deleting, setDeleting] = useState<AppComment>()
   const id = useId()
   const input = commentInput(body)
+  useUnsavedChangesGuard(input.body.length > 0, text.comments.unsent)
   const department = commentDepartment(me, groups)
   // An owner the server can no longer resolve is not marked as one.
   const ownerIds = new Set(owners.filter((owner) => !isUnknownPerson(owner)).map((owner) => owner.id))

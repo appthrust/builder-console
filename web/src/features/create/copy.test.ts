@@ -19,14 +19,14 @@ describe('create language switching', () => {
   test('wizard copy and interpolated messages switch without replacing the import', () => {
     expect(text.loadingDraft).toBe('作成途中のアプリを読み込んでいます…')
     expect(text.pageTitle(2)).toBe('新しいアプリ (2/4)')
-    expect(text.unsavedChanges).toBe('入力した内容は保存されていません。この画面を離れますか？')
+    expect(text.unsavedChanges).toBe(textJa.unsavedChanges)
     expect(text.alreadyCreated('stock')).toBe('this app was already created as "stock"; finish it with that URL name')
     expect(text.sourceUnavailable).toBe('source connections unavailable')
 
     setLanguage('en')
     expect(text.loadingDraft).toBe('Loading your unfinished app…')
     expect(text.pageTitle(2)).toBe('New app (2/4)')
-    expect(text.unsavedChanges).toBe('Your changes have not been saved. Leave this page?')
+    expect(text.unsavedChanges).toBe(textEn.unsavedChanges)
     expect(text.missingAdmin('GitHub')).toBe('Set up GitHub in Platform settings before continuing.')
     expect(text.alreadyCreated('stock')).toBe('This app was already created as "stock"; finish it with that URL name.')
     expect(text.sourceUnavailable).toBe('The GitHub connection is unavailable.')

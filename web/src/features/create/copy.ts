@@ -165,7 +165,7 @@ export const textJa = {
   },
   loadingDraft: '作成途中のアプリを読み込んでいます…',
   pageTitle: (step: number) => `新しいアプリ (${step}/4)`,
-  unsavedChanges: '入力した内容は保存されていません。この画面を離れますか？',
+  unsavedChanges: 'アプリの作成はまだ完了していません。このタブでは入力内容が残ることがあります。',
   buildFailed: '作り始められませんでした',
   retryBuild: 'もう一度試す',
   inputKept: '入力した内容は残っています。',
