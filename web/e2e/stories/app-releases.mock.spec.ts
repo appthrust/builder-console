@@ -2,6 +2,31 @@ import type { Application, ApplicationReleaseOverview, ApplicationStack, Compone
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
 test.describe('App releases @app-releases', () => {
+  test('date sorting changes the caption and a different running version invalidates confirmation @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/releases`)
+    const date = page.getByRole('button', { name: '日時', exact: true })
+    await date.click()
+    const oldest = page.getByRole('table', { name: '更新履歴（古い順）' })
+    await expect(oldest.getByRole('row').nth(1)).toContainText('v1')
+    await page.setViewportSize({ width: 375, height: 667 })
+    await expect(page.getByRole('list', { name: '更新履歴（古い順）' }).getByRole('listitem').first()).toContainText('v1')
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await date.click()
+    await expect(page.getByRole('table', { name: '更新履歴（新しい順）' }).getByRole('row').nth(1)).toContainText('v4')
+    await page.getByRole('button', { name: 'v1 この版に戻す' }).click()
+    const dialog = page.getByRole('dialog', { name: '前の版に戻しますか？' })
+    await expect(dialog).toBeVisible()
+    // Another maintainer restores v2 while v1 is still an available candidate.
+    const result = await request.post(`/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/rollback`, {
+      data: { targetTransitionId: 'tr-edgev2' },
+    })
+    expect(result.status()).toBe(202)
+    await expect(page.getByTestId('current-version')).toHaveText('v5', { timeout: 12000 })
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'v1 この版に戻す' })).toBeEnabled()
+  })
+
   test('restores an older release and retains the current version after reload @mock @story', async ({ page, mock }) => {
     // Request the fixture so this story starts from both mocks' seeded state.
     void mock

@@ -92,6 +92,7 @@ const createColumns = () => [
   column.accessor((row) => row.at ?? '', {
     id: 'at',
     header: text.releases.columns.at,
+    sortDescFirst: true,
     sortingFn: 'text',
     meta: { className: 'whitespace-nowrap' },
     cell: ({ row }) =>
@@ -143,7 +144,8 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
   const overview = useQuery({ ...releasesQuery(projectId, platform?.id ?? '', platform?.branchId ?? ''), enabled: platform !== undefined })
   const releaseState = useReleaseState(scope)
   const rollback = deriveRollbackView(releaseState.data)
-  const [pendingTarget, setPendingTarget] = useState<RollbackOption>()
+  const releaseIdentity = JSON.stringify([releaseStateKey(scope), releaseState.data?.targetImageDigest, rollback.currentVersion])
+  const [pendingTarget, setPendingTarget] = useState<RollbackOption & { releaseIdentity: string }>()
   const [started, setStarted] = useState(false)
   const [sorting, setSorting] = useState<SortingState>([{ id: 'at', desc: true }])
 
@@ -211,16 +213,22 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
     return [...fromHistory, ...unmatched]
   }, [overview.data, platform?.webComponentId, view.platform?.facts.webReady, releaseState.data])
 
+  // A confirmation belongs to the component, running image and displayed
+  // candidate the reader chose. A refresh can invalidate any of the three.
+  const canConfirm = !busy && pendingTarget?.releaseIdentity === releaseIdentity &&
+    rows.some(({ rollback: option }) => option?.transitionId === pendingTarget.transitionId && option.version === pendingTarget.version)
+  if (pendingTarget && !mutation.isPending && !canConfirm) setPendingTarget(undefined)
+
   const meta = useMemo<RollbackMeta>(
     () => ({
       busy,
       choose: (option) => {
         setStarted(false)
         resetMutation()
-        setPendingTarget(option)
+        setPendingTarget({ ...option, releaseIdentity })
       },
     }),
-    [busy, resetMutation]
+    [busy, resetMutation, releaseIdentity]
   )
 
   const table = useReactTable({
@@ -229,6 +237,7 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
     meta,
     state: { sorting },
     onSortingChange: setSorting,
+    enableSortingRemoval: false,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getRowId: (row) => row.key,
@@ -277,7 +286,7 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
           ) : (
             <DataTable
               table={table}
-              caption={text.releases.caption}
+              caption={sorting[0]?.desc ? text.releases.caption : text.releases.oldestFirst}
               emptyState={<EmptyState icon={<History />} title={copy.app.releases.empty} />}
             />
           )}
@@ -301,10 +310,10 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
         }
         confirmLabel={copy.app.releases.rollback}
         onConfirm={() => {
-          if (pendingTarget) mutation.mutate(pendingTarget.transitionId)
+          if (pendingTarget && canConfirm) mutation.mutate(pendingTarget.transitionId)
         }}
         pending={mutation.isPending}
-        disabled={readOnly || confirmation.unconfirmed}
+        disabled={!canConfirm}
         error={confirmation.unconfirmed ? undefined : mutation.error ?? undefined}
       />
     </Card>

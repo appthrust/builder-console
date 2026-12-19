@@ -177,6 +177,7 @@ export const textJa = {
     confirmTitle: '前の版に戻しますか？',
     confirmBody: '戻したあとも、更新履歴から別の版を選び直せます。',
     caption: '更新履歴（新しい順）',
+    oldestFirst: '更新履歴（古い順）',
   },
   settings: {
     generalLead: '一覧や検索に出る名前と説明です。',

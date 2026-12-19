@@ -170,6 +170,7 @@ export const textEn: typeof textJa = {
     confirmTitle: 'Restore an earlier version?',
     confirmBody: 'You can choose another version from the history afterward.',
     caption: 'Version history (newest first)',
+    oldestFirst: 'Version history (oldest first)',
   },
   settings: {
     generalLead: 'The name and description shown in lists and search.',
