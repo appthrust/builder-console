@@ -1,6 +1,66 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a restored mobile home filter stays visible and belongs to the current user @mock @story', async ({ page, mock }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/')
+    const chips = page.getByRole('group', { name: '使えるアプリの絞り込み' })
+    const company = chips.getByRole('button', { name: '全社', exact: true })
+    await company.click()
+    await expect(company).toHaveAttribute('aria-pressed', 'true')
+    await page.reload()
+    await expect(company).toHaveAttribute('aria-pressed', 'true')
+    await expect(company).toBeInViewport({ ratio: 1 })
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await expect(chips.getByRole('button', { name: 'すべて' })).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 })
+  })
+
+  test('home search Back restores expanded app cards @mock @story', async ({ page, request }) => {
+    const { items } = await (await request.get('/api/console/apps?scope=all')).json()
+    const expanded = Array.from({ length: 26 }, (_, index) => ({
+      ...items[0], id: `page-${index}`, path: `sales/team/page-${index}`, slug: `page-${index}`, displayName: `一覧 ${index}`,
+    }))
+    await page.route(url => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === 'all',
+      route => route.fulfill({ json: { items: expanded } }))
+    await page.goto('/')
+    const cards = page.getByRole('list', { name: '使えるアプリ', exact: true }).getByRole('listitem')
+    await expect(cards).toHaveCount(24)
+    await page.getByRole('button', { name: 'もっと見る' }).click()
+    await expect(cards).toHaveCount(26)
+    const input = page.getByRole('searchbox')
+    await input.fill('一覧')
+    await input.press('Enter')
+    await expect(page.getByRole('heading', { name: /「一覧」の検索結果/ })).toBeVisible()
+    await page.goBack()
+    await expect(cards).toHaveCount(26)
+  })
+
+  test('home filters survive returning from details and search without adding chip history @mock @story', async ({ page }) => {
+    await page.goto('/company')
+    await page.getByRole('link', { name: /^ホーム（/ }).click()
+    const chips = page.getByRole('group', { name: '使えるアプリの絞り込み' })
+    const team = chips.getByRole('button', { name: '営業1課' })
+    const rows = page.getByRole('list', { name: '使えるアプリ: 営業1課' }).getByRole('listitem')
+    await team.click()
+    await expect(rows).toHaveCount(3)
+    await page.getByRole('link', { name: '見積作成を管理する' }).click()
+    await page.goBack()
+    await expect(team).toHaveAttribute('aria-pressed', 'true')
+    await expect(rows).toHaveCount(3)
+    await page.reload()
+    await expect(rows).toHaveCount(3)
+    const search = page.getByRole('searchbox')
+    await search.fill('勤怠')
+    await search.press('Enter')
+    await expect(page.getByRole('heading', { name: /「勤怠」の検索結果/ })).toBeVisible()
+    await page.goBack()
+    await expect(rows).toHaveCount(3)
+    await chips.getByRole('button', { name: 'すべて' }).click()
+    await expect(page.getByRole('list', { name: '使えるアプリ', exact: true }).getByRole('listitem')).toHaveCount(6)
+    await page.goBack()
+    await expect(page).toHaveURL('/company')
+  })
+
   test('search cards show Open only for an app with a launch link @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.setViewportSize({ width: 320, height: 640 })

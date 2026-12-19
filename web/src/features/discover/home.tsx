@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useSelector } from '@tanstack/react-store'
 import { Search, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { subtreeIds, type BusinessApp, type DirectoryEntry, type Group } from '../../model/contracts/console'
 import { isOneOf } from '../../model/contracts/build'
 import { appsQuery, directoryAppsQuery } from '../../api/queries/console'
@@ -97,14 +97,32 @@ function DirectoryButton() {
   return <LinkButton tone="primary" href={paths.directory}>{copy.home.emptyAction}</LinkButton>
 }
 
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    homeList?: { personId: string; projectId: string; filterId: string; shown: number }
+  }
+}
+
+// Reveal a restored chip without disturbing the page's vertical history position.
+function revealFilter(button: HTMLButtonElement | null) {
+  const bar = button?.parentElement
+  if (!button || !bar || bar.scrollWidth <= bar.clientWidth) return
+  const chip = button.getBoundingClientRect()
+  const bounds = bar.getBoundingClientRect()
+  if (chip.left < bounds.left) bar.scrollLeft += Math.floor(chip.left - bounds.left)
+  else if (chip.right > bounds.right) bar.scrollLeft += Math.ceil(chip.right - bounds.right)
+}
+
 function UsableApps({ lookup }: { lookup: AppViews }) {
-  const { groups, homeGroups } = useShell()
+  const { me, groups, homeGroups } = useShell()
+  const navigate = useNavigate({ from: '/' })
+  const saved = useLocation({ select: location => location.state.homeList })
   // The server already hid what the caller cannot see.
   const visible = useQuery(appsQuery({ scope: 'all' }))
   const filters = useMemo(() => usableFilters(visible.data ?? [], homeGroups, groups), [visible.data, homeGroups, groups])
-  const [filterId, setFilterId] = useState('all')
-  const [shown, setShown] = useState(PAGE_SIZE)
-  const current = filters.find((filter) => filter.id === filterId) ?? filters[0]
+  const list = saved?.personId === me.person.id && saved.projectId === me.projectId ? saved : undefined
+  const current = filters.find(filter => filter.id === list?.filterId) ?? filters[0]
+  const shown = list?.filterId === current.id ? list.shown : PAGE_SIZE
   const noGroup = homeGroups.length === 0
 
   if (visible.isLoadingError) return <LoadFailed error={visible.error} onRetry={() => void visible.refetch()} />
@@ -114,9 +132,10 @@ function UsableApps({ lookup }: { lookup: AppViews }) {
       : <EmptyState heading="h2" title={copy.home.emptyTitle} body={copy.home.emptyBody} action={<DirectoryButton />} />
   }
 
-  const select = (id: string) => {
-    setFilterId(id)
-    setShown(PAGE_SIZE)
+  // Keep Back tied to the list the user left, without adding a history entry per chip.
+  const select = (filterId: string, shown = PAGE_SIZE) => {
+    const homeList = { personId: me.person.id, projectId: me.projectId, filterId, shown }
+    void navigate({ replace: true, resetScroll: false, state: previous => ({ ...previous, homeList }) })
   }
   return (
     <div className="space-y-6">
@@ -134,6 +153,7 @@ function UsableApps({ lookup }: { lookup: AppViews }) {
               return (
                 <button
                   key={filter.id}
+                  ref={selected ? revealFilter : undefined}
                   type="button"
                   aria-pressed={selected}
                   onClick={() => select(filter.id)}
@@ -157,7 +177,7 @@ function UsableApps({ lookup }: { lookup: AppViews }) {
         </div>
         {visible.isSuccess && current.apps.length > shown ? (
           <div className="mt-4 flex justify-center">
-            <Button onClick={() => setShown((count) => count + PAGE_SIZE)}>{copy.home.more}</Button>
+            <Button onClick={() => select(current.id, shown + PAGE_SIZE)}>{copy.home.more}</Button>
           </div>
         ) : null}
       </section>
