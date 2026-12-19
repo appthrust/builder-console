@@ -110,7 +110,7 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file) return
+    if (!file || !room) return
     const found = screenshotFileProblem(file, screenshots.length)
     setProblem(found)
     if (!found) setPicked({ file, caption: picked?.caption ?? '' })
@@ -221,6 +221,7 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
           caption={picked.caption}
           onCaptionChange={(caption) => setPicked({ file: picked.file, caption })}
           invalidSelection={Boolean(problem)}
+          full={!room}
           onChooseAgain={pick}
           onDone={() => {
             setPicked(undefined)
@@ -322,24 +323,32 @@ function ScreenshotViewer({ appId, screenshots, index, onSelect }: {
 }
 
 /** The chosen picture, an optional caption, then upload. */
-function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelection, onChooseAgain, onDone, onCancel }: {
+function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelection, full, onChooseAgain, onDone, onCancel }: {
   appId: string
   file: File
   caption: string
   onCaptionChange: (caption: string) => void
   invalidSelection: boolean
+  full: boolean
   onChooseAgain: () => void
   onDone: () => void
   onCancel: () => void
 }) {
   const id = useId()
   const upload = useUploadScreenshot(appId)
-  const confirmation = useWriteConfirmation([upload.error], upload.reset, useAppReadBack(appId))
+  const readBack = useAppReadBack(appId)
+  const confirmation = useWriteConfirmation([upload.error], upload.reset, readBack)
   const [preview, setPreview] = useState<string>()
   const captionInput = useRef<HTMLInputElement>(null)
   useUnsavedChangesGuard(!upload.isPending, text.screenshots.unsaved, captionInput)
   const captionTooLong = Array.from(caption.trim()).length > MAX_CAPTION_LENGTH
   const uploadError = upload.error ? screenshotErrorText(upload.error) : undefined
+  const blocked = full || invalidSelection || captionTooLong || upload.isPending || confirmation.unconfirmed
+  // Once the list reflects a capacity refusal, its live count owns the warning.
+  const { error, reset } = upload
+  useEffect(() => {
+    if (full && isConsoleError(error) && error.status === 409) reset()
+  }, [full, error, reset])
 
   // The object URL must be created inside the effect so StrictMode's simulated unmount revokes
   // only its own URL and the re-run creates a fresh one; a memoised URL would be revoked for good.
@@ -352,8 +361,13 @@ function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelect
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (invalidSelection || captionTooLong || upload.isPending || confirmation.unconfirmed) return
-    upload.mutate({ file, caption: caption.trim() || undefined }, { onSuccess: onDone })
+    if (blocked) return
+    upload.mutate({ file, caption: caption.trim() || undefined }, {
+      onSuccess: onDone,
+      onError: (error) => {
+        if (isConsoleError(error) && error.status === 409) void readBack()
+      },
+    })
   }
 
   return (
@@ -364,7 +378,7 @@ function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelect
           <div className="flex h-36 items-center justify-center overflow-hidden rounded-md border border-stone-200 bg-stone-50">
             {preview ? <img src={preview} alt="" className="h-full w-full object-contain" /> : null}
           </div>
-          <Button size="sm" tone="ghost" onClick={onChooseAgain} disabled={upload.isPending}>{text.screenshots.chooseAgain}</Button>
+          <Button size="sm" tone="ghost" onClick={onChooseAgain} disabled={full || upload.isPending}>{text.screenshots.chooseAgain}</Button>
         </div>
         <Field
           id={`${id}-caption`}
@@ -390,7 +404,7 @@ function ScreenshotUpload({ appId, file, caption, onCaptionChange, invalidSelect
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} /> : upload.error ? uploadError ? <Notice tone="error">{uploadError}</Notice> : <ActionError error={upload.error} /> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onCancel} disabled={upload.isPending}>{text.screenshots.cancel}</Button>
-        <Button type="submit" tone="primary" loading={upload.isPending} disabled={invalidSelection || captionTooLong || confirmation.unconfirmed}>{text.screenshots.upload}</Button>
+        <Button type="submit" tone="primary" loading={upload.isPending} disabled={blocked}>{text.screenshots.upload}</Button>
       </div>
     </form>
   )

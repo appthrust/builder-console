@@ -1,6 +1,34 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a screenshot draft waits for a free slot when another editor fills the gallery @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    const api = `/api/console/apps/${app.id}/screenshots`
+    await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
+    const strip = page.getByRole('region', { name: '画面の写真' })
+    await expect(strip.getByRole('button', { name: '追加', exact: true })).toBeVisible()
+    const file = { name: 'shot.png', mimeType: 'image/png', buffer: await page.screenshot() }
+    await strip.locator('input[type=file]').setInputFiles(file)
+    const caption = strip.getByRole('textbox', { name: '短い説明（任意）' })
+    await caption.fill('残しておく説明')
+    const submit = strip.getByRole('button', { name: '追加する', exact: true })
+    const add = async () => {
+      const result = await request.post(api, { multipart: { file } })
+      expect(result.status()).toBe(201)
+      return (await result.json()).id
+    }
+    await add()
+    const fifth = await add()
+    await expect(submit).toBeDisabled({ timeout: 10_000 })
+    await expect(strip.getByRole('button', { name: '別の画像を選ぶ' })).toBeDisabled()
+    await expect(caption).toHaveValue('残しておく説明')
+    expect((await request.delete(`${api}/${fifth}`)).status()).toBe(204)
+    await expect(submit).toBeEnabled({ timeout: 10_000 })
+    await expect(strip.getByRole('alert')).toHaveCount(0)
+    await submit.click()
+    await expect(strip.getByRole('button', { name: '残しておく説明を大きく見る' })).toBeVisible()
+  })
+
   test('replacing a screenshot keeps its caption and never submits a rejected replacement @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
