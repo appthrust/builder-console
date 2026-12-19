@@ -128,6 +128,30 @@ for (const scope of ['private', 'group'] as const) {
   })
 }
 
+test('adding and removing a viewer preserves unsaved groups without restoring the viewer on save @mock @story', async ({ page }) => {
+  const app = seed.apps.mitsumori
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  const group = dialog.getByRole('checkbox', { name: '営業2課' })
+  await group.click()
+  await dialog.getByLabel('名前やメールアドレスで追加').fill('suzuki@example.com')
+  await dialog.getByRole('button', { name: '鈴木 一郎 を追加' }).click()
+  const remove = dialog.getByRole('button', { name: '鈴木 一郎 を外す' })
+  await expect(remove).toBeEnabled()
+  await expect(group).toBeChecked()
+  await remove.click()
+  await expect(remove).toHaveCount(0)
+  await expect(group).toBeChecked()
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: '公開範囲を広げますか？' })
+  await expect(confirmation).toContainText('営業2課')
+  await confirmation.getByRole('textbox').fill(app.name)
+  const saved = await captureWrite(page, 'PATCH', `/api/console/apps/${app.id}`, () =>
+    confirmation.getByRole('button', { name: '広げて保存する' }).click())
+  expect(saved.body).toEqual({ share: { scope: 'group', groupIds: [seed.groups.teamA.id, 'g-team-b'], extraPersonIds: [] } })
+})
+
 test('a refreshed audience invalidates a pending confirmation and never restores a removed viewer @mock @story', async ({ page, request }) => {
   const app = seed.apps.mitsumori
   const path = `/api/console/apps/${app.id}`

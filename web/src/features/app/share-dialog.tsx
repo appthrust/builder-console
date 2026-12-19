@@ -56,16 +56,19 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   const [groupIds, setGroupIds] = useState(suggestedGroups)
   const [confirm, setConfirm] = useState<KnownShare>()
   const [discarding, setDiscarding] = useState(false)
-  // The confirmation includes the full audience, not just the selected radio.
-  // A refresh must not let an older choice restore a removed recipient.
-  const audience = JSON.stringify([app.id, publishId, app.displayName, app.group?.id, share, app.owners.map((owner) => owner.id)])
-  const [shownAudience, setShownAudience] = useState(audience)
-  if (shownAudience !== audience) {
-    setShownAudience(audience)
-    setScope(share?.scope)
-    setGroupIds(suggestedGroups())
-    setConfirm(undefined)
-    setDiscarding(false)
+  // Individual invitations are saved immediately, independently of the scope draft.
+  // A confirmation, however, contains the full audience and must never be reused.
+  const policy = JSON.stringify([app.id, publishId, app.displayName, app.group?.id, share?.scope, share?.groupIds, canEdit])
+  const recipients = JSON.stringify([share?.extraPersonIds, app.owners.map((owner) => owner.id)])
+  const [shown, setShown] = useState({ policy, recipients })
+  if (shown.policy !== policy || shown.recipients !== recipients) {
+    setShown({ policy, recipients })
+    if (shown.policy !== policy || confirm) {
+      setScope(share?.scope)
+      setGroupIds(suggestedGroups())
+      setConfirm(undefined)
+      setDiscarding(false)
+    }
   }
   const publicScopeBlocked = scope === 'public' && !me.isConsoleAdmin
   // A previous confirmation must not reappear if the grant is restored.
