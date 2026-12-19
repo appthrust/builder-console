@@ -1,6 +1,40 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('guide editing restores the field on resume and the edit button on exit @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide`)
+    const edit = page.getByRole('button', { name: '編集', exact: true })
+    const capabilities = page.getByRole('textbox', { name: 'できること' })
+    const guide = page.getByRole('textbox', { name: 'つかいかた', exact: true })
+    const cancel = page.getByRole('button', { name: 'キャンセル', exact: true })
+    await edit.click()
+    await expect(capabilities).toBeFocused()
+    await capabilities.fill('新しい機能')
+    await cancel.click()
+    await page.keyboard.press('Escape')
+    await expect(capabilities).toBeFocused()
+    await expect(capabilities).toBeInViewport()
+    await guide.fill('新しい手順')
+    await cancel.click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(guide).toBeFocused()
+    await expect(guide).toHaveValue('新しい手順')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(edit).toBeFocused()
+    await expect.poll(() => edit.evaluate(button => {
+      const rect = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    })).toBe(true)
+    await edit.click()
+    await guide.fill('破棄する手順')
+    await cancel.click()
+    await page.getByRole('button', { name: '保存せずに閉じる' }).click()
+    await expect(edit).toBeFocused()
+    await expect(page.getByText('新しい手順', { exact: true })).toBeVisible()
+  })
+
   test('a comment removed elsewhere closes its confirmation without losing a draft @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     const path = `/api/console/apps/${app.id}/comments`

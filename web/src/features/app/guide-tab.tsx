@@ -1,6 +1,6 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { Pencil } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { isUnknownPerson, type BusinessApp, type Person } from '../../model/contracts/console'
 import { copy, relativeTime } from '../../copy'
@@ -39,16 +39,29 @@ const schema = z.object({
 })
 
 export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppView; canEdit: boolean }) {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<'capabilities' | 'guide'>()
+  const editButton = useRef<HTMLButtonElement>(null)
+  const returnToEdit = useRef(false)
+  useLayoutEffect(() => {
+    if (!editing && returnToEdit.current) {
+      returnToEdit.current = false
+      editButton.current?.focus({ preventScroll: true })
+      editButton.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [editing])
   const [saved, setSaved] = useState<Pick<BusinessApp, 'guide' | 'capabilities'>>()
   if (saved && (saved.guide !== app.guide || saved.capabilities.length !== app.capabilities.length ||
     saved.capabilities.some((item, index) => item !== app.capabilities[index]))) setSaved(undefined)
   const updatedAt = relativeTime(app.updatedAt)
   const owner = app.owners.find((person): person is Person => !isUnknownPerson(person))?.displayName
   const guideEmpty = canEdit ? text.app.guideEmptyOwner : owner ? text.app.guideEmptyViewer(owner) : text.app.guideEmpty
-  const beginEditing = () => {
+  const beginEditing = (field: 'capabilities' | 'guide') => {
     setSaved(undefined)
-    setEditing(true)
+    setEditing(field)
+  }
+  const finishEditing = () => {
+    returnToEdit.current = true
+    setEditing(undefined)
   }
 
   return (
@@ -56,12 +69,12 @@ export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppVi
       <Card>
         <CardHeader
           title={text.app.capabilities}
-          actions={canEdit && !editing ? <Button size="sm" icon={<Pencil />} onClick={beginEditing}>{text.app.edit}</Button> : undefined}
+          actions={canEdit && !editing ? <Button ref={editButton} className="scroll-mt-24" size="sm" icon={<Pencil />} onClick={() => beginEditing('capabilities')}>{text.app.edit}</Button> : undefined}
         />
         <CardBody className="space-y-6">
           {editing && canEdit ? (
-            <GuideEditor app={app} onCancel={() => setEditing(false)} onSaved={({ guide, capabilities }) => {
-              setEditing(false)
+            <GuideEditor app={app} initialField={editing} onCancel={finishEditing} onSaved={({ guide, capabilities }) => {
+              finishEditing()
               setSaved({ guide, capabilities })
             }} />
           ) : (
@@ -76,7 +89,7 @@ export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppVi
                 {app.guide.trim() ? <Markdown source={app.guide} /> : (
                   <div className="space-y-3">
                     <p className="text-sm leading-relaxed text-stone-500">{guideEmpty}</p>
-                    {canEdit ? <Button size="sm" onClick={beginEditing}>{text.app.write}</Button> : null}
+                    {canEdit ? <Button size="sm" onClick={() => beginEditing('guide')}>{text.app.write}</Button> : null}
                   </div>
                 )}
               </section>
@@ -91,8 +104,14 @@ export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppVi
   )
 }
 
-function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: () => void; onSaved: (updated: BusinessApp) => void }) {
+function GuideEditor({ app, initialField, onCancel, onSaved }: {
+  app: BusinessApp
+  initialField: 'capabilities' | 'guide'
+  onCancel: () => void
+  onSaved: (updated: BusinessApp) => void
+}) {
   const id = useId()
+  const lastEdited = useRef<HTMLTextAreaElement>(null)
   const mutation = useSaveGuide(app.id)
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, useAppReadBack(app.id))
   const [discarding, setDiscarding] = useState(false)
@@ -124,11 +143,17 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
   }), [values.guide, capabilities, base.capabilities])
   const { dirty, conflict, changed, acceptLatest } = useLiveFields(guideFields, base, latest, normalized, mutation.isPending, setBase, form.setFieldValue)
   const unsaved = text.settings.unsaved(copy.app.tabs.guide)
-  useUnsavedChangesGuard(dirty, unsaved)
+  useUnsavedChangesGuard(dirty, unsaved, lastEdited)
 
   return (
     <>
-      <form className="space-y-5" noValidate onSubmit={(event) => {
+      <form className="space-y-5" noValidate onFocusCapture={(event) => {
+        const field = event.target
+        if (!(field instanceof HTMLTextAreaElement)) return
+        lastEdited.current = field
+        // The dialog restores focus without scrolling, even on a narrow screen.
+        field.scrollIntoView({ block: 'nearest' })
+      }} onSubmit={(event) => {
         event.preventDefault()
         void form.handleSubmit()
       }}>
@@ -139,6 +164,8 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
               <Field id={`${id}-capabilities`} label={text.app.capabilities} hint={text.app.capabilitiesHint} error={error}>
                 <TextArea
                   id={`${id}-capabilities`}
+                  autoFocus={initialField === 'capabilities'}
+                  className="scroll-mt-24"
                   name={field.name}
                   rows={4}
                   value={field.state.value}
@@ -159,6 +186,8 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
                 <Field id={`${id}-guide`} label={copy.app.tabs.guide} hint={text.app.guideHint} error={error}>
                   <TextArea
                     id={`${id}-guide`}
+                    autoFocus={initialField === 'guide'}
+                    className="scroll-mt-24"
                     name={field.name}
                     rows={12}
                     value={field.state.value}
@@ -192,6 +221,7 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
       <ConfirmDialog
         open={discarding}
         onOpenChange={setDiscarding}
+        returnFocusRef={lastEdited}
         title={text.app.discardTitle}
         body={unsaved}
         confirmLabel={text.app.discard}
