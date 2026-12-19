@@ -1,6 +1,33 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('all home search exits restore the selected department without limiting the search @mock @story', async ({ page }) => {
+    await page.goto('/')
+    const team = page.getByRole('group', { name: '使えるアプリの絞り込み' }).getByRole('button', { name: '営業1課' })
+    await team.click()
+    const input = page.getByRole('searchbox')
+    for (const exit of ['link', 'escape', 'blank']) {
+      await input.fill('勤怠')
+      await input.press('Enter')
+      await expect(page.getByRole('link', { name: '勤怠申請をくわしく見る' })).toBeVisible()
+      if (exit === 'link') {
+        await input.fill('見積')
+        await input.press('Enter')
+        await expect(page.getByRole('heading', { name: /「見積」の検索結果/ })).toBeVisible()
+        await page.reload()
+        await page.getByRole('link', { name: '検索をやめる' }).click()
+      } else if (exit === 'escape') {
+        await input.press('Escape')
+      } else {
+        await input.fill('　 ')
+        await input.press('Enter')
+      }
+      await expect(page).toHaveURL('/')
+      await expect(team).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('list', { name: '使えるアプリ: 営業1課' }).getByRole('listitem')).toHaveCount(3)
+    }
+  })
+
   test('a restored mobile home filter stays visible and belongs to the current user @mock @story', async ({ page, mock }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/')
@@ -32,6 +59,9 @@ test.describe('Discover navigation @discover', () => {
     await input.press('Enter')
     await expect(page.getByRole('heading', { name: /「一覧」の検索結果/ })).toBeVisible()
     await page.goBack()
+    await expect(cards).toHaveCount(26)
+    await page.goForward()
+    await page.getByRole('link', { name: '検索をやめる' }).click()
     await expect(cards).toHaveCount(26)
   })
 

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { useLocation, useNavigate, type HistoryState } from '@tanstack/react-router'
 import { useSelector } from '@tanstack/react-store'
 import { Search, X } from 'lucide-react'
 import { useMemo } from 'react'
@@ -66,7 +66,7 @@ export function HomePage({ q }: { q: string }) {
       <h1 className="sr-only">{copy.home.title}</h1>
       <div className="space-y-4">
         <SearchBox id="home-search" label={copy.home.searchLabel} placeholder={copy.home.searchPlaceholder}
-          q={q} onSearch={(term) => void navigate({ search: { q: term } })} />
+          q={q} onSearch={(term) => void navigate({ search: { q: term }, state: keepHomeList })} />
         {q ? null : view === 'maker' ? <InboxPanel seeAllHref={paths.mine()} /> : <LaunchHint />}
       </div>
       <StatusLoadNotice lookup={lookup} />
@@ -101,6 +101,11 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     homeList?: { personId: string; projectId: string; filterId: string; shown: number }
   }
+}
+
+// Search spans all apps, but clearing it should restore the list it replaced.
+function keepHomeList({ homeList }: HistoryState): HistoryState {
+  return { homeList }
 }
 
 // Reveal a restored chip without disturbing the page's vertical history position.
@@ -207,7 +212,7 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
             {searching ? text.home.searching : count === undefined ? '' : text.home.resultsCount(count)}
           </span>
         </h2>
-        <ClearSearchLink href={paths.home} inputId="home-search" />
+        <ClearSearchLink href={paths.home} inputId="home-search" state={keepHomeList} />
       </div>
       {results.isRefetchError ? <StaleNotice updatedAt={results.dataUpdatedAt} refetching={results.isFetching} onRetry={() => void results.refetch()} /> : null}
       {results.isPending ? (
