@@ -159,10 +159,11 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const queryClient = useQueryClient()
   const [columns] = useState(createColumns)
   const config = useEnvVars(scope)
-  const entries = useMemo(() => config.data?.variables ?? [], [config.data])
+  // Keep the editing baseline until the user accepts a refresh. Otherwise
+  // a background deletion unmounts the input before its value can be staged.
+  const [baseline, setBaseline] = useState<typeof config.data>()
+  const entries = useMemo(() => (baseline ?? config.data)?.variables ?? [], [baseline, config.data])
   const [staged, setStaged] = useState<EnvChanges>(NO_CHANGES)
-  const [editRevision, setEditRevision] = useState<string>()
-  // Staged changes are always read against the saved list as it is now (a save whose answer could not be read may have happened).
   const changes = useMemo(() => rebaseChanges(entries, staged), [entries, staged])
   const restage = (next: (current: EnvChanges) => EnvChanges) => setStaged((current) => next(rebaseChanges(entries, current)))
   const [editing, setEditing] = useState<{ key: string; value: string }>()
@@ -179,7 +180,7 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       await queryClient.cancelQueries({ queryKey: envVarsKey(write.scope), exact: true })
       queryClient.setQueryData(envVarsKey(write.scope), written)
       // An unfinished add survives Save and now belongs to our own new revision.
-      setEditRevision(written.revision)
+      setBaseline(written)
       setStaged(NO_CHANGES)
       setEditing(undefined)
     },
@@ -188,12 +189,15 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const [reloading, setReloading] = useState(false)
   // Someone else's change came first: read it, keep the staged changes on top, and only then offer 保存 again.
   const reloadAfterConflict = async () => {
+    setStaged(pending)
+    setEditing(undefined)
     setReloading(true)
     try {
       // A failed read keeps the notice: the next 保存 must not go out on the revision that was refused.
       const refreshed = await config.refetch()
       if (refreshed.isSuccess) {
-        setEditRevision(refreshed.data.revision)
+        setBaseline(refreshed.data)
+        setStaged((current) => rebaseChanges(refreshed.data.variables, current))
         mutation.reset()
       }
     } finally {
@@ -201,9 +205,9 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
     }
   }
   // A save whose answer could not be read may have happened: the staged changes stay, and the saved list is read back first.
-  const confirmation = useWriteConfirmation([mutation.error], mutation.reset, () => queryClient.refetchQueries({ queryKey: envVarsKey(scope), exact: true }))
+  const confirmation = useWriteConfirmation([mutation.error], mutation.reset, reloadAfterConflict)
 
-  const busy = mutation.isPending || confirmation.unconfirmed
+  const busy = mutation.isPending || confirmation.unconfirmed || reloading
   const edited = editing ? rows.find((entry) => entry.key === editing.key) : undefined
   const editingDirty = Boolean(editing && editing.value !== (edited?.sensitive ? '' : edited?.value ?? ''))
   const meta = useMemo<EnvMeta>(() => ({
@@ -265,9 +269,9 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
 
   // A background refresh is not the user's approval to overwrite a newer value.
   const editingConfig = dirty || editing !== undefined
-  if (editingConfig && !editRevision && config.data) setEditRevision(config.data.revision)
-  if (!editingConfig && editRevision) setEditRevision(undefined)
-  const conflict = refusal === 'changed' || (editingConfig && editRevision !== undefined && editRevision !== config.data?.revision)
+  if (editingConfig && !baseline && config.data) setBaseline(config.data)
+  if (!editingConfig && baseline) setBaseline(undefined)
+  const conflict = refusal === 'changed' || (editingConfig && baseline !== undefined && baseline.revision !== config.data?.revision)
 
   const discard = () => {
     setStaged(NO_CHANGES)

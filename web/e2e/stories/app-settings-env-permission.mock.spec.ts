@@ -9,6 +9,27 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('a concurrent deletion preserves the typed edit for review before re-adding @mock @story', async ({ page, request }) => {
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    await env.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+    const field = env.getByRole('textbox', { name: 'APP_TITLE の新しい値' })
+    await field.fill('local title')
+    const other = await request.put(envPath, { data: { variables: [{ key: 'OTHER', value: 'x', sensitive: false }] } })
+    expect(other.status()).toBe(202)
+    const reload = env.getByRole('button', { name: '最新の設定値を読み込む' })
+    await expect(reload).toBeVisible({ timeout: 12000 })
+    await expect(field).toHaveValue('local title')
+    const save = env.getByRole('button', { name: '保存', exact: true })
+    await expect(save).toBeDisabled()
+    await reload.click()
+    const row = env.getByRole('row').filter({ hasText: 'APP_TITLE' })
+    await expect(row).toContainText('追加')
+    await expect(row).toContainText('local title')
+    const written = await captureWrite(page, 'PUT', envPath, () => save.click())
+    expect(written.body).toEqual({ variables: [{ key: 'OTHER', value: 'x', sensitive: false }, { key: 'APP_TITLE', value: 'local title', sensitive: false }] })
+  })
+
   test('a refused save keeps the staged value and explains it; the save after the grant lands on the same branch @mock @story', async ({ page, request }, testInfo) => {
     await page.goto(`${settingsPath}#env`)
     const env = page.getByRole('region', { name: '設定値', exact: true })

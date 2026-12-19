@@ -86,6 +86,15 @@ describe('staged changes after a save whose answer could not be read', () => {
     ...variables,
   ] }).variables
 
+  test('a deleted row with a local edit becomes a visible addition, while a matching removal disappears', () => {
+    const changes = stageEdit(entries, {}, 'APP_TITLE', 'local')
+    const pending = rebaseChanges([], changes)
+    expect(pendingRows([], pending)).toMatchObject([{ key: 'APP_TITLE', value: 'local', change: 'added' }])
+    expect(variablesToSave([], pending)).toEqual([{ key: 'APP_TITLE', value: 'local', sensitive: false }])
+    expect(rebaseChanges([], stageRemove({}, 'APP_TITLE'))).toEqual({})
+    expect(rebaseChanges(entries, { APP_TITLE: { kind: 'edited', value: 'mitsumori', sensitive: false } })).toEqual({})
+  })
+
   test('an addition the read-back shows saved is not shown or sent twice', () => {
     const changes = stageAdd(entries, {}, 'FEATURE_FLAG', 'on', false)
     const after = saved([{ key: 'FEATURE_FLAG', state: 'configured', source: 'user', sensitive: false, value: 'on' }])
