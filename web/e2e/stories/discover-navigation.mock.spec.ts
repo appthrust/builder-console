@@ -1,6 +1,32 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('screenshot actions retain focus and leave modified arrows alone @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
+    const strip = page.getByRole('region', { name: '画面の写真' })
+    const moved = strip.getByRole('button', { name: '品目の入力を大きく見る' })
+    await strip.getByRole('button', { name: '2 枚目を前へ' }).click()
+    await expect(moved).toBeFocused()
+    await moved.press('Enter')
+    const viewer = page.getByRole('dialog')
+    await expect(viewer).toContainText('1 / 3 枚')
+    await page.keyboard.press('Shift+ArrowRight')
+    await expect(viewer).toContainText('品目の入力')
+    await page.keyboard.press('ArrowRight')
+    await expect(viewer).toContainText('見積の一覧')
+    await page.keyboard.press('Escape')
+    const remove = strip.getByRole('button', { name: '1 枚目を削除' })
+    await remove.click()
+    await viewer.getByRole('button', { name: 'キャンセル' }).click()
+    await expect(remove).toBeFocused()
+    for (const target of ['見積の一覧を大きく見る', 'PDF の確認を大きく見る', '追加']) {
+      await remove.click()
+      await viewer.getByRole('button', { name: '削除する' }).click()
+      await expect(strip.getByRole('button', { name: target, exact: true })).toBeFocused()
+    }
+  })
+
   test('an open screenshot follows its identity across reordering and closes on removal @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     const api = `/api/console/apps/${app.id}`

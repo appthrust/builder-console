@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { isConsoleError, screenshotUrl } from '../../api/console'
 import { type Screenshot } from '../../model/contracts/console'
 import { ActionError, Button, ConfirmDialog, Dialog, Field, IconButton, Notice, TextInput } from '../../ui'
@@ -54,6 +54,10 @@ export function thumbWidth(shot: Pick<Screenshot, 'width' | 'height'>): number {
 export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string; screenshots: Screenshot[]; canEdit: boolean }) {
   const headingId = useId()
   const fileInput = useRef<HTMLInputElement>(null)
+  const strip = useRef<HTMLUListElement>(null)
+  const add = useRef<HTMLButtonElement>(null)
+  const afterRemoval = useRef<HTMLButtonElement | null>(null)
+  const removalIndex = useRef(-1)
   const [viewing, setViewing] = useState<string>()
   const [removingId, setRemovingId] = useState<string>()
   const [picked, setPicked] = useState<File>()
@@ -71,6 +75,26 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
   if (removingId !== undefined && (!removing || !canEdit)) setRemovingId(undefined)
   const room = screenshots.length < MAX_SCREENSHOTS
 
+  useLayoutEffect(() => {
+    if (removingId !== undefined) {
+      removalIndex.current = screenshots.findIndex(shot => shot.id === removingId)
+      afterRemoval.current = null
+    } else if (removalIndex.current >= 0) {
+      const buttons = strip.current?.querySelectorAll<HTMLButtonElement>('figure button')
+      afterRemoval.current = buttons?.[Math.min(removalIndex.current, buttons.length - 1)] ?? add.current
+      removalIndex.current = -1
+    }
+  }, [removingId, screenshots])
+
+  const move = (index: number, direction: -1 | 1) => {
+    const thumbnail = strip.current?.children[index]?.querySelector<HTMLButtonElement>('figure button')
+    reorder.mutate(moveScreenshot(ids, index, direction), {
+      onSettled: () => {
+        if (document.activeElement === document.body) thumbnail?.focus()
+      },
+    })
+  }
+
   if (screenshots.length === 0 && !canEdit) return null
 
   // Opened from the click itself so the browser treats it as the user's choice.
@@ -87,7 +111,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
     setPicked(found ? undefined : file)
   }
   const addButton = (
-    <Button size="sm" icon={<ImagePlus />} onClick={pick}>{text.screenshots.add}</Button>
+    <Button ref={add} size="sm" icon={<ImagePlus />} onClick={pick}>{text.screenshots.add}</Button>
   )
 
   return (
@@ -117,7 +141,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
       ) : null}
 
       {screenshots.length > 0 ? (
-        <ul className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-3">
+        <ul ref={strip} className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-3">
           {screenshots.map((shot, index) => {
             const name = shot.caption || text.screenshots.nth(index + 1)
             const width = thumbWidth(shot)
@@ -127,6 +151,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
                   <button
                     type="button"
                     onClick={() => setViewing(shot.id)}
+                    onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
                     aria-label={text.screenshots.open(name)}
                     className="block w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-100 transition hover:border-stone-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
@@ -145,8 +170,8 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
                 </figure>
                 {canEdit ? (
                   <div className="mt-1 flex items-center gap-1">
-                    <IconButton label={text.screenshots.moveEarlier(index + 1)} icon={<ChevronLeft />} disabled={busy || index === 0} onClick={() => reorder.mutate(moveScreenshot(ids, index, -1))} />
-                    <IconButton label={text.screenshots.moveLater(index + 1)} icon={<ChevronRight />} disabled={busy || index === screenshots.length - 1} onClick={() => reorder.mutate(moveScreenshot(ids, index, 1))} />
+                    <IconButton label={text.screenshots.moveEarlier(index + 1)} icon={<ChevronLeft />} disabled={busy || index === 0} onClick={() => move(index, -1)} />
+                    <IconButton label={text.screenshots.moveLater(index + 1)} icon={<ChevronRight />} disabled={busy || index === screenshots.length - 1} onClick={() => move(index, 1)} />
                     <IconButton
                       label={text.screenshots.remove(index + 1)}
                       icon={<Trash2 />}
@@ -201,8 +226,10 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
 
       <ConfirmDialog
         open={removing !== undefined}
+        returnFocusRef={afterRemoval}
         onOpenChange={(open) => {
           if (!open) {
+            removalIndex.current = -1
             setRemovingId(undefined)
             if (!confirmation.unconfirmed) remove.reset()
           }
@@ -241,6 +268,7 @@ function ScreenshotViewer({ appId, screenshots, index, onSelect }: {
   useEffect(() => {
     if (previous === undefined || next === undefined || total < 2) return
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return
       if (event.key === 'ArrowLeft') onSelect(previous)
       if (event.key === 'ArrowRight') onSelect(next)
     }
