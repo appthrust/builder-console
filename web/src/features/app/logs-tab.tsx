@@ -67,7 +67,7 @@ export function LogsTab({ app, view, logs, isAdmin }: {
           }
         />
         <CardBody>
-          {/* A failed refresh keeps the lines already read (a 403 does not: old access is not reused). */}
+          {/* Only transient refresh failures retain the last readable lines. */}
           {componentId && !forbidden && logs.isError && logs.data ? <div className="mb-3"><StaleNotice updatedAt={logs.dataUpdatedAt} refetching={logs.isFetching} onRetry={() => void logs.refetch()} /></div> : null}
           {!componentId ? (
             <EmptyState icon={<ScrollText aria-hidden className="size-5" />} title={text.logs.emptyLead} />
@@ -76,6 +76,7 @@ export function LogsTab({ app, view, logs, isAdmin }: {
           ) : forbidden ? (
             <Notice tone="warning" title={text.logs.forbiddenTitle} actions={
               <div className="flex flex-wrap gap-2">
+                <Button size="sm" loading={logs.isFetching} onClick={() => void logs.refetch()}>{copy.common.retry}</Button>
                 <OwnerContact app={app} />
                 {isAdmin ? <LinkButton href="/-/admin/platform">{text.logs.platform}</LinkButton> : null}
                 <LinkButton href="/help">{text.logs.help}</LinkButton>
@@ -84,9 +85,7 @@ export function LogsTab({ app, view, logs, isAdmin }: {
               <span className="inline-flex items-center gap-2"><Lock aria-hidden className="size-4 shrink-0" />{text.logs.forbiddenBody}</span>
             </Notice>
           ) : logs.isError && !logs.data ? (
-            <Notice tone="error" title={text.logs.unavailable} actions={<Button size="sm" loading={logs.isFetching} onClick={() => void logs.refetch()}>{copy.common.retry}</Button>}>
-              {logs.pollingStopped ? text.logs.unavailableLead : text.logs.retryingLead}
-            </Notice>
+            <Notice tone="error" title={text.logs.unavailable} actions={<Button size="sm" loading={logs.isFetching} onClick={() => void logs.refetch()}>{copy.common.retry}</Button>} />
           ) : lines.length === 0 && logs.isError ? null : logs.data?.pods.length === 0 ? (
             <Notice title={copy.app.logs.stopped} actions={
               view.url ? <LinkButton external href={view.url}>{copy.app.logs.open}</LinkButton> : null

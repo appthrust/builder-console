@@ -173,9 +173,11 @@ export function isLogsForbidden(error: unknown): boolean {
   return error instanceof ORPCError && error.status === 403
 }
 
-/** Count cached failed reads, not transport retries or the lifetime of a mounted tab. */
-export function logsPollInterval(state: { error: unknown; errorUpdateCount: number }): number | false {
-  return isLogsForbidden(state.error) || (state.error !== null && state.errorUpdateCount >= 3) ? false : POLL_INTERVAL_MS
+// TanStack's errorUpdateCount is cumulative across successful reads.
+const logRecovery = new WeakMap<object, number>()
+
+export function logsPollInterval(state: { error: unknown; errorUpdateCount: number }, recoveredAt = 0): number | false {
+  return isLogsForbidden(state.error) || (state.error !== null && state.errorUpdateCount - recoveredAt >= 3) ? false : POLL_INTERVAL_MS
 }
 
 export interface ComponentLogsQuery {
@@ -202,13 +204,18 @@ export function componentLogsQuery(
   return queryOptions({
     queryKey: componentId ? keys.logs(projectId, componentId, branchId) : ['logs', 'none'],
     queryFn: componentId
-      ? ({ signal }) => gateway.platform(getComponentLogsContract, {
-          params: { projectId, id: componentId },
-          query: { branchId, tailLines: 100 },
-        }, { signal })
+      ? (ctx) => privateRead(ctx, async (signal) => {
+          const logs = await gateway.platform(getComponentLogsContract, {
+            params: { projectId, id: componentId },
+            query: { branchId, tailLines: 100 },
+          }, { signal })
+          const query = ctx.client.getQueryCache().find({ queryKey: ctx.queryKey, exact: true })
+          if (query && !signal.aborted) logRecovery.set(query, query.state.errorUpdateCount)
+          return logs
+        })
       : skipToken,
     retry: false,
-    refetchInterval: (query) => logsPollInterval(query.state),
+    refetchInterval: (query) => logsPollInterval(query.state, logRecovery.get(query)),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retryOnMount: false,
@@ -220,5 +227,6 @@ export function useComponentLogs(projectId: string, componentId: string | undefi
   const cache = useQueryClient()
   const options = componentLogsQuery(projectId, componentId, branchId)
   const query = useQuery({ ...options, enabled })
-  return { ...query, pollingStopped: logsPollInterval({ error: query.error, errorUpdateCount: cache.getQueryState(options.queryKey)?.errorUpdateCount ?? 0 }) === false }
+  const entry = cache.getQueryCache().find({ queryKey: options.queryKey, exact: true })
+  return { ...query, pollingStopped: !!entry && logsPollInterval(entry.state, logRecovery.get(entry)) === false }
 }

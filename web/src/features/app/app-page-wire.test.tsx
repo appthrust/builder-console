@@ -401,6 +401,48 @@ describe('X5: a write answered 2xx unreadably', () => {
   })
 })
 
+describe('component log refresh', () => {
+  const logKey = keys.logs('commerce', 'mitsumori-web', 'production')
+  const failRead = async (status: number) => {
+    rewrites.push({ method: 'GET', path: LOGS, once: true, body: () =>
+      Response.json({ error: { code: status === 404 ? 'not_found' : 'internal_error', message: 'unavailable' } }, { status }) })
+    await tick(logKey)
+  }
+
+  test('a missing component redacts previously visible lines even if the next request fails', async () => {
+    await renderApp('logs')
+    expect(pageText()).toContain('GET /api/health')
+    await failRead(404)
+    expect(client.getQueryData(logKey)).toBeUndefined()
+    expect(pageText().split(text.logs.retryingLead)).toHaveLength(2)
+    await failRead(500)
+    expect(pageText()).not.toContain('GET /api/health')
+    await tick(logKey)
+    expect(pageText()).toContain('GET /api/health')
+  })
+
+  test('a reader can recheck a restored grant without leaving the logs tab', async () => {
+    await renderApp('logs')
+    rewrites.push({ method: 'GET', path: LOGS, once: true, body: () =>
+      Response.json({ error: { code: 'forbidden', message: 'forbidden' } }, { status: 403 }) })
+    await tick(logKey)
+    expect(pageText()).not.toContain('GET /api/health')
+    expect(client.getQueryData(logKey)).toBeUndefined()
+    await click(button(copy.common.retry))
+    expect(pageText()).toContain('GET /api/health')
+  })
+
+  test('a successful manual refresh resets the consecutive failure budget', async () => {
+    await renderApp('logs')
+    for (let n = 0; n < 3; n++) await failRead(500)
+    expect(pageText()).toContain(text.logs.unavailableLead)
+    await tick(logKey)
+    await failRead(500)
+    expect(pageText()).toContain(text.logs.retryingLead)
+    expect(pageText()).toContain('GET /api/health')
+  })
+})
+
 describe('an owner the server can no longer resolve', () => {
   test('is 「不明な利用者」 without a link, avatar or address, and is left out of mail links and invitation addresses', async () => {
     const gone = { id: 'p-gone', displayName: '', unknown: true }
