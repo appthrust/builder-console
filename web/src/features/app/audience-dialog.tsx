@@ -4,7 +4,7 @@
 // legacy share, people and request writes are not offered here at all.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseInfiniteQueryResult, type InfiniteData } from '@tanstack/react-query'
 import { Building2, Clock3, Mail, MessageSquareOff, UserRoundCheck, Users } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   approveAccessRequest,
   cancelInvitation,
@@ -38,6 +38,7 @@ import {
 } from '../../model/application-iam'
 import { locale } from '../../shell/language'
 import { ActionError, Button, ConfirmDialog, CopyButton, Dialog, Disclosure, Field, Loading, LoadFailed, Notice, RadioCards, TextInput } from '../../ui'
+import { text } from './copy'
 import { PendingBadge } from './pending-badge'
 import { UnconfirmedNotice, useWriteConfirmation } from './notices'
 
@@ -63,24 +64,55 @@ function MoreButton<T>({ query }: { query: Rows<T> }) {
   return <Button size="sm" tone="ghost" className="mt-2" loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{words.more}</Button>
 }
 
+type ReportDirty = (dirty: boolean) => void
+
+function useDraftStatus(report: ReportDirty, dirty: boolean) {
+  useEffect(() => {
+    report(dirty)
+    return () => report(false)
+  }, [report, dirty])
+}
+
 export function AudienceShareDialog({ app, projectId, url, mode, open, onOpenChange }: {
   app: BusinessApp; projectId: string; url?: string; mode: 'frozen' | 'platform'; open: boolean; onOpenChange: (open: boolean) => void
 }) {
   const name = platformApplicationName(app)
+  const [policyDirty, setPolicyDirty] = useState(false)
+  const [inviteDirty, setInviteDirty] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const dirty = policyDirty || inviteDirty
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={sharingCopy.title} description={app.displayName} className="sm:max-w-2xl">
+    <Dialog open={open} onOpenChange={(next) => {
+      if (!next && dirty) setDiscarding(true)
+      else onOpenChange(next)
+    }} title={sharingCopy.title} description={app.displayName} className="sm:max-w-2xl">
       <div className="space-y-6">
         <p role="status" data-testid="share-access-status" className="text-sm text-stone-700">{mode === 'frozen' ? words.status.frozen : words.status.platform}</p>
         {mode === 'frozen' ? <Notice tone="warning">{words.frozen}</Notice>
-          : name ? <AudiencePanels appRef={{ projectId, app: name }} />
+          : name ? <AudiencePanels appRef={{ projectId, app: name }} onPolicyDirty={setPolicyDirty} onInviteDirty={setInviteDirty} />
             : <Notice tone="warning">{words.noApplication}</Notice>}
         {url ? <div className="flex flex-wrap gap-2 border-t border-stone-100 pt-4"><CopyButton value={url} label={sharingCopy.copyLink} /></div> : null}
       </div>
+      <ConfirmDialog
+        open={discarding && dirty}
+        onOpenChange={setDiscarding}
+        title={text.app.discardTitle}
+        body={<>
+          {policyDirty && <p>{text.settings.unsaved(words.policy)}</p>}
+          {inviteDirty && <p>{text.settings.unsaved(words.invite)}</p>}
+        </>}
+        confirmLabel={text.app.discard}
+        cancelLabel={text.app.keepEditing}
+        onConfirm={() => {
+          setDiscarding(false)
+          onOpenChange(false)
+        }}
+      />
     </Dialog>
   )
 }
 
-function AudiencePanels({ appRef }: { appRef: AppRef }) {
+function AudiencePanels({ appRef, onPolicyDirty, onInviteDirty }: { appRef: AppRef; onPolicyDirty: ReportDirty; onInviteDirty: ReportDirty }) {
   const policy = useQuery(audiencePolicyQuery(appRef))
   const users = useInfiniteQuery(accessUsersQuery(appRef))
   const requests = useInfiniteQuery(accessRequestsQuery(appRef))
@@ -95,8 +127,8 @@ function AudiencePanels({ appRef }: { appRef: AppRef }) {
     <>
       <RequestsSection appRef={appRef} policy={policy.data} requests={requests} />
       <UsersSection appRef={appRef} policy={policy.data} users={users} />
-      <PolicySection appRef={appRef} view={policy.data} users={users} requests={requests} />
-      <InvitationsSection appRef={appRef} policy={policy.data} invitations={invitations} />
+      <PolicySection appRef={appRef} view={policy.data} users={users} requests={requests} onDirty={onPolicyDirty} />
+      <InvitationsSection appRef={appRef} policy={policy.data} invitations={invitations} onDirty={onInviteDirty} />
     </>
   )
 }
@@ -105,7 +137,7 @@ function savedPolicy(view: AudiencePolicyView): AudiencePolicy {
   return { allowGuests: view.allowGuests, acceptRequests: view.acceptRequests, guestMaxDays: view.guestMaxDays }
 }
 
-function PolicySection({ appRef, view, users, requests }: { appRef: AppRef; view: AudiencePolicyView; users: Rows<AccessUser>; requests: Rows<AudienceRequest> }) {
+function PolicySection({ appRef, view, users, requests, onDirty }: { appRef: AppRef; view: AudiencePolicyView; users: Rows<AccessUser>; requests: Rows<AudienceRequest>; onDirty: ReportDirty }) {
   const queryClient = useQueryClient()
   // A draft keeps the policy it started from: its ETag guards the write, so a change
   // someone saved meanwhile (seen by polling) answers 412 instead of being overwritten.
@@ -121,6 +153,7 @@ function PolicySection({ appRef, view, users, requests }: { appRef: AppRef; view
   const next: AudiencePolicy = { ...current, guestMaxDays: current.allowGuests ? Number(daysText) : current.guestMaxDays }
   const daysValid = !next.allowGuests || validGuestDays(next.guestMaxDays)
   const dirty = !samePolicy(next, saved)
+  useDraftStatus(onDirty, dirty)
   const intent = ({ policy, etag }: { policy: AudiencePolicy; etag: string }) => `policy:${etag}:${policy.allowGuests}:${policy.acceptRequests}:${policy.guestMaxDays}`
   const save = useMutation({
     mutationFn: (input: { policy: AudiencePolicy; etag: string }) => updateAudiencePolicy(appRef, input.policy, input.etag, keys.current.key(intent(input))),
@@ -372,7 +405,7 @@ function UsersSection({ appRef, policy, users }: { appRef: AppRef; policy: Audie
   )
 }
 
-function InvitationsSection({ appRef, policy, invitations }: { appRef: AppRef; policy: AudiencePolicyView; invitations: Rows<AudienceInvitation> }) {
+function InvitationsSection({ appRef, policy, invitations, onDirty }: { appRef: AppRef; policy: AudiencePolicyView; invitations: Rows<AudienceInvitation>; onDirty: ReportDirty }) {
   const queryClient = useQueryClient()
   const keys = useRef(new IntentKeys())
   const max = policy.effective.guestMaxDays
@@ -385,6 +418,7 @@ function InvitationsSection({ appRef, policy, invitations }: { appRef: AppRef; p
   const emailValid = EMAIL.test(email.trim())
   const daysValid = validGuestDays(dayCount, max)
   const allowed = policy.effective.allowGuests && validGuestDays(max)
+  useDraftStatus(onDirty, allowed && (email.trim() !== '' || dayCount !== max))
   const invite = useMutation({
     mutationFn: (input: { email: string; days: number }) => createInvitation(appRef, input.email, input.days, keys.current.key(`invite:${input.email}:${input.days}`)),
     onSettled: (_data, error, input) => keys.current.settle(`invite:${input.email}:${input.days}`, error ?? undefined),
