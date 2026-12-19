@@ -88,6 +88,27 @@ test.describe('Discover navigation @discover', () => {
     await expect(save).toBeEnabled()
   })
 
+  test('preview exit does not duplicate history or leave the app on a direct link @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    const settings = `${path}/-/settings`
+    const exit = page.getByRole('button', { name: 'もとに戻る' })
+    await page.goto(path)
+    await page.getByRole('link', { name: '設定', exact: true }).click()
+    await expect(page).toHaveURL(settings)
+    await page.getByTestId('user-view-link').click()
+    await exit.click()
+    await expect(page).toHaveURL(settings)
+    await page.goBack()
+    await expect(page).toHaveURL(path)
+    await page.goForward()
+    await expect(page).toHaveURL(settings)
+    await page.goto(`${path}/-/guide?as=user#comments`)
+    await exit.click()
+    await expect(page).toHaveURL(`${path}/-/guide#comments`)
+    await expect(page.locator('#comments')).toBeInViewport()
+  })
+
   test('leaving user preview restores the original section and sorted data view @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const base = `/${app.groupPath}/${app.slug}/-`

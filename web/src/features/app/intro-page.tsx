@@ -3,9 +3,9 @@
 // engineering details, only what the app is, a way to open it, and a way to
 // reach its owners. `EntryPage` (people who cannot open the app) shares the
 // layout; only the primary action differs (「使いたい」 vs 「アプリを開く」).
-import { useNavigate, useLocation } from '@tanstack/react-router'
+import { useRouter, useLocation } from '@tanstack/react-router'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useMe } from '../../api/queries/console'
 import { copy } from '../../copy'
 import type { AppView } from '../../model/app'
@@ -118,18 +118,38 @@ export function introOpenState(views: { loading: boolean; failed: boolean }, vie
   return view.status === 'failed' ? 'trouble' : 'ready'
 }
 
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    fromMaintainerView?: boolean
+  }
+}
+
 /** `?as=user` on the app page: a maintainer previews what people who use the app see (WF-05 ②). */
 export function useUserPreview(): { active: boolean; exit: () => void } {
   const location = useLocation()
-  const navigate = useNavigate()
+  const router = useRouter()
   const search = new URLSearchParams(location.searchStr)
   const active = search.get('as') === 'user'
+  const wasPreview = useRef(active)
+  useEffect(() => {
+    const returning = wasPreview.current && !active
+    wasPreview.current = active
+    // Back restores the preview trigger's scroll position, not the linked section.
+    if (!returning || !location.hash) return
+    const frame = requestAnimationFrame(() => document.getElementById(location.hash)?.scrollIntoView())
+    return () => cancelAnimationFrame(frame)
+  }, [active, location.hash])
   return {
     active,
     exit: () => {
+      // Only a preview opened in this tab has a known return entry.
+      if (location.state.fromMaintainerView && router.history.canGoBack()) {
+        router.history.back()
+        return
+      }
       search.delete('as')
       const hash = location.hash ? `#${location.hash}` : ''
-      void navigate({ href: `${location.pathname}${search.size ? `?${search}` : ''}${hash}`, replace: true })
+      void router.navigate({ href: `${location.pathname}${search.size ? `?${search}` : ''}${hash}`, replace: true })
     },
   }
 }

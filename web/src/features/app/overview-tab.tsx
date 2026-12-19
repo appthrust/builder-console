@@ -33,6 +33,7 @@ export function UserViewLink() {
   return (
     <HrefLink
       href={`${pathname}?${search}${hash ? `#${hash}` : ''}`}
+      state={{ fromMaintainerView: true }}
       className="inline-flex min-h-10 items-center text-sm font-medium text-accent-strong underline underline-offset-2 hover:text-accent md:min-h-8"
       data-testid="user-view-link"
     >
