@@ -16,7 +16,7 @@ import { parseSpec, serializeSpec } from '../../model/build/spec'
 import { deriveStage, hasUnplannedKickoff, needsPlanRefresh } from '../../model/build/stage'
 import type { BuildFailure, BuildMessage } from '../../model/build/types'
 import { stageImplementation } from './implement'
-import { acknowledgeReply, initialSession, queueReply, readBuildSession, saveBuildSession, startConversation, startPrepareConversation, type BuildSession } from './session'
+import { acknowledgeReply, initialSession, queueReply, readBuildGroup, readBuildSession, saveBuildSession, startConversation, startPrepareConversation, type BuildSession } from './session'
 import { draftFailure, isPlanRejected, useDraftCreation, useDraftCreationEffects, writeDraft } from './use-draft-creation'
 import { text } from './copy'
 
@@ -36,7 +36,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, g
     const saved = readBuildSession(draft.id)
     return saved?.projectId === projectId && saved.ownerSubject === me.person.subject
       ? saved
-      : initialSession({ baseIntent: draft.intent, projectId, ownerSubject: me.person.subject, groupId })
+      : initialSession({ baseIntent: draft.intent, projectId, ownerSubject: me.person.subject, groupId: readBuildGroup(projectId, me.person.subject, draft.id) ?? '' })
   })
   const store = useCreateStore<BuildSession>(initial)
   const session = useSelector(store)

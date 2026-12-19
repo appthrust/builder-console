@@ -7,6 +7,50 @@ const KICKOFF_REPLY = textJa.questions.kickoffReply
 // Build Session replaces the former AI-dialog/wizard story. Mock lifecycle is
 // advanced only after each asynchronous write has been acknowledged.
 test.describe('AI build session @app-build-ai', () => {
+  test('same-name drafts identify the department on resume and discard across tabs @mock @story', async ({ page, mock, context }) => {
+    await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
+    const title = '月次集計'
+    const start = async (team: string, opening = title) => {
+      await page.goto(`/new?group=sales/east/${team}`)
+      await page.getByLabel('やりたいことを書く', { exact: true }).fill(opening)
+      const turn = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/conversation-turns'))
+      await page.getByRole('button', { name: 'AI と作る', exact: true }).click()
+      await turn
+      await mock.advance()
+      await mock.advance()
+      return new URL(page.url()).pathname
+    }
+    const first = await start('team-a')
+    const second = await start('team-b')
+    expect(first).not.toBe(second)
+    await page.goto('/-/drafts')
+    for (const [group, href] of [['営業1課', first], ['営業2課', second]] as const) {
+      const row = page.getByRole('main').getByRole('listitem').filter({ hasText: group })
+      await expect(row.getByRole('link', { name: '続きから作る' })).toHaveAttribute('href', href)
+      await row.getByRole('button', { name: /削除する/ }).click()
+      await expect(page.getByRole('dialog')).toContainText(group)
+      await page.keyboard.press('Escape')
+    }
+    const fresh = await context.newPage()
+    await fresh.goto('/-/drafts')
+    for (const [group, href] of [['営業1課', first], ['営業2課', second]] as const) {
+      await expect(fresh.getByRole('main').getByRole('link', { name: `${group} · ${title}` })).toHaveAttribute('href', href)
+    }
+    await fresh.getByRole('link', { name: `営業2課 · ${title}` }).click()
+    await expect(fresh).toHaveURL(second)
+    await expect(fresh.getByLabel('AI に伝えること', { exact: true })).toBeVisible()
+    await fresh.goBack()
+    await expect(fresh.getByRole('link', { name: `営業2課 · ${title}` })).toHaveAttribute('href', second)
+    await fresh.close()
+    const third = await start('team-b', `営業1課 · ${title}`)
+    await page.goto('/-/drafts')
+    for (const href of [first, third]) {
+      const label = `${href.split('/').pop()} · 営業1課 · ${title}`
+      await expect(page.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href)
+      await expect(page.getByRole('button', { name: `「${label}」を削除する`, exact: true })).toBeVisible()
+    }
+  })
+
   test('answers, refines, prepares, previews and publishes one persistent session @mock @story', async ({ page, mock, request }, testInfo) => {
     const intent = '営業が見積書を作って PDF で出せるアプリ。顧客と品目を登録したい。'
     test.setTimeout(120_000)

@@ -8,7 +8,7 @@ import { boundBuildOpening } from '../../model/build/questions'
 import { findResumableDraft } from '../../model/build/resume'
 import { currentLanguage } from '../../shell/language'
 import { readConsoleStart, saveConsoleStart, type ConsoleStart } from './console-session-state'
-import { initialSession, readBuildSession, saveBuildSession, titleFromIntent } from './session'
+import { initialSession, readBuildSession, rememberBuildGroup, saveBuildSession, titleFromIntent } from './session'
 import { text } from './copy'
 
 /**
@@ -45,6 +45,7 @@ export async function beginBuild(projectId: string, intent: string, options: { g
   if (existing) return existing
   const draft = await createDraft(projectId, { title: titleFromIntent(intent), intent: await boundBuildOpening(intent.trim()) })
   saveBuildSession(draft.id, initialSession({ projectId, ownerSubject: options.ownerSubject, groupId: options.groupId, baseIntent: intent.trim() }))
+  rememberBuildGroup(projectId, options.ownerSubject, draft.id, options.groupId)
   return draft
 }
 

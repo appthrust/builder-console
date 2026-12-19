@@ -41,6 +41,24 @@ export const stageLabels: Record<BuildStage, string> = localized({ ja: textJa.se
 export const buildStages: BuildStage[] = ['ask', 'decide', 'build', 'publish']
 const PREFIX = 'builder-console:build:'
 
+// The Platform draft has no Console department. Share only its original
+// department across tabs, never the conversation, pending writes or authority.
+function groupKey(projectId: string, subject: string, draftId: string) {
+  return `builder-console:build-group:${JSON.stringify([projectId, subject, draftId])}`
+}
+
+export function rememberBuildGroup(projectId: string, subject: string, draftId: string, groupId: string | null) {
+  try {
+    const key = groupKey(projectId, subject, draftId)
+    if (groupId === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, groupId)
+  } catch { /* The originating tab still has its session. */ }
+}
+
+export function readBuildGroup(projectId: string, subject: string, draftId: string) {
+  try { return localStorage.getItem(groupKey(projectId, subject, draftId)) ?? undefined } catch { return undefined }
+}
+
 export function initialSession(input: Pick<BuildSession, 'baseIntent' | 'projectId' | 'ownerSubject' | 'groupId'>): BuildSession {
   return { ...input, baseIntent: decomposeBuildIntent(input.baseIntent), messages: [], pending: [], kickoffSent: false, prepareRequested: false, planRequested: false, planRetries: 0, reusePlan: false }
 }

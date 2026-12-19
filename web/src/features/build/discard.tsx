@@ -8,10 +8,9 @@ import { cleanupCreation, deleteDraft } from '../../api/build'
 import { buildKeys } from '../../api/queries/build'
 import { buildCopy } from '../../model/build/copy'
 import { hasCreationResources, isDraftBusy } from '../../model/build/discard'
-import { parseSpec } from '../../model/build/spec'
 import { useShell } from '../../shell/use-shell'
 import { Button, ConfirmDialog } from '../../ui'
-import { forgetBuildSession } from './session'
+import { forgetBuildSession, rememberBuildGroup } from './session'
 import { UnconfirmedNotice } from './unconfirmed-notice'
 
 export function useDiscardBuildDraft(draft: BuildDraft) {
@@ -22,6 +21,7 @@ export function useDiscardBuildDraft(draft: BuildDraft) {
       if (hasCreationResources(draft)) await cleanupCreation(me.projectId, draft.id)
       await deleteDraft(me.projectId, draft.id)
       forgetBuildSession(draft.id)
+      rememberBuildGroup(me.projectId, me.person.subject, draft.id, null)
     },
     onSuccess: async () => {
       queryClient.removeQueries({ queryKey: buildKeys.draft(me.projectId, draft.id) })
@@ -37,12 +37,11 @@ export function useDiscardBuildDraft(draft: BuildDraft) {
 }
 
 /** The 作りかけ row action: a ghost button and its confirmation. Disabled, with the reason, while the AI works. */
-export function DiscardBuildButton({ draft }: { draft: BuildDraft }) {
+export function DiscardBuildButton({ draft, name }: { draft: BuildDraft; name: string }) {
   const [open, setOpen] = useState(false)
   const { me } = useShell()
   const queryClient = useQueryClient()
   const discard = useDiscardBuildDraft(draft)
-  const name = parseSpec(draft.specMarkdown).spec.name ?? draft.title
   const busy = isDraftBusy(draft)
   // Deleted or not is unknown: the list read back shows it (a deleted draft leaves the list, and this row with it).
   const unconfirmed = isResponseContractError(discard.error)

@@ -14,7 +14,7 @@ import { PencilLine } from 'lucide-react'
 import { draftsOptions } from '../../api/queries/build'
 import type { BusinessApp } from '../../model/contracts/console'
 import type { Me } from '../../model/contracts/console'
-import { appsQuery } from '../../api/queries/console'
+import { appsQuery, groupsQuery } from '../../api/queries/console'
 import { copy, relativeTime } from '../../copy'
 import { deriveStage, draftPublished } from '../../model/build/stage'
 import { parseSpec } from '../../model/build/spec'
@@ -24,7 +24,7 @@ import { paths } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
 import { EmptyState, HrefLink, LinkButton, LoadFailed, PageHeader, StatusPill, useDocumentTitle } from '../../ui'
 import { useAppViews } from '../app/use-app-views'
-import { readBuildSession, stageLabels } from '../build/session'
+import { readBuildGroup, readBuildSession, stageLabels } from '../build/session'
 import { DiscardBuildButton } from '../build/discard'
 import { stateWord } from '../build/session-header'
 import { improveStateWord, text as improveText } from '../improve/copy'
@@ -43,9 +43,35 @@ export type UnfinishedItem =
   | { kind: 'app'; id: string; name: string; at: string; app: BusinessApp }
   | { kind: 'sent-proposal' | 'review-proposal'; id: string; name: string; at: string; proposal: Proposal }
 
-function buildStage(draft: BuildDraft): BuildStage {
-  const session = readBuildSession(draft.id)
-  return deriveStage({ draft, published: draftPublished(draft), lastPlannedIntent: session?.lastPlannedIntent, now: Date.now() }).stage
+function buildItems(builds: BuildDraft[], me: Me, groups: readonly { id: string; name: string }[]) {
+  const sessionApps = new Set<string>()
+  const names = new Map<string, number>()
+  const labels = new Map<string, number>()
+  const items = builds.map((draft) => {
+    const saved = readBuildSession(draft.id)
+    const session = saved?.projectId === me.projectId && saved.ownerSubject === me.person.subject ? saved : undefined
+    if (session?.createdAppId) sessionApps.add(session.createdAppId)
+    const name = parseSpec(draft.specMarkdown).spec.name ?? draft.title
+    names.set(name, (names.get(name) ?? 0) + 1)
+    const stage = deriveStage({ draft, published: draftPublished(draft), lastPlannedIntent: session?.lastPlannedIntent, now: Date.now() }).stage
+    return { kind: 'build' as const, id: draft.id, name, groupId: session?.groupId, stage, at: draft.updatedAt, draft }
+  })
+  // Another tab may not know the department. Never infer it from the current membership.
+  for (const item of items) {
+    if (names.get(item.name) !== 1) {
+      const groupId = item.groupId || readBuildGroup(me.projectId, me.person.subject, item.id)
+      const group = groupId && groups.find((candidate) => candidate.id === groupId)?.name
+      item.name = `${group || item.id} · ${item.name}`
+    }
+    labels.set(item.name, (labels.get(item.name) ?? 0) + 1)
+  }
+  for (const item of items) {
+    if (labels.get(item.name) === 1) continue
+    // A typed title can itself look like a generated label.
+    do { item.name = `${item.id} · ${item.name}` } while (labels.has(item.name))
+    labels.set(item.name, 1)
+  }
+  return { items, sessionApps }
 }
 
 /**
@@ -62,12 +88,13 @@ export function useUnfinished(me: Me, { poll = true }: { poll?: boolean } = {}) 
   const open = (drafts.data?.data ?? []).filter((draft) => !isOneOf(draft.phase, 'archived') && !draft.proposalId)
   const builds = open.filter((draft) => !isImprovementDraft(draft) && !bound.some((app) => app.stackId === draft.createdApplicationStackId))
   // An AI session's own app is briefly unbound before binding; it is listed once, as the session.
-  const sessionApps = new Set(builds.map((draft) => readBuildSession(draft.id)?.createdAppId).filter(Boolean))
+  const groups = useQuery({ ...groupsQuery, enabled: false })
+  const { items: buildRows, sessionApps } = buildItems(builds, me, groups.data ?? [])
   const items: UnfinishedItem[] = [
     ...(drafts.data?.unreadable ?? []).map((_, index) => ({ kind: 'unreadable' as const, id: `unreadable-${index}`, name: text.drafts.unreadable, at: '' })),
     ...(sent.data?.data ?? []).filter((proposal) => !proposalTerminal(proposal.phase)).map((proposal) => ({ kind: 'sent-proposal' as const, id: proposal.id, name: proposal.title, at: proposal.updatedAt, proposal })),
     ...(incoming.data?.data ?? []).map((proposal) => ({ kind: 'review-proposal' as const, id: proposal.id, name: proposal.title, at: proposal.updatedAt, proposal })),
-    ...builds.map((draft) => ({ kind: 'build' as const, id: draft.id, name: parseSpec(draft.specMarkdown).spec.name ?? draft.title, stage: buildStage(draft), at: draft.updatedAt, draft })),
+    ...buildRows,
     ...open.filter(isImprovementDraft).map((draft) => {
       const state = deriveImprove(draft)
       const name = bound.find((app) => app.stackId === draft.createdApplicationStackId)?.displayName ?? draft.title
@@ -108,7 +135,7 @@ export function DraftsPage() {
             {item.kind === 'build' ? <div className="flex items-center gap-3">
               <StatusPill status={item.stage === 'build' ? 'deploying' : 'unfinished'} label={stateWord[item.stage]} />
               <HrefLink href={paths.build(item.id)} className="inline-flex min-h-10 items-center text-xs font-medium text-accent-strong underline md:min-h-8">{text.list.resume}</HrefLink>
-              <DiscardBuildButton draft={item.draft} />
+              <DiscardBuildButton draft={item.draft} name={item.name} />
             </div> : item.kind === 'improve' ? <div className="flex items-center gap-3">
               <StatusPill status={item.working ? 'deploying' : 'unfinished'} label={improveText.entry.action} />
               <HrefLink href={paths.improve(item.id)} className="inline-flex min-h-10 items-center text-xs font-medium text-accent-strong underline md:min-h-8">{improveText.drafts.resume}</HrefLink>
