@@ -1,6 +1,45 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('app list sorting survives details and reload without adding history entries @mock @story', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: '自分のアプリ', exact: true }).click()
+    const table = page.getByRole('table', { name: '自分のアプリ' })
+    const name = table.getByRole('button', { name: 'アプリ', exact: true })
+    await name.click()
+    await name.click()
+    const first = table.getByRole('row').nth(1)
+    await expect(first).toContainText('見積作成')
+    await first.getByRole('link', { name: /^見積作成/ }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '見積作成' })).toBeVisible()
+    await page.goBack()
+    await expect(first).toContainText('見積作成')
+    await page.reload()
+    await expect(table.getByRole('columnheader', { name: 'アプリ' })).toHaveAttribute('aria-sort', 'descending')
+    await expect(first).toContainText('見積作成')
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+    await page.goto('/mine?status=problem')
+    await table.getByRole('button', { name: '最終更新' }).click()
+    await expect(page).toHaveURL('/mine?status=problem')
+    await expect(table.getByRole('row')).toHaveCount(2)
+  })
+
+  test('department app list sorting restores and clears independently @mock @story', async ({ page }) => {
+    await page.goto(`/${seed.apps.keihi.groupPath}/-/apps`)
+    const name = page.getByRole('columnheader', { name: 'アプリ', exact: true })
+    const button = name.getByRole('button')
+    await button.click()
+    await button.click()
+    await expect(name).toHaveAttribute('aria-sort', 'descending')
+    await page.reload()
+    await expect(name).toHaveAttribute('aria-sort', 'descending')
+    await button.click()
+    await expect(name).toHaveAttribute('aria-sort', 'none')
+    await page.reload()
+    await expect(name).toHaveAttribute('aria-sort', 'none')
+  })
+
   test('guide comments clear feedback only after another person’s message comes into view @mock @story', async ({ page }) => {
     const app = seed.apps.keihi
     const path = `/${app.groupPath}/${app.slug}`
