@@ -110,7 +110,7 @@ function SheetBody({
   confirmDiscard: DiscardTarget | undefined
   setConfirmDiscard: Dispatch<SetStateAction<DiscardTarget | undefined>>
 }) {
-  const mutations = useDatabaseRowMutations(projectId, databaseId, collection)
+  const mutations = useDatabaseRowMutations(projectId, databaseId, collection, () => onOpenChange(false))
   const idPrefix = useId()
   const formId = `${idPrefix}-form`
   const editRef = useRef<HTMLButtonElement>(null)
@@ -326,10 +326,6 @@ function SheetBody({
     if (!current || !permitted) return
     setDeleteError(undefined)
     mutations.remove.mutate(current.key, {
-      onSuccess: () => {
-        setDeleteOpen(false)
-        onOpenChange(false)
-      },
       onError: (error) => {
         if (isUnconfirmedWrite(error)) return
         const mapped = fail(error, 'delete')

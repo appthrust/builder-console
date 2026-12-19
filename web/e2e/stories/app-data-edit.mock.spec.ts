@@ -29,6 +29,31 @@ test.describe('App data edit @app', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
+  test('deleting a reopened row clears only the row key and leaves no broken history entry @mock @story', async ({ page }) => {
+    const list = `${dataPath}&q=QA41&orderBy=id&direction=desc`
+    await page.goto(dataPath)
+    await page.getByRole('button', { name: '行を追加', exact: true }).click()
+    const sheet = page.getByRole('dialog')
+    await sheet.getByLabel(/^商品名/).fill('QA41 商品')
+    await sheet.getByLabel(/^単価/).fill('100')
+    await sheet.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(sheet.getByText('行を追加しました。')).toBeVisible()
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).click()
+    await page.goto(list)
+    const row = await openRow(page, 'QA41 商品')
+    await row.getByRole('button', { name: 'この行の操作' }).click()
+    await page.getByRole('menuitem', { name: 'この行を削除' }).click()
+    await page.getByRole('button', { name: '削除する', exact: true }).click()
+    await expect(page).toHaveURL(list)
+    await expect(page.getByText('「QA41」に合う行はありません')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('searchbox')).toHaveValue('QA41')
+    await page.goBack()
+    await page.goForward()
+    await expect(page).toHaveURL(list)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
   test('Cancel protects unsaved row input and returns to detail or list as appropriate @mock @story', async ({ page }) => {
     await page.goto(dataPath)
     const sheet = await openRow(page, 'ノートPC')

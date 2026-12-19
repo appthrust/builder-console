@@ -11,7 +11,7 @@
 // read again, and only what that read grants is shown; a 401/403/membership
 // refusal also keeps every write of the database off while the tab stays open.
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   createDatabaseRow,
   deleteDatabaseRow,
@@ -93,7 +93,12 @@ export function useRowWriteConfirmation(projectId: string, databaseId: string, c
  * the database returned, verified at the boundary to be the row addressed (an
  * answer without it is unconfirmed: nothing is patched, dropped or reported saved).
  */
-export function useDatabaseRowMutations(projectId: string, databaseId: string, collection: Collection) {
+export function useDatabaseRowMutations(projectId: string, databaseId: string, collection: Collection, onDeleted: () => void) {
+  const closeDeletedRow = useRef<(() => void) | undefined>(undefined)
+  useLayoutEffect(() => {
+    closeDeletedRow.current = onDeleted
+    return () => { closeDeletedRow.current = undefined }
+  }, [onDeleted])
   const queryClient = useQueryClient()
   const target: DatabaseRowTarget = { projectId, databaseId, schema: collection.schema, table: collection.name }
   const prefix = keys.databaseRows(projectId, databaseId, collection.schema, collection.name)
@@ -137,6 +142,9 @@ export function useDatabaseRowMutations(projectId: string, databaseId: string, c
   const remove = useMutation({
     mutationFn: (key: string): Promise<DataRow> => deleteDatabaseRow(target, keyColumn(), key),
     onSuccess: async (row) => {
+      // Removing the cached row unmounts the sheet before a per-call success
+      // callback runs. Close the originating sheet first, never a later one.
+      closeDeletedRow.current?.()
       await writeRowToCache(queryClient, target, collection, row.key, undefined)
       return queryClient.invalidateQueries({ queryKey: prefix })
     },
