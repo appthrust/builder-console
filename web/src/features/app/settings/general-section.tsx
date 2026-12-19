@@ -1,4 +1,5 @@
 import { useForm, useStore } from '@tanstack/react-form'
+import { useRef } from 'react'
 import { z } from 'zod'
 import type { BusinessApp } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
@@ -48,12 +49,14 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
     },
   })
   const dirty = useStore(form.store, (state) => state.isDirty)
-  useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(text.settings.sections.name))
+  const lastEdited = useRef<HTMLElement | null>(null)
+  useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(copy.app.settings.general), lastEdited)
 
   return (
     <SettingsCard id="name" title={copy.app.settings.general} lead={text.settings.generalLead}>
       <form
         noValidate
+        onChangeCapture={(event) => { if (event.target instanceof HTMLElement) lastEdited.current = event.target }}
         onSubmit={(event) => {
           event.preventDefault()
           void form.handleSubmit()

@@ -1,9 +1,10 @@
 import { useBlocker } from '@tanstack/react-router'
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { copy } from '../copy'
 import { ConfirmDialog } from './overlay'
 
-type RegisterGuard = (message: string) => () => void
+type Guard = { message: string; returnFocusRef?: RefObject<HTMLElement | null> }
+type RegisterGuard = (guard: Guard) => () => void
 const GuardContext = createContext<RegisterGuard | null>(null)
 
 // Preview is a raw URL parameter, not part of every route's typed search.
@@ -13,10 +14,11 @@ function isUserPreview(search: object) {
 
 /** One blocker per page tree: multiple dirty settings sections produce one prompt, not one each. */
 export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
-  const [messages, setMessages] = useState<Map<symbol, string>>(() => new Map())
-  const register = useCallback<RegisterGuard>((message) => {
+  const [messages, setMessages] = useState<Map<symbol, Guard>>(() => new Map())
+  const active = messages.values().next().value
+  const register = useCallback<RegisterGuard>((guard) => {
     const id = Symbol()
-    setMessages((current) => new Map(current).set(id, message))
+    setMessages((current) => new Map(current).set(id, guard))
     return () => setMessages((current) => {
       const next = new Map(current)
       next.delete(id)
@@ -42,7 +44,8 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
         open={blocker.status === 'blocked'}
         onOpenChange={(open) => { if (!open) blocker.reset?.() }}
         title={copy.unsavedChanges.title}
-        body={messages.values().next().value}
+        body={active?.message}
+        returnFocusRef={active?.returnFocusRef}
         confirmLabel={copy.unsavedChanges.leave}
         cancelLabel={copy.unsavedChanges.stay}
         onConfirm={() => blocker.proceed?.()}
@@ -52,10 +55,10 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
 }
 
 /** Register unsaved work until the form saves or unmounts. Same-page search/hash changes remain usable. */
-export function useUnsavedChangesGuard(dirty: boolean, message: string): void {
+export function useUnsavedChangesGuard(dirty: boolean, message: string, returnFocusRef?: Guard['returnFocusRef']): void {
   const register = useContext(GuardContext)
   if (!register) throw new Error('useUnsavedChangesGuard requires UnsavedChangesProvider')
   useEffect(() => {
-    if (dirty) return register(message)
-  }, [dirty, message, register])
+    if (dirty) return register({ message, returnFocusRef })
+  }, [dirty, message, register, returnFocusRef])
 }

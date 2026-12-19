@@ -13,6 +13,31 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('cancelling mobile navigation returns straight to the unsaved description @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const description = page.getByRole('textbox', { name: '説明', exact: true })
+    const original = await description.inputValue()
+    await description.fill('編集中の説明')
+    const menu = page.getByRole('button', { name: 'メニューを開く' })
+    const leave = async () => {
+      await menu.click()
+      await page.getByRole('dialog', { name: 'メインメニュー' }).getByRole('link', { name: '自分のアプリ', exact: true }).click()
+      await expect(page.getByRole('dialog')).toContainText('「名前と説明」に入力した内容')
+    }
+    await leave()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(description).toHaveValue('編集中の説明')
+    await expect(description).toBeFocused()
+    await leave()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).toHaveURL('/mine')
+    await page.goBack()
+    await expect(description).toHaveValue(original)
+  })
+
   test('Back from account settings restores saved app details after discarding edits @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)

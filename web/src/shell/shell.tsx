@@ -113,10 +113,10 @@ export function Shell({ children }: { children: ReactNode }) {
           <RDialog.Content
             {...drawerFocus}
             onClick={(event) => {
-              // Re-selecting the current page does not change the router location.
+              // Dismiss before a navigation guard opens so cancelling returns to the form.
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-              const link = event.target instanceof Element ? event.target.closest('a') : null
-              if (link?.href === window.location.href) setNavOpen(false)
+              const link = event.target instanceof Element ? event.target.closest('a[href]') : null
+              if (link instanceof HTMLAnchorElement && (!link.target || link.target === '_self')) setNavOpen(false)
             }}
             className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-white shadow-xl animate-slide-in-left focus:outline-none md:hidden"
           >
