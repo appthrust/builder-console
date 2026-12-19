@@ -1,6 +1,30 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('Escape cancels a search draft before clearing the submitted search @mock @story', async ({ page }) => {
+    for (const path of ['/', '/company']) {
+      await page.goto(path)
+      const input = page.getByRole('searchbox')
+      const query = '見積 & #PDF + 50%'
+      await input.fill(query)
+      await input.press('Enter')
+      await expect(page).toHaveURL(url => url.searchParams.get('q') === query)
+      await input.fill('入力途中')
+      await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+      await expect(input).toHaveValue('入力途中')
+      await input.press('Escape')
+      await expect(input).toHaveValue(query)
+      await expect(page).toHaveURL(url => url.searchParams.get('q') === query)
+      await input.press('Escape')
+      await expect(page).toHaveURL(path)
+      await expect(input).toHaveValue('')
+      await expect(input).toBeFocused()
+      await expect(page.getByRole('link', { name: '検索をやめる' })).toHaveCount(0)
+      await page.goBack()
+      await expect(input).toHaveValue(query)
+    }
+  })
+
   test('long search terms wrap and clearing returns focus on home and directory @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     const query = 'LongSearchTerm'.repeat(9)

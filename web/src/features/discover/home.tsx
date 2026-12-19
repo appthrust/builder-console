@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useSelector } from '@tanstack/react-store'
 import { Search, X } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { subtreeIds, type BusinessApp, type DirectoryEntry, type Group } from '../../model/contracts/console'
 import { isOneOf } from '../../model/contracts/build'
 import { appsQuery, directoryAppsQuery } from '../../api/queries/console'
@@ -18,6 +18,7 @@ import { InboxPanel, useConsoleView } from '../inbox'
 import { AppListSkeleton, StatusLoadNotice } from './app-list'
 import { AppLaunchGrid, AppLaunchGridSkeleton, entryHref } from './app-store-card'
 import { ClearSearchLink } from './clear-search-link'
+import { SearchBox } from './search-box'
 import { text } from './copy'
 import { matchesAppSearch, matchesDirectoryEntrySearch } from './search'
 
@@ -56,6 +57,7 @@ export function usableFilters(apps: readonly BusinessApp[], homeGroups: readonly
  */
 export function HomePage({ q }: { q: string }) {
   useDocumentTitle(copy.home.title)
+  const navigate = useNavigate({ from: '/' })
   const { me } = useShell()
   const view = useConsoleView()
   const lookup = useAppViews(me.projectId)
@@ -63,7 +65,8 @@ export function HomePage({ q }: { q: string }) {
     <div className="space-y-8">
       <h1 className="sr-only">{copy.home.title}</h1>
       <div className="space-y-4">
-        <SearchBox q={q} />
+        <SearchBox id="home-search" label={copy.home.searchLabel} placeholder={copy.home.searchPlaceholder}
+          q={q} onSearch={(term) => void navigate({ search: { q: term } })} />
         {q ? null : view === 'maker' ? <InboxPanel seeAllHref={paths.mine()} /> : <LaunchHint />}
       </div>
       <StatusLoadNotice lookup={lookup} />
@@ -75,50 +78,6 @@ export function HomePage({ q }: { q: string }) {
         </HrefLink>
       </p>
     </div>
-  )
-}
-
-/** Only submitting changes history; typing preserves earlier search results for Back. */
-function SearchBox({ q }: { q: string }) {
-  const navigate = useNavigate({ from: '/' })
-  const [value, setValue] = useState(q)
-  const term = value.trim()
-
-  // The URL changed from elsewhere (検索をやめる, back button): follow it.
-  const [followedQ, setFollowedQ] = useState(q)
-  if (followedQ !== q) {
-    setFollowedQ(q)
-    setValue(q)
-  }
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    setValue(term)
-    if (term !== q) void navigate({ search: { q: term } })
-  }
-
-  return (
-    <form role="search" onSubmit={submit} className="relative">
-      <label htmlFor="home-search" className="sr-only">
-        {copy.home.searchLabel}
-      </label>
-      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400" />
-      <input
-        id="home-search"
-        type="search"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder={copy.home.searchPlaceholder}
-        autoComplete="off"
-        enterKeyHint="search"
-        className="block h-12 w-full rounded-lg border border-stone-200 bg-white pr-24 pl-12 text-base text-stone-900 shadow-xs placeholder:text-stone-400 focus:border-accent focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent [&::-webkit-search-cancel-button]:hidden"
-      />
-      <div className="absolute top-1/2 right-2 -translate-y-1/2">
-        <Button type="submit" tone="primary" size="sm">
-          {copy.home.searchSubmit}
-        </Button>
-      </div>
-    </form>
   )
 }
 

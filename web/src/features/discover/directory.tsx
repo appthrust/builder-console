@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Building2, Search } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
 import { directoryLinks } from '../../api/console'
 import { type DirectoryEntry } from '../../model/contracts/console'
 import { type Group } from '../../model/contracts/console'
@@ -10,17 +9,19 @@ import { copy } from '../../copy'
 import { groupDirectory, isFinished, storeOrder, type DirectoryGroupCard } from '../../model/directory'
 import { paths } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
-import { AppIcon, Button, Card, CardBody, EmptyState, HrefLink, LinkButton, LoadFailed, PageHeader, useDocumentTitle } from '../../ui'
+import { AppIcon, Card, CardBody, EmptyState, HrefLink, LinkButton, LoadFailed, PageHeader, useDocumentTitle } from '../../ui'
 import { useAppViews, type AppViews } from '../app/use-app-views'
 import { AppListSkeleton, StatusLoadNotice } from './app-list'
 import { AppStoreGrid, entryHref } from './app-store-card'
 import { ClearSearchLink } from './clear-search-link'
+import { SearchBox } from './search-box'
 import { text } from './copy'
 import { StaleNotice } from '../app/notices'
 import { matchesDirectoryEntrySearch } from './search'
 
 export function DirectoryPage({ q }: { q: string }) {
   useDocumentTitle(copy.directory.title)
+  const navigate = useNavigate()
   const { me, groups } = useShell()
   // Server substring filtering would discard multi-word and width-normalized matches.
   const entries = useQuery(directoryAppsQuery())
@@ -29,7 +30,8 @@ export function DirectoryPage({ q }: { q: string }) {
   return (
     <div className="space-y-6">
       <PageHeader title={copy.directory.title} lead={copy.directory.lead} />
-      <DirectorySearchBox q={q} />
+      <SearchBox id="directory-search" label={copy.directory.search} q={q}
+        onSearch={(term) => void navigate({ href: paths.directorySearch(term) })} />
       <StatusLoadNotice lookup={lookup} />
       {entries.isRefetchError ? <StaleNotice updatedAt={entries.dataUpdatedAt} refetching={entries.isFetching} onRetry={() => void entries.refetch()} /> : null}
       {entries.isLoadingError ? (
@@ -48,43 +50,6 @@ export function DirectoryPage({ q }: { q: string }) {
         <DirectoryGroups groups={groups} entries={entries.data} lookup={lookup} personId={me.person.id} />
       )}
     </div>
-  )
-}
-
-/** Like home search, only submitting pushes history; Back restores the submitted query. */
-function DirectorySearchBox({ q }: { q: string }) {
-  const navigate = useNavigate()
-  const [value, setValue] = useState(q)
-  const term = value.trim()
-  const [followedQ, setFollowedQ] = useState(q)
-  if (followedQ !== q) {
-    setFollowedQ(q)
-    setValue(q)
-  }
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    setValue(term)
-    if (term !== q) void navigate({ href: paths.directorySearch(term) })
-  }
-
-  return (
-    <form role="search" onSubmit={submit} className="relative">
-      <label htmlFor="directory-search" className="sr-only">{copy.directory.search}</label>
-      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400" />
-      <input
-        id="directory-search"
-        type="search"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        placeholder={copy.directory.search}
-        autoComplete="off"
-        enterKeyHint="search"
-        className="block h-12 w-full rounded-lg border border-stone-200 bg-white pr-24 pl-12 text-base text-stone-900 shadow-xs placeholder:text-stone-400 focus:border-accent focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-accent [&::-webkit-search-cancel-button]:hidden"
-      />
-      <div className="absolute top-1/2 right-2 -translate-y-1/2">
-        <Button type="submit" tone="primary" size="sm">{copy.home.searchSubmit}</Button>
-      </div>
-    </form>
   )
 }
 
