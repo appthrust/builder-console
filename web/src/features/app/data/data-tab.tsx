@@ -228,6 +228,11 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
             {stale ?? (catalogQuery.stale ? <StaleNotice updatedAt={catalogQuery.stale.updatedAt} refetching={catalogQuery.isFetching} onRetry={catalogQuery.refetch} /> : null)}
             {confirmation.unconfirmed && !sheetOpen ? <UnconfirmedNotice confirming={confirmation.confirming} onConfirm={() => void confirmation.confirm()} /> : null}
             {writesRefused ? <Notice tone="warning">{writeText.errors.forbidden}</Notice> : null}
+            {search.row && !openRow && page.rows.length > 0 && !rows.isFetching && !stale ? (
+              <Notice title={dataText.missingRow} actions={
+                <Button onClick={() => go(grid, true)}>{dataText.showList}</Button>
+              } />
+            ) : null}
             <RecordGrid
               // A fresh grid (and horizontal scroll) per 表; keys are siblings of the sheet's.
               key={`grid:${collection.id}`}
@@ -240,10 +245,14 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
               }, true)}
               rowHref={collection.primaryKey ? (row) => href({ ...grid, row: row.key }) : undefined}
               emptyState={
-                q ? (
+                offset > 0 ? (
+                  <EmptyState icon={<Table2 />} title={dataText.emptyPage} action={
+                    <Button onClick={() => go({ ...grid, offset: undefined }, true)}>{dataText.firstPage}</Button>
+                  } />
+                ) : q ? (
                   <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={() => setDraft('')}>{dataText.clearSearch}</Button>} />
                 ) : (
-                  <EmptyState icon={<Table2 />} title={dataText.noRows} action={offset === 0 ? addButton : undefined} />
+                  <EmptyState icon={<Table2 />} title={dataText.noRows} action={addButton} />
                 )
               }
               offset={offset}

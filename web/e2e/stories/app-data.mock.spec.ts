@@ -109,6 +109,28 @@ test.describe('App data @app-data', () => {
     await expect(pager).toContainText('51〜100 行目')
   })
 
+  test('an empty later page does not mean the table or search is empty @mock @story', async ({ page }) => {
+    for (const q of ['', '入庫']) {
+      const params = new URLSearchParams({ table: 'public.stock_movements', offset: '150', orderBy: 'id', direction: 'desc', q })
+      await page.goto(`${dataUrl}?${params}`)
+      await expect(page.getByText('このページには行がありません')).toBeVisible()
+      await page.getByRole('button', { name: '最初のページに戻る' }).click()
+      await expect(page.getByRole('navigation', { name: 'ページ', exact: true })).toContainText('1〜50 行目')
+      await expect(page.getByRole('searchbox')).toHaveValue(q)
+      await expect(page).not.toHaveURL(/offset=/)
+      await expect(page).toHaveURL(/orderBy=id&direction=desc/)
+    }
+  })
+
+  test('a stale row link explains the missing detail without losing the list @mock @story', async ({ page }) => {
+    await page.goto(`${dataUrl}?table=public.products&row=99999`)
+    await expect(page.getByText(/リンク先の行はこのページにありません/)).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: '一覧に戻る', exact: true }).click()
+    await expect(page).not.toHaveURL(/row=/)
+    await expect(page.getByRole('table')).toContainText('ノートPC')
+  })
+
   test('a row link restores the sorted second page after reload @mock @story', async ({ page }) => {
     await page.goto(`${dataUrl}?table=public.stock_movements`)
     const first = page.getByRole('table').getByRole('columnheader').first()
