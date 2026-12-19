@@ -553,8 +553,15 @@ describe('APT-1109: isolated rows keep the rest of the project readable', () => 
     expect(created.id).not.toBe('broken-draft')
     expect(writes()).toEqual([{ method: 'POST', path: `${PROJECT}/application-drafts`, status: 201 }])
     expect(requests.some((item) => item.path.endsWith('/broken-draft'))).toBe(false)
-    // An independently readable exact match still resumes as before.
-    expect((await beginBuild('commerce', storedDraftWire.intent, { groupId: 'g-team-a', ownerSubject: 'owner' })).id).toBe(storedDraftWire.id)
+    // An exact match resumes when this tab knows the draft's owner and department.
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+    const values = new Map<string, string>()
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) } })
+    restore.push(() => descriptor ? Object.defineProperty(globalThis, 'sessionStorage', descriptor) : Reflect.deleteProperty(globalThis, 'sessionStorage'))
+    const owner = { groupId: 'g-team-a', ownerSubject: 'owner' }
+    saveBuildSession(storedDraftWire.id, initialSession({ projectId: 'commerce', ...owner, baseIntent: storedDraftWire.intent }))
+    expect((await beginBuild('commerce', storedDraftWire.intent, owner)).id).toBe(storedDraftWire.id)
+    expect(writes()).toHaveLength(1)
   })
 })
 
