@@ -2,7 +2,7 @@ import { useForm, useStore } from '@tanstack/react-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { KeyRound, Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { envVarsKey, envWriteRefusal, isEnvReadForbidden, updateEnvVars, useEnvVars, type ComponentScope } from '../../../api/queries/app'
 import { isTransientError } from '../../../api/platform-error'
 import { isOneOf } from '../../../model/contracts/build'
@@ -62,6 +62,7 @@ function rowActions(entry: EnvRow, meta: EnvMeta) {
         disabled={meta.busy}
         onClick={() => meta.setEditing({ key: entry.key, value: entry.sensitive ? '' : (entry.value ?? '') })}
         aria-label={text.settings.envEditLabel(entry.key)}
+        data-env-edit={entry.key}
       >
         {text.settings.envEdit}
       </Button>
@@ -133,7 +134,11 @@ const createColumns = () => [
             onChange={(event) => meta.setEditing({ key: entry.key, value: event.target.value })}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (event.key === 'Enter') meta.apply(entry.key, meta.editing?.value ?? '')
+              if (event.key === 'Enter') {
+                // Do not activate the edit button that receives focus on commit.
+                event.preventDefault()
+                meta.apply(entry.key, meta.editing?.value ?? '')
+              }
               if (event.key === 'Escape') meta.setEditing(undefined)
             }}
             autoFocus
@@ -183,6 +188,20 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const changes = useMemo(() => rebaseChanges(entries, staged), [entries, staged])
   const restage = (next: (current: EnvChanges) => EnvChanges) => setStaged((current) => next(rebaseChanges(entries, current)))
   const [editing, setEditing] = useState<{ key: string; value: string }>()
+  const tableRoot = useRef<HTMLDivElement>(null)
+  const returnTo = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    const key = returnTo.current
+    if (key === undefined) return
+    returnTo.current = undefined
+    // The desktop table and mobile cards each render the same row.
+    for (const button of tableRoot.current?.querySelectorAll<HTMLButtonElement>('button[data-env-edit]') ?? []) {
+      if (button.dataset.envEdit === key && button.getClientRects().length) {
+        button.focus()
+        break
+      }
+    }
+  }, [editing?.key])
   const rows = useMemo(() => pendingRows(entries, changes), [entries, changes])
   const ownRows = useMemo(() => rows.filter(isUserOwned), [rows])
   const automaticRows = useMemo(() => rows.filter((entry) => !isUserOwned(entry)), [rows])
@@ -235,9 +254,11 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       if (editing && next && editing.key !== next.key && editingDirty) {
         restage((current) => stageEdit(entries, current, editing.key, editing.value))
       }
+      if (!next) returnTo.current = editing?.key
       setEditing(next)
     },
     apply: (key, value) => {
+      returnTo.current = key
       restage((current) => stageEdit(entries, current, key, value))
       setEditing(undefined)
     },
@@ -323,7 +344,7 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       ) : config.data === undefined ? (
         <Loading />
       ) : (
-        <div data-testid="env-table">
+        <div ref={tableRoot} data-testid="env-table">
           <DataTable table={table} caption={copy.app.settings.env} emptyState={<EmptyState icon={<KeyRound />} title={copy.app.settings.envEmpty} />} />
         </div>
       )}

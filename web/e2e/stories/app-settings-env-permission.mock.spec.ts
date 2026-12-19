@@ -9,6 +9,35 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('ending an inline edit returns focus to Edit, never Remove, in both layouts @mock @story', async ({ page }) => {
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const edit = env.getByRole('button', { name: 'APP_TITLE の値を変える' })
+    const input = env.getByRole('textbox', { name: 'APP_TITLE の新しい値' })
+    for (const width of [1024, 375]) {
+      await page.setViewportSize({ width, height: 720 })
+      await edit.click()
+      await input.fill('取り消す入力')
+      await input.press('Escape')
+      await expect(edit).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(input).toHaveValue(app.slug)
+      await input.fill('新しい値')
+      await input.press('Enter')
+      await expect(edit).toBeFocused()
+      await edit.click()
+      await expect(input).toHaveValue('新しい値')
+      await env.getByRole('button', { name: 'キャンセル', exact: true }).click()
+      await expect(edit).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(input).toBeFocused()
+      await input.fill(app.slug)
+      await env.getByRole('button', { name: '変更する', exact: true }).click()
+      await expect(edit).toBeFocused()
+      await expect(env.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+    }
+  })
+
   test('changing layouts transfers only the focused inline edit and its selection @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.goto(`${settingsPath}#env`)
