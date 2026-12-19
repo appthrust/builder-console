@@ -1,6 +1,38 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('home search counts the displayed apps, including request-only matches @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/')
+    const input = page.getByRole('searchbox')
+    const search = async (term: string, count: number) => {
+      await input.fill(term)
+      await input.press('Enter')
+      await expect(page.getByRole('heading', { name: `「${term}」の検索結果 ${count} 件`, exact: true })).toBeVisible()
+    }
+    let whileLoading = ''
+    await page.route(url => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === 'directory', async route => {
+      try {
+        const heading = page.locator('#home-results')
+        await heading.getByText('探しています…', { exact: true }).waitFor()
+        whileLoading = await heading.innerText()
+      } finally {
+        await route.continue()
+      }
+    }, { times: 1 })
+    await search('営業１課', 3)
+    expect(whileLoading).toContain('探しています…')
+    expect(whileLoading).not.toContain('0 件')
+    await expect(page.getByRole('link', { name: /を使いたい$/ })).toHaveCount(3)
+    await search('見積　ＰＤＦ', 1)
+    await expect(page.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await search('勤怠', 1)
+    await expect(page.getByRole('link', { name: /を使いたい$/ })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '勤怠申請をくわしく見る' })).toBeVisible()
+    await search('該当なしQA92', 0)
+    await expect(page.getByText(/見つかりませんでした。言葉を変えて/)).toBeVisible()
+  })
+
   test('an app path finds the same app on home and in the directory without expanding access @mock @story', async ({ page, mock }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`

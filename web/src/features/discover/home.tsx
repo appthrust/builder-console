@@ -173,15 +173,18 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
     .filter((app) => app.stackId && matchesAppSearch(app, q))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, locale()))
   // Nothing usable matched: offer what the directory knows, with 「使いたい」 (WF-07 C).
-  const directory = useQuery({ ...directoryAppsQuery(), enabled: results.isSuccess && matches.length === 0 })
-  const others = matches.length ? [] : (directory.data ?? []).filter((entry) => !entry.canOpen && matchesDirectoryEntrySearch(entry, q))
+  const needsDirectory = results.data !== undefined && matches.length === 0
+  const directory = useQuery({ ...directoryAppsQuery(), enabled: results.isSuccess && needsDirectory })
+  const others = needsDirectory ? directory.data?.filter((entry) => !entry.canOpen && matchesDirectoryEntrySearch(entry, q)) : undefined
+  const searching = results.isFetching || (needsDirectory && directory.isFetching)
+  const count = needsDirectory ? others?.length : results.data ? matches.length : undefined
   return (
-    <section aria-labelledby="home-results" aria-busy={results.isFetching}>
+    <section aria-labelledby="home-results" aria-busy={searching}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
         <h2 id="home-results" className="flex min-w-0 flex-wrap items-baseline gap-2 text-lg font-semibold text-stone-900">
           <span className="min-w-0 break-words">{copy.home.resultsTitle(q)}</span>
           <span aria-live="polite" aria-atomic="true" className="shrink-0 text-sm font-normal text-stone-500">
-            {results.isFetching ? text.home.searching : results.data ? text.home.resultsCount(matches.length) : ''}
+            {searching ? text.home.searching : count === undefined ? '' : text.home.resultsCount(count)}
           </span>
         </h2>
         <ClearSearchLink href={paths.home} inputId="home-search" />
@@ -197,7 +200,7 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
         <AppListSkeleton rows={1} />
       ) : directory.isLoadingError ? (
         <LoadFailed error={directory.error} onRetry={() => void directory.refetch()} />
-      ) : others.length > 0 ? (
+      ) : others?.length ? (
         <div className="space-y-3">
           <p className="text-sm text-stone-600">{copy.home.noUsableMatch}</p>
           <p className="text-sm font-medium text-stone-800">{copy.home.otherMatches(others.length)}</p>
