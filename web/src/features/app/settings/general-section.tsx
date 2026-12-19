@@ -1,10 +1,11 @@
 import { useForm, useStore } from '@tanstack/react-form'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import type { BusinessApp } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
 import { ActionError, Button, Field, Notice, TextArea, TextInput, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
+import { useLiveFields } from '../use-live-fields'
 import { useAppReadBack, useUpdateApp } from '../mutations'
 import { UnconfirmedNotice, useWriteConfirmation } from '../notices'
 import { fieldError, SaveRow, SettingsCard } from './parts'
@@ -55,20 +56,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
     },
   })
   const values = useStore(form.store, (state) => state.values)
-  const dirty = fields.some(key => values[key] !== base[key] && values[key] !== latest[key])
-  const conflict = fields.some(key => latest[key] !== base[key] && values[key] !== base[key] && values[key] !== latest[key])
-  // Adopt remote changes only in untouched fields or where both editors agree.
-  useEffect(() => {
-    if (mutation.isPending) return
-    let next: GeneralValues | undefined
-    for (const key of fields) {
-      if (latest[key] === base[key] || (values[key] !== base[key] && values[key] !== latest[key])) continue
-      next ??= { ...base }
-      next[key] = latest[key]
-      if (values[key] !== latest[key]) form.setFieldValue(key, latest[key])
-    }
-    if (next) setBase(next)
-  }, [base, latest, values, form, mutation.isPending])
+  const { dirty, conflict, acceptLatest } = useLiveFields(fields, base, latest, values, mutation.isPending, setBase, form.setFieldValue)
   const disabled = !canEdit || mutation.isPending
   const lastEdited = useRef<HTMLElement | null>(null)
   useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(copy.app.settings.general), lastEdited)
@@ -161,12 +149,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
         <div className="sm:col-span-2">
           {conflict && !mutation.isPending && (
             <Notice tone="warning" className="mb-3" actions={
-              <Button size="sm" onClick={() => {
-                for (const key of fields) {
-                  if (base[key] !== latest[key]) form.setFieldValue(key, latest[key])
-                }
-                setBase(latest)
-              }}>{text.settings.generalReload}</Button>
+              <Button size="sm" onClick={acceptLatest}>{text.settings.generalReload}</Button>
             }>{text.settings.generalConflict}</Notice>
           )}
           <form.Subscribe selector={(state) => state.canSubmit}>

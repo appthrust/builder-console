@@ -45,7 +45,6 @@ export const textEn: typeof textJa = {
     guideLink: 'Read the guide →',
     guideTooLong: 'Keep the guide within 4,000 characters.',
     guideHint: 'Explain the steps using headings, lists, and links.',
-    guideConflict: 'A field you edited changed elsewhere. Copy your draft, then cancel and reopen the editor to see the latest version.',
     edit: 'Edit',
     write: 'Write',
     preview: 'Preview',
