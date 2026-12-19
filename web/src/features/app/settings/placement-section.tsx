@@ -59,7 +59,7 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
     },
   })
   const dirty = useStore(form.store, (state) => state.isDirty)
-  useUnsavedChangesGuard(canEdit && dirty && !move.isPending, text.settings.unsaved(text.settings.sections.owners))
+  useUnsavedChangesGuard(canEdit && dirty && !move.isPending, text.settings.unsaved(text.settings.placement))
 
   return (
     <SettingsCard id="owners" title={text.settings.placement} lead={text.settings.placementLead}>

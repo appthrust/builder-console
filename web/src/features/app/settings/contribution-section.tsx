@@ -33,7 +33,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
   }
   const next = saved ? contributionScopeFor(accepting, saved) : undefined
   const dirty = next !== undefined && next !== saved
-  useUnsavedChangesGuard(canEdit && dirty && !mutation.isPending, text.settings.unsaved(text.settings.sections.contribution))
+  useUnsavedChangesGuard(canEdit && dirty && !mutation.isPending, text.settings.unsaved(text.settings.contribution))
   const switchId = useId()
   const owners = app.owners.filter((owner): owner is Person => !isUnknownPerson(owner)).map((owner) => owner.displayName)
   // Group contribution goes to the managing group, which an app born without a department never has (also once

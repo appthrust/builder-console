@@ -44,7 +44,13 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
         open={blocker.status === 'blocked'}
         onOpenChange={(open) => { if (!open) blocker.reset?.() }}
         title={copy.unsavedChanges.title}
-        body={active?.message}
+        body={blocker.status === 'blocked' && messages.size > 1 ? (
+          <ul className="list-disc space-y-2 pl-5">
+            {Array.from(new Set(Array.from(messages.values(), (guard) => guard.message)), (message) => (
+              <li key={message}>{message}</li>
+            ))}
+          </ul>
+        ) : active?.message}
         returnFocusRef={active?.returnFocusRef}
         confirmLabel={copy.unsavedChanges.leave}
         cancelLabel={copy.unsavedChanges.stay}

@@ -13,6 +13,38 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('one leave prompt names every unsaved section and drops only the saved section @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const general = page.getByRole('region', { name: '名前と説明', exact: true })
+    const description = general.getByRole('textbox', { name: '説明', exact: true })
+    const contribution = page.getByRole('region', { name: '提案の受け付け' }).getByRole('switch')
+    const key = page.getByRole('textbox', { name: '名前', exact: true })
+    const leave = page.getByRole('link', { name: '概要', exact: true })
+    const dialog = page.getByRole('dialog')
+    await description.fill('保存する説明')
+    await contribution.click()
+    await key.fill('UNSAVED_FLAG')
+    await leave.click()
+    await expect(dialog).toContainText('「名前と説明」')
+    await expect(dialog).toContainText('「提案の受け付け」')
+    await expect(dialog).toContainText('「設定値」')
+    await dialog.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(key).toHaveValue('UNSAVED_FLAG')
+    await general.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(general).toContainText('保存しました')
+    await leave.click()
+    await expect(dialog).toContainText('「提案の受け付け」')
+    await expect(dialog).toContainText('「設定値」')
+    await expect(dialog).not.toContainText('「名前と説明」')
+    await dialog.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).toHaveURL(`/${app.groupPath}/${app.slug}`)
+    await page.goBack()
+    await expect(description).toHaveValue('保存する説明')
+    await expect(contribution).toBeChecked()
+    await expect(key).toHaveValue('')
+  })
+
   test('cancelling mobile navigation returns straight to the unsaved description @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     const app = seed.apps.mitsumori
