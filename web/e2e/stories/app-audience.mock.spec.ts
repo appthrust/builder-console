@@ -58,6 +58,32 @@ for (const timing of ['during review', 'during submission']) test(`a concurrent 
   await expect(save).toBeDisabled()
 })
 
+test('request history shows every loaded page without mixing in pending decisions @mock @story', async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  const path = `${A}/requests`
+  const { data: [pending] } = await (await request.get(path)).json()
+  const history = Array.from({ length: 51 }, (_, i) => ({
+    ...pending, id: `closed-${i}`, subject: `former-${i}`, state: 'withdrawn',
+  }))
+  await page.route(url => url.pathname === path, route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor')
+    return route.fulfill({ json: cursor === 'next'
+      ? { data: history.slice(49) }
+      : { data: [pending, ...history.slice(0, 49)], nextCursor: 'next' } })
+  })
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const requests = page.getByRole('region', { name: 'アクセスのリクエスト', exact: true })
+  await requests.getByRole('button', { name: '以前のリクエスト' }).click()
+  await expect(requests.getByText('former-48', { exact: true })).toBeVisible()
+  const more = requests.getByRole('button', { name: 'さらに表示' })
+  await more.click()
+  await expect(requests.getByText('former-50', { exact: true })).toBeVisible()
+  await expect(requests.getByText('取り下げ', { exact: true })).toHaveCount(51)
+  await expect(requests.getByRole('button', { name: '利用を承認' })).toHaveCount(1)
+  await expect(more).toHaveCount(0)
+})
+
 test('mobile guest invitations reject malformed domains and wrap long addresses @mock @story', async ({ page, mock }) => {
   await governByPlatform(mock)
   await page.setViewportSize({ width: 320, height: 640 })

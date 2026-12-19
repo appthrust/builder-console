@@ -301,7 +301,7 @@ function RequestsSection({ appRef, policy, requests }: { appRef: AppRef; policy:
   const rows = rowsOf(requests)
   const pending = rows.filter((request) => knownValue(request.state) === 'pending')
   const applying = rows.filter((request) => knownValue(request.state) === 'applying')
-  const previous = rows.filter((request) => { const state = knownValue(request.state); return state !== 'pending' && state !== 'applying' }).slice(0, 20)
+  const previous = rows.filter((request) => { const state = knownValue(request.state); return state !== 'pending' && state !== 'applying' })
   const busy = decide.isPending || confirmation.unconfirmed
   const status = platformStatus(requests.error)
   return (
