@@ -1,8 +1,6 @@
 import { useForm, useStore } from '@tanstack/react-form'
 import { Pencil } from 'lucide-react'
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { inboxQuery } from '../../api/queries/console'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { isUnknownPerson, type BusinessApp, type Person } from '../../model/contracts/console'
 import { copy, relativeTime } from '../../copy'
@@ -10,7 +8,8 @@ import type { AppView } from '../../model/app'
 import { ActionError, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Markdown, Notice, TextArea, useUnsavedChangesGuard } from '../../ui'
 import { Comments } from './comments'
 import { text } from './copy'
-import { useAppReadBack, useMarkCommentsSeen, useSaveGuide } from './mutations'
+import { useAppReadBack, useSaveGuide } from './mutations'
+import { useFeedbackReader } from './use-feedback-reader'
 import { UnconfirmedNotice, useWriteConfirmation } from './notices'
 import { fieldError, SaveRow } from './settings/parts'
 import { useLiveFields } from './use-live-fields'
@@ -40,38 +39,8 @@ const schema = z.object({
   guide: z.string().refine((value) => Array.from(value).length <= MAX_GUIDE_LENGTH, { error: () => text.app.guideTooLong }),
 })
 
-// Unlike the overview, the guide may have a long document above the thread.
-function useFeedbackReader(appId: string, enabled: boolean) {
-  const inbox = useQuery({ ...inboxQuery, enabled })
-  const unread = inbox.data?.some(item => item.kind === 'feedback' && item.app.id === appId && item.count > 0)
-  const { mutate: markSeen } = useMarkCommentsSeen(appId)
-  const marked = useRef(false)
-  const observe = useCallback((body: HTMLParagraphElement | null) => {
-    if (!body || marked.current) return
-    let active = true
-    let visible = false
-    const read = () => {
-      if (!active || !visible || document.hidden || marked.current) return
-      marked.current = true
-      markSeen()
-    }
-    const observer = new IntersectionObserver(entries => {
-      visible = entries[entries.length - 1].isIntersecting
-      read()
-    }, { rootMargin: '-56px 0px 0px' })
-    observer.observe(body)
-    document.addEventListener('visibilitychange', read)
-    return () => {
-      active = false
-      observer.disconnect()
-      document.removeEventListener('visibilitychange', read)
-    }
-  }, [markSeen])
-  return enabled && unread ? observe : undefined
-}
-
 export function GuideTab({ app, view, canEdit, covered }: { app: BusinessApp; view: AppView; canEdit: boolean; covered: boolean }) {
-  const feedbackRef = useFeedbackReader(app.id, canEdit && !view.draft && !covered)
+  const { feedbackRef } = useFeedbackReader(app.id, canEdit && !view.draft && !covered)
   const [editing, setEditing] = useState<'capabilities' | 'guide'>()
   const editButton = useRef<HTMLButtonElement>(null)
   const returnToEdit = useRef(false)

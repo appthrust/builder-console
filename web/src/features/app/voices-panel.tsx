@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useLocation } from '@tanstack/react-router'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { commentsQuery, useMe } from '../../api/queries/console'
 import { capabilitiesOptions } from '../../api/queries/build'
 import { canImprove } from '../build/ai-access'
@@ -8,44 +9,46 @@ import { copy, relativeTime } from '../../copy'
 import { isUnknownPerson, type AppComment, type BusinessApp } from '../../model/contracts/console'
 import { paths } from '../../routes/paths'
 import { Avatar, Button, Card, CardBody, HrefLink, ResourceBoundary } from '../../ui'
-import { useInbox } from '../inbox'
+import { VOICES_ANCHOR } from '../inbox/model'
+import { useFeedbackReader } from './use-feedback-reader'
 import { ImproveDialog } from '../improve/entry'
 import { text } from './copy'
-import { useMarkCommentsSeen } from './mutations'
 
 const SHOWN = 2
 
 /**
  * 「利用者の声」 on a maintainer's 概要 (ux-design §6.7/§6.10, WF-05 ④): the two newest comments, how many were new
- * when the page opened, the way to the whole thread, and 「これを AIで直す」 per comment. Opening it counts as
- * having seen the comments; the new count stays as it was on arrival so the badge does not vanish under the reader.
+ * when the page opened, the way to the whole thread, and 「これを AIで直す」 per comment.
+ * Keep the arrival count visible after the message is read.
  * `stackId`: the app's stack while it can be improved (no build session running); without it there is no AI entry.
  */
 export function VoicesPanel({ app, projectId, stackId, covered }: { app: BusinessApp; projectId: string; stackId: string | undefined; covered: boolean }) {
   const comments = useQuery(commentsQuery(app.id))
+  const panel = useRef<HTMLElement>(null)
+  const linked = useLocation({ select: location => location.hash === VOICES_ANCHOR })
+  // On a cold load the router can resolve the fragment before this panel mounts.
+  useLayoutEffect(() => {
+    if (!linked || comments.isPending || !panel.current) return
+    const bounds = panel.current.getBoundingClientRect()
+    if (bounds.top >= window.innerHeight || bounds.bottom <= 0) panel.current.scrollIntoView()
+  }, [linked, comments.isPending])
   const access = useQuery({ ...capabilitiesOptions(projectId, stackId), enabled: !!stackId })
   const allowed = app.permissions.maintain && access.isSuccess && canImprove(access.data, true)
   const { data: me } = useMe()
-  const inbox = useInbox()
-  const unread = inbox.items.find((item) => item.kind === 'feedback' && item.app.id === app.id)?.count ?? 0
-  const { mutate: markSeen } = useMarkCommentsSeen(app.id)
-  const [arrival, setArrival] = useState<number>()
-  const marked = useRef(false)
-  // Pin the arrival count, but only mark a loaded thread with unread comments from others.
-  useEffect(() => {
-    // A request link mounts the overview behind a dialog before the reader sees it.
-    if (covered || !inbox.ready) return
-    setArrival((count) => count ?? unread)
-    if (marked.current || unread <= 0 || !comments.data?.some((comment) => comment.author.id !== me.person.id)) return
-    marked.current = true
-    markSeen()
-  }, [covered, inbox.ready, unread, comments.data, me.person.id, markSeen])
   const [fixing, setFixing] = useState<AppComment>()
+  const { unread, ready, feedbackRef } = useFeedbackReader(app.id, !covered && !fixing)
+  const feedback = feedbackRef && comments.isSuccess && !comments.isFetching
+    ? comments.data.find(comment => comment.author.id !== me.person.id)
+    : undefined
+  const [arrival, setArrival] = useState<number>()
+  useEffect(() => {
+    if (!covered && ready) setArrival(count => count ?? unread)
+  }, [covered, ready, unread])
   const ownerIds = new Set(app.owners.filter((owner) => !isUnknownPerson(owner)).map((owner) => owner.id))
   const newCount = arrival ?? unread
 
   return (
-    <section id="voices" aria-labelledby="voices-title" className="scroll-mt-24" data-testid="voices-panel">
+    <section ref={panel} id={VOICES_ANCHOR} aria-labelledby="voices-title" className="scroll-mt-24" data-testid="voices-panel">
       <Card>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-100 px-5 py-3">
           <h2 id="voices-title" className="text-sm font-semibold text-stone-900">{text.maintainer.voicesTitle}</h2>
@@ -82,7 +85,7 @@ export function VoicesPanel({ app, projectId, stackId, covered }: { app: Busines
                                 {ownerIds.has(comment.author.id) ? <span className="rounded bg-stone-100 px-1.5 py-0.5 text-stone-700">{text.comments.ownerBadge}</span> : null}
                                 <time dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}</time>
                               </p>
-                              <p className="mt-1 line-clamp-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
+                              <p ref={comment === feedback ? feedbackRef : undefined} className="mt-1 line-clamp-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
                             </div>
                           </div>
                           {stackId && allowed ? (

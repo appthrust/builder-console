@@ -2,7 +2,18 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
-test('checking a request leaves feedback unread until the overview is revealed @mock @story', async ({ page }) => {
+test('a mobile comment link reveals feedback after a cold load and reload @mock @story', async ({ page }) => {
+  const app = seed.apps.keihi
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(`/${app.groupPath}/${app.slug}#voices`)
+  const body = page.getByTestId('voices-panel').getByText(/総務でも使いたいです/)
+  await expect(body).toBeInViewport()
+  await page.reload()
+  await expect(body).toBeInViewport()
+})
+
+test('checking a request leaves feedback unread until the overview message is visible @mock @story', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
   const app = seed.apps.keihi
   const seen: string[] = []
   page.on('request', request => {
@@ -24,7 +35,15 @@ test('checking a request leaves feedback unread until the overview is revealed @
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('voices-new')).toHaveText('新着 1')
+  const message = page.getByTestId('voices-panel').getByText(/総務でも使いたいです/)
+  await expect(message).not.toBeInViewport()
+  await page.goBack()
+  await expect(feedback).toBeVisible()
+  expect(seen).toHaveLength(0)
+  await feedback.click()
+  await expect(message).toBeInViewport()
   await expect.poll(() => seen.length).toBe(1)
+  await expect(page.getByTestId('voices-new')).toHaveText('新着 1')
   await page.goBack()
   await expect(page.getByRole('link', { name: `${app.name}: 申請を見る` })).toBeVisible()
   await expect(feedback).toHaveCount(0)

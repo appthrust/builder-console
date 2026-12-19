@@ -77,9 +77,21 @@ test('only the viewer’s comments make no seen request', async () => {
 })
 
 test('unread feedback waits for another author’s comment and marks seen exactly once', async () => {
+  const Observer = window.IntersectionObserver
+  let reveal: (() => void) | undefined
+  window.IntersectionObserver = class extends Observer {
+    constructor(callback: IntersectionObserverCallback) {
+      super(callback)
+      reveal = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this)
+    }
+  }
+  cleanups.push(async () => { window.IntersectionObserver = Observer })
   const { client, container, writes, releaseComments } = await renderPanel({ unread: 1, author: 'other', delayed: true })
   expect(writes).toHaveLength(0)
   await act(async () => { releaseComments() })
+  await settle()
+  expect(writes).toHaveLength(0)
+  await act(async () => { reveal?.() })
   await settle()
   expect(writes).toHaveLength(1)
   expect(writes[0]?.keepalive).toBe(true)
