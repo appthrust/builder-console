@@ -13,6 +13,34 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('Back with the mobile menu open lets the user cancel directly into the edited field @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.goto(path)
+    await page.getByRole('link', { name: '設定', exact: true }).click()
+    const description = page.getByRole('textbox', { name: '説明', exact: true })
+    const original = await description.inputValue()
+    await description.fill('入力を続けるテスト')
+    const back = async () => {
+      await page.getByRole('button', { name: 'メニューを開く' }).click()
+      await expect(page.getByRole('dialog', { name: 'メインメニュー' })).toBeVisible()
+      await page.goBack()
+      await expect(page.getByRole('dialog', { name: '保存せずに移動しますか？' })).toBeVisible()
+    }
+    await back()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(page).toHaveURL(`${path}/-/settings`)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(description).toBeFocused()
+    await expect(description).toHaveValue('入力を続けるテスト')
+    await back()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).toHaveURL(path)
+    await page.goForward()
+    await expect(description).toHaveValue(original)
+  })
+
   test('removing and restoring a setting rechecks a duplicate name without retyping @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)

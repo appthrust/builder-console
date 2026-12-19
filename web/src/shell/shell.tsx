@@ -54,9 +54,15 @@ export function Shell({ children }: { children: ReactNode }) {
     const closeOnDesktop = () => {
       if (desktop.matches) setNavOpen(false)
     }
+    // Back/Forward can open a leave prompt before the router commits a new location.
+    const closeOnHistory = () => setNavOpen(false)
+    window.addEventListener('popstate', closeOnHistory)
     desktop.addEventListener('change', closeOnDesktop)
     closeOnDesktop()
-    return () => desktop.removeEventListener('change', closeOnDesktop)
+    return () => {
+      window.removeEventListener('popstate', closeOnHistory)
+      desktop.removeEventListener('change', closeOnDesktop)
+    }
   }, [navOpen])
 
   if (headerOnly || me.notMember) {
