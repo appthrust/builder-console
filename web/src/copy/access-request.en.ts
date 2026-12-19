@@ -5,6 +5,7 @@ export const accessRequestCopyEn: typeof accessRequestCopyJa = {
   needAccess: 'You need access',
   notShared: (app: string) => `${app} is not shared with you; you can ask an owner for access.`,
   message: 'Message (optional, up to 500 characters)',
+  unsent: 'Your access request message has not been sent. Leaving will discard it.',
   request: 'Request access',
   requestAgain: 'Request again',
   sent: 'Request sent',

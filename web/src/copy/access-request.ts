@@ -6,6 +6,7 @@ export const accessRequestCopyJa = {
   needAccess: 'アクセス権が必要です',
   notShared: (app: string) => `${app} はあなたに共有されていません。担当者にアクセスをリクエストできます。`,
   message: 'メッセージ（任意、500 字まで）',
+  unsent: 'アクセス申請のメッセージは未送信です。移動すると入力内容が消えます。',
   request: 'アクセスをリクエスト',
   requestAgain: 'もう一度リクエスト',
   sent: 'リクエストを送りました',

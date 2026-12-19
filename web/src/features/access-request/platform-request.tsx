@@ -11,10 +11,10 @@ import { copy } from '../../copy'
 import { accessRequestCopy as words } from '../../copy/access-request'
 import { knownValue } from '../../model/contracts/build'
 import { myRequestView, type AudienceRequest, type MyAudienceRequest } from '../../model/application-iam'
-import { ActionError, Button, CopyButton, Field, Notice, TextArea } from '../../ui'
+import { ActionError, Button, CopyButton, Notice } from '../../ui'
 import { StaleNotice, UnconfirmedNotice, useWriteConfirmation } from '../app/notices'
 
-export const MAX_MESSAGE_LENGTH = 500
+import { MAX_MESSAGE_LENGTH, RequestMessage } from './request-message'
 
 /** What a successful write says about the caller's own request, before it is read back. */
 function answerOf(request: AudienceRequest): MyAudienceRequest {
@@ -111,14 +111,7 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
           // Sent once: a sent request is read back, never re-sent from the same form.
           if (!tooLong && !busy && !submit.isSuccess) submit.mutate(message)
         }}>
-          <Field
-            id="access-request-message"
-            label={words.message}
-            hint={<span className="block text-right">{words.remaining(MAX_MESSAGE_LENGTH - messageLength)}</span>}
-            error={tooLong ? words.messageTooLong : undefined}
-          >
-            <TextArea id="access-request-message" rows={3} value={message} onChange={(event) => setMessage(event.target.value)} disabled={submit.isPending} invalid={tooLong} />
-          </Field>
+          <RequestMessage message={message} length={messageLength} onChange={setMessage} pending={submit.isPending} />
           <Button type="submit" tone="primary" className="w-full" loading={submit.isPending} disabled={tooLong || busy || submit.isSuccess}>
             {view.kind === 'closed' ? words.requestAgain : words.request}
           </Button>

@@ -14,8 +14,9 @@ import { appOrigin, stateFromReason } from '../../model/access-request'
 import { dashboardRequestUrl, myRequestView } from '../../model/application-iam'
 import { paths } from '../../routes/paths'
 import { locale } from '../../shell/language'
-import { ActionError, Button, Card, CardBody, CopyButton, Field, Loading, Notice, TextArea, useDocumentTitle } from '../../ui'
-import { MAX_MESSAGE_LENGTH, PlatformRequest } from './platform-request'
+import { ActionError, Button, Card, CardBody, CopyButton, Loading, Notice, useDocumentTitle } from '../../ui'
+import { PlatformRequest } from './platform-request'
+import { MAX_MESSAGE_LENGTH, RequestMessage } from './request-message'
 
 /**
  * One page for both kinds of app. The Platform is asked first about the app's
@@ -157,21 +158,7 @@ function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unk
                   event.preventDefault()
                   if (!tooLong && !create.isPending && !requestBlocked) create.mutate()
                 }}>
-                  <Field
-                    id="access-request-message"
-                    label={words.message}
-                    hint={<span className="block text-right">{words.remaining(MAX_MESSAGE_LENGTH - messageLength)}</span>}
-                    error={tooLong ? words.messageTooLong : undefined}
-                  >
-                    <TextArea
-                      id="access-request-message"
-                      rows={3}
-                      value={message}
-                      onChange={(event) => setMessage(event.target.value)}
-                      disabled={create.isPending}
-                      invalid={tooLong}
-                    />
-                  </Field>
+                  <RequestMessage message={message} length={messageLength} onChange={setMessage} pending={create.isPending} />
                   {confirmation.unconfirmed
                     ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />
                     : create.error ? isConsoleError(create.error, 'too_many_requests') ? <Notice tone="error">{words.tooMany}</Notice> : <ActionError error={create.error} /> : null}

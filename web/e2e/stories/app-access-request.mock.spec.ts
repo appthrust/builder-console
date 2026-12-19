@@ -2,6 +2,31 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('Back protects an unsent request but not whitespace or a submitted message @mock @story', async ({ page, mock }) => {
+  await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+  const app = seed.apps.mitsumori
+  const path = `/${app.groupPath}/${app.slug}`
+  await page.goto(path)
+  await page.getByRole('link', { name: '使いたい', exact: true }).click()
+  const message = page.getByRole('textbox', { name: /メッセージ/ })
+  await message.fill('　 ')
+  await page.goBack()
+  await expect(page).toHaveURL(path)
+  await page.goForward()
+  await message.fill('見積内容を確認します')
+  await page.goBack()
+  const prompt = page.getByRole('dialog')
+  await expect(prompt).toContainText('アクセス申請のメッセージは未送信です')
+  await prompt.getByRole('button', { name: '入力を続ける' }).click()
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('見積内容を確認します')
+  await page.getByRole('button', { name: 'アクセスをリクエスト' }).click()
+  await expect(page.getByRole('heading', { name: 'リクエストを送りました' })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(path)
+  await expect(prompt).toHaveCount(0)
+})
+
 test('switching people clears the unsent request and reads the new person’s status @mock @story', async ({ page, mock }) => {
   await mock.console('caller', { personId: 'p-kobayashi' })
   await page.goto('/-/request-access/keihi?reason=not_visible')
