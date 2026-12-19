@@ -2,7 +2,7 @@ import { useForm, useStore } from '@tanstack/react-form'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createColumnHelper, getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import { KeyRound, Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { envVarsKey, envWriteRefusal, isEnvReadForbidden, updateEnvVars, useEnvVars, type ComponentScope } from '../../../api/queries/app'
 import { isTransientError } from '../../../api/platform-error'
 import { isOneOf } from '../../../model/contracts/build'
@@ -265,6 +265,12 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
     : changes, [editing, editingDirty, entries, changes])
   const pendingCount = Object.keys(pending).length
   const dirty = pendingCount > 0 || addingDirty
+  // Undoing a later edit is not another save. Keep failed writes available
+  // for conflict and unknown-outcome recovery.
+  const { isSuccess, reset } = mutation
+  useEffect(() => {
+    if (isSuccess && dirty) reset()
+  }, [isSuccess, dirty, reset])
   useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(text.settings.sections.env))
 
   // A background refresh is not the user's approval to overwrite a newer value.
@@ -405,7 +411,8 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
           {pendingCount > 0 ? <p className="text-sm text-stone-600">{text.settings.envPending(pendingCount)}</p> : null}
           {addingDirty ? <p className="text-sm text-stone-600">{text.settings.envNotAdded}</p> : null}
           <div className="flex flex-wrap items-center gap-3">
-            <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || conflict || pendingCount === 0} saved={mutation.isSuccess && !dirty} />
+            <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || conflict || pendingCount === 0}
+              saved={mutation.isSuccess && !dirty && !stale && mutation.data.revision === config.data.revision} />
             {dirty || editingDirty ? (
               <Button tone="ghost" disabled={busy} onClick={discard}>
                 {text.settings.envDiscard}

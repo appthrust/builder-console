@@ -9,6 +9,33 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('a save notice belongs to the written revision and does not return after undo @mock @story', async ({ page, request }) => {
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const edit = env.getByRole('button', { name: 'APP_TITLE の値を変える' })
+    const input = env.getByRole('textbox', { name: 'APP_TITLE の新しい値' })
+    const save = env.getByRole('button', { name: '保存', exact: true })
+    const saved = env.getByText('保存しました。', { exact: true })
+    await edit.click()
+    await input.fill('first')
+    await save.click()
+    await expect(saved).toBeVisible()
+    await edit.click()
+    await input.fill('draft')
+    await env.getByRole('button', { name: 'キャンセル', exact: true }).click()
+    await expect(saved).toHaveCount(0)
+    await expect(env.getByRole('cell', { name: 'first', exact: true })).toBeVisible()
+    await edit.click()
+    await input.fill('second')
+    await save.click()
+    await expect(saved).toBeVisible()
+    const other = await request.put(envPath, { data: { variables: [{ key: 'APP_TITLE', value: 'remote', sensitive: false }] } })
+    expect(other.status()).toBe(202)
+    await expect(env.getByRole('cell', { name: 'remote', exact: true })).toBeVisible({ timeout: 12_000 })
+    await expect(saved).toHaveCount(0)
+    await expect(save).toBeDisabled()
+  })
+
   test('a concurrent deletion preserves the typed edit for review before re-adding @mock @story', async ({ page, request }) => {
     await page.goto(`${settingsPath}#env`)
     const env = page.getByRole('region', { name: '設定値', exact: true })
