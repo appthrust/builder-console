@@ -9,6 +9,31 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('adding and removing settings keeps keyboard focus on the next available action @mock @story', async ({ page }) => {
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const name = env.getByLabel('名前', { exact: true })
+    const value = env.getByLabel('値', { exact: true })
+    for (const width of [1024, 375]) {
+      await page.setViewportSize({ width, height: 720 })
+      await name.fill('TEMP_FLAG')
+      await value.fill('on')
+      await value.press('Enter')
+      await expect(name).toBeFocused()
+      await env.getByRole('button', { name: 'TEMP_FLAG を削除' }).click()
+      await expect(name).toBeFocused()
+      await name.fill('TEMP_FLAG')
+      await env.getByRole('button', { name: '追加', exact: true }).click()
+      await expect(name).toBeFocused()
+      await env.getByRole('button', { name: 'APP_TITLE を削除' }).click()
+      await expect(env.getByRole('button', { name: 'APP_TITLE の変更を戻す' })).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(env.getByRole('button', { name: 'APP_TITLE の値を変える' })).toBeFocused()
+      await env.getByRole('button', { name: 'TEMP_FLAG を削除' }).click()
+      await expect(env.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+    }
+  })
+
   test('ending an inline edit returns focus to Edit, never Remove, in both layouts @mock @story', async ({ page }) => {
     await page.goto(`${settingsPath}#env`)
     const env = page.getByRole('region', { name: '設定値', exact: true })

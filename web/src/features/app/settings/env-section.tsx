@@ -36,7 +36,8 @@ const CHANGE_BADGE: Record<NonNullable<EnvRow['change']>, string> = {
 function rowActions(entry: EnvRow, meta: EnvMeta) {
   if (!isUserOwned(entry) || !meta.canEdit) return null
   const undo = (
-    <Button size="sm" tone="ghost" icon={<RotateCcw />} disabled={meta.busy} onClick={() => meta.undo(entry.key)} aria-label={text.settings.envUndoLabel(entry.key)}>
+    <Button size="sm" tone="ghost" icon={<RotateCcw />} disabled={meta.busy} onClick={() => meta.undo(entry.key)}
+      data-env-action={entry.change === 'removed' ? entry.key : undefined} aria-label={text.settings.envUndoLabel(entry.key)}>
       {text.settings.envUndo}
     </Button>
   )
@@ -62,7 +63,7 @@ function rowActions(entry: EnvRow, meta: EnvMeta) {
         disabled={meta.busy}
         onClick={() => meta.setEditing({ key: entry.key, value: entry.sensitive ? '' : (entry.value ?? '') })}
         aria-label={text.settings.envEditLabel(entry.key)}
-        data-env-edit={entry.key}
+        data-env-action={entry.key}
       >
         {text.settings.envEdit}
       </Button>
@@ -189,19 +190,22 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const restage = (next: (current: EnvChanges) => EnvChanges) => setStaged((current) => next(rebaseChanges(entries, current)))
   const [editing, setEditing] = useState<{ key: string; value: string }>()
   const tableRoot = useRef<HTMLDivElement>(null)
+  const addName = useRef<HTMLInputElement>(null)
   const returnTo = useRef<string | undefined>(undefined)
   useLayoutEffect(() => {
     const key = returnTo.current
     if (key === undefined) return
     returnTo.current = undefined
-    // The desktop table and mobile cards each render the same row.
-    for (const button of tableRoot.current?.querySelectorAll<HTMLButtonElement>('button[data-env-edit]') ?? []) {
-      if (button.dataset.envEdit === key && button.getClientRects().length) {
+    // The visible row offers Edit or, after removal, Undo. Removing an
+    // unsaved addition leaves no row, so return to the add form instead.
+    for (const button of tableRoot.current?.querySelectorAll<HTMLButtonElement>('button[data-env-action]') ?? []) {
+      if (button.dataset.envAction === key && button.getClientRects().length) {
         button.focus()
-        break
+        return
       }
     }
-  }, [editing?.key])
+    addName.current?.focus()
+  }, [editing?.key, staged])
   const rows = useMemo(() => pendingRows(entries, changes), [entries, changes])
   const ownRows = useMemo(() => rows.filter(isUserOwned), [rows])
   const automaticRows = useMemo(() => rows.filter((entry) => !isUserOwned(entry)), [rows])
@@ -262,8 +266,14 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       restage((current) => stageEdit(entries, current, key, value))
       setEditing(undefined)
     },
-    remove: (key) => restage((current) => stageRemove(current, key)),
-    undo: (key) => restage((current) => unstage(current, key)),
+    remove: (key) => {
+      returnTo.current = key
+      restage((current) => stageRemove(current, key))
+    },
+    undo: (key) => {
+      returnTo.current = key
+      restage((current) => unstage(current, key))
+    },
   }), [entries, canEdit, busy, editing, editingDirty])
 
   const table = useReactTable({
@@ -290,6 +300,7 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
       if (busy || keyTaken(value.key.trim())) return
       restage((current) => stageAdd(entries, current, value.key.trim(), value.value, value.sensitive))
       formApi.reset()
+      addName.current?.focus()
     },
   })
   const addingDirty = useStore(form.store, (state) => !state.isDefaultValue)
@@ -376,6 +387,7 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
                 return (
                   <Field id="env-key" label={copy.app.settings.envKey} error={error}>
                     <TextInput
+                      ref={addName}
                       id="env-key"
                       name="env-key"
                       value={field.state.value}
