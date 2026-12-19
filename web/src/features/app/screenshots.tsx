@@ -54,8 +54,8 @@ export function thumbWidth(shot: Pick<Screenshot, 'width' | 'height'>): number {
 export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string; screenshots: Screenshot[]; canEdit: boolean }) {
   const headingId = useId()
   const fileInput = useRef<HTMLInputElement>(null)
-  const [viewing, setViewing] = useState<number>()
-  const [removing, setRemoving] = useState<Screenshot>()
+  const [viewing, setViewing] = useState<string>()
+  const [removingId, setRemovingId] = useState<string>()
   const [picked, setPicked] = useState<File>()
   const [problem, setProblem] = useState<string>()
   const [added, setAdded] = useState(false)
@@ -65,6 +65,10 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
   const confirmation = useWriteConfirmation([remove.error, reorder.error], () => { remove.reset(); reorder.reset() }, useAppReadBack(appId))
   const busy = remove.isPending || reorder.isPending || confirmation.unconfirmed
   const ids = screenshots.map((shot) => shot.id)
+  const index = viewing === undefined ? -1 : ids.indexOf(viewing)
+  const removing = removingId === undefined ? undefined : screenshots.find(shot => shot.id === removingId)
+  if (viewing !== undefined && index < 0) setViewing(undefined)
+  if (removingId !== undefined && (!removing || !canEdit)) setRemovingId(undefined)
   const room = screenshots.length < MAX_SCREENSHOTS
 
   if (screenshots.length === 0 && !canEdit) return null
@@ -122,7 +126,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
                 <figure>
                   <button
                     type="button"
-                    onClick={() => setViewing(index)}
+                    onClick={() => setViewing(shot.id)}
                     aria-label={text.screenshots.open(name)}
                     className="block w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-100 transition hover:border-stone-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
@@ -150,7 +154,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
                       disabled={busy}
                       onClick={() => {
                         remove.reset()
-                        setRemoving(shot)
+                        setRemovingId(shot.id)
                       }}
                     />
                   </div>
@@ -193,13 +197,13 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
         />
       ) : null}
 
-      <ScreenshotViewer appId={appId} screenshots={screenshots} index={viewing} onIndexChange={setViewing} />
+      <ScreenshotViewer appId={appId} screenshots={screenshots} index={index < 0 ? undefined : index} onSelect={setViewing} />
 
       <ConfirmDialog
         open={removing !== undefined}
         onOpenChange={(open) => {
           if (!open) {
-            setRemoving(undefined)
+            setRemovingId(undefined)
             if (!confirmation.unconfirmed) remove.reset()
           }
         }}
@@ -216,7 +220,7 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
         error={remove.error}
         onConfirm={() => {
           if (!removing || remove.isPending) return
-          remove.mutate(removing.id, { onSuccess: () => setRemoving(undefined), onError: (error) => { if (isUnconfirmedWrite(error)) setRemoving(undefined) } })
+          remove.mutate(removing.id, { onSuccess: () => setRemovingId(undefined), onError: (error) => { if (isUnconfirmedWrite(error)) setRemovingId(undefined) } })
         }}
       />
     </section>
@@ -224,29 +228,31 @@ export function ScreenshotStrip({ appId, screenshots, canEdit }: { appId: string
 }
 
 /** Large view of one picture; ←/→ step through the strip while it is open. */
-function ScreenshotViewer({ appId, screenshots, index, onIndexChange }: {
+function ScreenshotViewer({ appId, screenshots, index, onSelect }: {
   appId: string
   screenshots: Screenshot[]
   index: number | undefined
-  onIndexChange: (index: number | undefined) => void
+  onSelect: (id: string | undefined) => void
 }) {
   const shot = index === undefined ? undefined : screenshots[index]
   const total = screenshots.length
+  const previous = index === undefined ? undefined : screenshots[(index - 1 + total) % total]?.id
+  const next = index === undefined ? undefined : screenshots[(index + 1) % total]?.id
   useEffect(() => {
-    if (index === undefined || total < 2) return
+    if (previous === undefined || next === undefined || total < 2) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'ArrowLeft') onIndexChange((index - 1 + total) % total)
-      if (event.key === 'ArrowRight') onIndexChange((index + 1) % total)
+      if (event.key === 'ArrowLeft') onSelect(previous)
+      if (event.key === 'ArrowRight') onSelect(next)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [index, total, onIndexChange])
+  }, [previous, next, total, onSelect])
 
   return (
     <Dialog
       open={shot !== undefined}
       onOpenChange={(open) => {
-        if (!open) onIndexChange(undefined)
+        if (!open) onSelect(undefined)
       }}
       title={shot?.caption || text.screenshots.label}
       description={index !== undefined && total > 1 ? text.screenshots.of(index + 1, total) : undefined}
@@ -263,8 +269,8 @@ function ScreenshotViewer({ appId, screenshots, index, onIndexChange }: {
           />
           {total > 1 ? (
             <div className="flex items-center justify-between gap-3">
-              <Button size="sm" icon={<ChevronLeft />} onClick={() => onIndexChange((index - 1 + total) % total)}>{text.screenshots.previous}</Button>
-              <Button size="sm" onClick={() => onIndexChange((index + 1) % total)}>
+              <Button size="sm" icon={<ChevronLeft />} onClick={() => onSelect(previous)}>{text.screenshots.previous}</Button>
+              <Button size="sm" onClick={() => onSelect(next)}>
                 {text.screenshots.next}
                 <ChevronRight aria-hidden />
               </Button>

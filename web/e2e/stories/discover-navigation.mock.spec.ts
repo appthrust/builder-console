@@ -1,6 +1,29 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('an open screenshot follows its identity across reordering and closes on removal @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    const api = `/api/console/apps/${app.id}`
+    const { screenshots } = await (await request.get(api)).json()
+    const [first, second, third] = screenshots
+    await page.goto(`/${app.groupPath}/${app.slug}?as=user`)
+    await page.getByRole('button', { name: '品目の入力を大きく見る' }).click()
+    const viewer = page.getByRole('dialog')
+    await expect(viewer).toContainText('2 / 3 枚')
+    const reordered = await request.patch(`${api}/screenshots`, { data: { order: [second.id, first.id, third.id] } })
+    expect(reordered.ok()).toBe(true)
+    await expect(viewer).toContainText('1 / 3 枚', { timeout: 10_000 })
+    await expect(viewer.getByRole('img', { name: '品目の入力' })).toBeVisible()
+    await page.keyboard.press('ArrowLeft')
+    await expect(viewer).toContainText('PDF の確認')
+    await viewer.getByRole('button', { name: '次の写真' }).click()
+    await expect(viewer).toContainText('品目の入力')
+    expect((await request.delete(`${api}/screenshots/${second.id}`)).ok()).toBe(true)
+    await expect(viewer).toHaveCount(0, { timeout: 10_000 })
+    await page.keyboard.press('ArrowRight')
+    await expect(viewer).toHaveCount(0)
+  })
+
   test('comment deletion returns to an available menu or the unsent reply @mock @story', async ({ page, mock }) => {
     const app = seed.apps.mitsumori
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
