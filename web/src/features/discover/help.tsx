@@ -5,6 +5,7 @@ import { copy } from '../../copy'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, PageHeader, useDocumentTitle } from '../../ui'
 import { useConsoleView } from '../inbox'
 import { text } from './copy'
+import { useListHistory } from './list-history'
 
 type Article = (typeof copy.help.articles)[number]
 
@@ -26,7 +27,10 @@ function HelpArticles({ view }: { view: keyof typeof copy.help.order }) {
     .filter((article) => ids.includes(article.id) || article.id === hash)
     .sort((a, b) => (ids.indexOf(a.id) + 1 || Infinity) - (ids.indexOf(b.id) + 1 || Infinity))
   const target = articles.find((article) => article.id === hash)
-  const [open, setOpen] = useState<Partial<Record<Article['id'], boolean>>>(() => ({ [target?.id ?? articles[0].id]: true }))
+  const { view: saved, update } = useListHistory()
+  const restored = saved?.help?.view === view ? saved.help.open : undefined
+  const [open, setOpen] = useState<Partial<Record<Article['id'], boolean>>>(() =>
+    restored ?? { [target?.id ?? articles[0].id]: true })
 
   // `#share` arriving while mounted (in-page link) opens that article; scrolling is a DOM effect.
   const [followedHash, setFollowedHash] = useState(hash)
@@ -35,11 +39,12 @@ function HelpArticles({ view }: { view: keyof typeof copy.help.order }) {
     // A linked article outside this view disappears on Back. Keep articles
     // the reader opened, or restore the same default as a fresh /help visit.
     const next = target ?? (articles.some((article) => open[article.id]) ? undefined : articles[0])
-    if (next && !open[next.id]) setOpen({ ...open, [next.id]: true })
+    if (restored) setOpen(restored)
+    else if (next && !open[next.id]) setOpen({ ...open, [next.id]: true })
   }
   useEffect(() => {
-    if (target) document.getElementById(target.id)?.scrollIntoView({ block: 'start' })
-  }, [target])
+    if (target && !restored) document.getElementById(target.id)?.scrollIntoView({ block: 'start' })
+  }, [target, restored])
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -49,7 +54,11 @@ function HelpArticles({ view }: { view: keyof typeof copy.help.order }) {
           <Collapsible
             key={article.id}
             open={open[article.id] ?? false}
-            onOpenChange={(next) => setOpen((current) => ({ ...current, [article.id]: next }))}
+            onOpenChange={(next) => {
+              const selection = { ...open, [article.id]: next }
+              setOpen(selection)
+              update({ help: { view, open: selection } })
+            }}
             asChild
           >
             <article id={article.id} className="scroll-mt-24 overflow-hidden rounded-lg border border-stone-200 bg-white">

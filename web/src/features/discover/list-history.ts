@@ -8,6 +8,7 @@ type ListView = {
   inherited?: SortingState
   inheritedOpen?: boolean
   trialsOpen?: boolean
+  help?: { view: 'maker' | 'user'; open: Partial<Record<string, boolean>> }
 }
 
 declare module '@tanstack/react-router' {
@@ -25,7 +26,7 @@ export function useListHistory() {
   const update = (patch: ListView) => {
     const listView = { ...view, projectId: me.projectId, personId: me.person.id, ...patch }
     void navigate({
-      replace: true, resetScroll: false, search: true, hash: true,
+      replace: true, resetScroll: false, search: true, hash: true, hashScrollIntoView: false,
       state: previous => ({ ...previous, listView }),
     })
   }
