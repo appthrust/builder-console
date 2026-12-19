@@ -63,7 +63,12 @@ function HelpArticles({ view }: { view: keyof typeof copy.help.order }) {
           >
             <article id={article.id} className="scroll-mt-24 overflow-hidden rounded-lg border border-stone-200 bg-white">
               <h2 className="text-base font-semibold text-stone-900">
-                <CollapsibleTrigger className="group flex w-full items-center gap-4 px-5 py-4 text-left hover:bg-stone-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+                <CollapsibleTrigger
+                  className="group flex w-full scroll-mt-24 scroll-mb-4 items-center gap-4 px-5 py-4 text-left hover:bg-stone-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  onFocus={({ currentTarget }) => {
+                    if (currentTarget.matches(':focus-visible')) currentTarget.scrollIntoView({ block: 'nearest' })
+                  }}
+                >
                   <span
                     aria-hidden
                     className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent-strong"

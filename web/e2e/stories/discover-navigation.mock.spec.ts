@@ -781,6 +781,27 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.locator('#comments')).toBeInViewport()
   })
 
+  test('reverse keyboard navigation keeps help headings below the fixed header @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/help')
+    const first = page.getByRole('button', { name: 'アプリを出すまで' })
+    const second = page.getByRole('button', { name: '公開範囲とは' })
+    await second.focus()
+    // Leave the first heading inside the viewport but behind the fixed bar.
+    await first.evaluate(button => window.scrollBy(0, button.getBoundingClientRect().top - 10))
+    await page.keyboard.press('Shift+Tab')
+    await expect(first).toBeFocused()
+    await expect(first).toBeInViewport({ ratio: 1 })
+    expect(await first.evaluate(button => {
+      const rect = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 2))
+    })).toBe(true)
+    await page.keyboard.press('Space')
+    await expect(first).toHaveAttribute('aria-expanded', 'false')
+    await page.keyboard.press('Tab')
+    await expect(second).toBeFocused()
+  })
+
   test('help restores opened and closed articles on Back and reload without adding history @mock @story', async ({ page, mock }) => {
     await page.goto('/mine')
     await page.goto('/help#share')
