@@ -22,6 +22,8 @@ export const writeTextJa = {
     readOnlyTable: 'この表は見るだけです',
     referenceNote: (hint: string) => `（${hint}）`,
     unsaved: 'この行に入力した内容は保存されていません。',
+    cancelEditTitle: 'この行の変更を破棄しますか？',
+    cancelEditConfirm: '変更を破棄する',
     discardTitle: '保存せずに閉じますか？',
     discardBody: '入力した内容は保存されていません。',
     discardConfirm: '保存せずに閉じる',

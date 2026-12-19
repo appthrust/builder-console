@@ -57,11 +57,11 @@ export function RecordSheet(props: RecordSheetProps) {
   const focus = useReturnFocus(props.open)
   // The body reports unsaved input here: Escape and outside clicks ask before discarding it.
   const dirtyRef = useRef(false)
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState<DiscardTarget>()
   const guardDismiss = (event: Event) => {
     if (!dirtyRef.current) return
     event.preventDefault()
-    setConfirmDiscard(true)
+    setConfirmDiscard('sheet')
   }
   // Overlay and Content are the Portal's direct children (like the kit Dialog), so the
   // overlay is portalled first and never covers the sheet.
@@ -90,6 +90,7 @@ export function RecordSheet(props: RecordSheetProps) {
   )
 }
 
+type DiscardTarget = 'sheet' | 'edit'
 type SheetNotice = { tone: 'success' | 'info'; text: string }
 
 function SheetBody({
@@ -105,12 +106,13 @@ function SheetBody({
 }: RecordSheetProps & {
   /** Written with this body's unsaved state for the Content's dismiss guard. */
   dirtyRef: RefObject<boolean>
-  confirmDiscard: boolean
-  setConfirmDiscard: Dispatch<SetStateAction<boolean>>
+  confirmDiscard: DiscardTarget | undefined
+  setConfirmDiscard: Dispatch<SetStateAction<DiscardTarget | undefined>>
 }) {
   const mutations = useDatabaseRowMutations(projectId, databaseId, collection)
   const idPrefix = useId()
   const formId = `${idPrefix}-form`
+  const editRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
 
   // A created row stays in the Sheet (with its auto-filled 番号 and dates) until it closes.
@@ -151,8 +153,9 @@ function SheetBody({
   const auditFields = collection.fields.filter((field) => field.name === CREATED_AT || field.name === UPDATED_AT)
   const referenceLabels = useReferenceLabels(projectId, databaseId, collection)
 
-  const requestClose = () => {
-    if (dirty) setConfirmDiscard(true)
+  const requestClose = (target: DiscardTarget) => {
+    if (dirty) setConfirmDiscard(target)
+    else if (target === 'edit') cancelEditing()
     else onOpenChange(false)
   }
 
@@ -166,11 +169,8 @@ function SheetBody({
   }
 
   const cancelEditing = () => {
-    if (!current) {
-      onOpenChange(false)
-      return
-    }
     setEditing(false)
+    if (!confirmDiscard) requestAnimationFrame(() => editRef.current?.focus())
     setFieldErrors({})
     setSaveError(undefined)
   }
@@ -329,7 +329,7 @@ function SheetBody({
         <RDialog.Title className="min-w-0 flex-1 pt-1.5 text-base font-semibold break-words text-stone-900">{title}</RDialog.Title>
         {current && !editing && writable ? (
           <>
-            <Button size="sm" icon={<Pencil />} onClick={startEditing} disabled={mutations.unconfirmed}>
+            <Button ref={editRef} size="sm" icon={<Pencil />} onClick={startEditing} disabled={mutations.unconfirmed}>
               {writeText.sheet.edit}
             </Button>
             <DropdownMenu>
@@ -350,7 +350,7 @@ function SheetBody({
         <button
           type="button"
           aria-label={copy.common.close}
-          onClick={requestClose}
+          onClick={() => requestClose('sheet')}
           className="-mr-1 flex size-10 shrink-0 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 hover:text-stone-800 md:size-8"
         >
           <X aria-hidden className="size-4" />
@@ -413,7 +413,7 @@ function SheetBody({
 
       {editing ? (
         <div className="flex flex-col-reverse gap-2 border-t border-stone-100 bg-stone-50/60 px-5 py-3 sm:flex-row sm:justify-end">
-          <Button onClick={cancelEditing} disabled={pending}>
+          <Button onClick={() => requestClose(current ? 'edit' : 'sheet')} disabled={pending}>
             {writeText.sheet.cancel}
           </Button>
           <Button type="submit" form={formId} tone="primary" loading={pending} disabled={mutations.unconfirmed}>
@@ -434,15 +434,17 @@ function SheetBody({
       ) : null}
 
       <ConfirmDialog
-        open={confirmDiscard}
-        onOpenChange={setConfirmDiscard}
-        title={writeText.sheet.discardTitle}
+        open={confirmDiscard !== undefined}
+        returnFocusRef={editRef}
+        onOpenChange={(open) => { if (!open) setConfirmDiscard(undefined) }}
+        title={confirmDiscard === 'edit' ? writeText.sheet.cancelEditTitle : writeText.sheet.discardTitle}
         body={writeText.sheet.discardBody}
-        confirmLabel={writeText.sheet.discardConfirm}
+        confirmLabel={confirmDiscard === 'edit' ? writeText.sheet.cancelEditConfirm : writeText.sheet.discardConfirm}
         cancelLabel={writeText.sheet.discardCancel}
         onConfirm={() => {
-          setConfirmDiscard(false)
-          onOpenChange(false)
+          setConfirmDiscard(undefined)
+          if (confirmDiscard === 'edit') cancelEditing()
+          else onOpenChange(false)
         }}
       />
       {current ? (

@@ -17,6 +17,8 @@ export const writeTextEn: typeof writeTextJa = {
     readOnlyTable: 'This table is view-only',
     referenceNote: (hint: string) => `(${hint})`,
     unsaved: 'Your changes to this row have not been saved.',
+    cancelEditTitle: 'Discard changes to this row?',
+    cancelEditConfirm: 'Discard changes',
     discardTitle: 'Close without saving?',
     discardBody: 'Your changes have not been saved.',
     discardConfirm: 'Close without saving',
