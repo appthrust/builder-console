@@ -119,7 +119,9 @@ export function PersonSearch({
   disabled?: boolean
 }) {
   const [query, setQuery] = useState('')
-  const term = useDeferredValue(query.trim())
+  // Normalize lookup only. Never turn a pasted address into a different invitation target.
+  const lookup = query.trim().replace(/[！-～]/g, (character) => character.normalize('NFKC')).replace(/\s+/g, ' ')
+  const term = useDeferredValue(lookup)
   const [restricted, setRestricted] = useState(false)
   const accounts = useQuery({ ...directoryUsersQuery(term), enabled: !restricted && term.length > 0 })
   // The refusal is the caller's, not the term's: later terms go straight to registered people.
@@ -128,7 +130,7 @@ export function PersonSearch({
   const search = restricted ? people : accounts
   const candidates = restricted ? people.data?.map(fromPerson) : accounts.data?.map(fromAccount)
   // The shown answer belongs to an earlier term while the typed one is still being taken up.
-  const stale = query.trim() !== term
+  const stale = lookup !== term
   const searching = term.length > 0 && !search.isError && candidates === undefined
   const held = disabled || pending !== undefined || stale
   const email = query.trim().toLowerCase()

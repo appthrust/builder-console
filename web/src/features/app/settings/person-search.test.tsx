@@ -93,6 +93,14 @@ async function click(target: HTMLElement) {
 }
 
 describe('the Directory refuses this caller the realm-account search', () => {
+  test('a registered name matches across full-width and repeated spaces', async () => {
+    mock.rewrites.push({ method: 'GET', path: ACCOUNTS, once: false, response: identitySearchForbidden })
+    await render()
+    await search('　鈴木　 一郎　')
+    await click(button(text.settings.personAction('鈴木 一郎', ACTION))!)
+    expect(picks).toMatchObject([{ kind: 'person', person: { id: 'p-suzuki' } }])
+  })
+
   test('registered people are found by name and email, and a picked person is used as is', async () => {
     mock.rewrites.push({ method: 'GET', path: ACCOUNTS, once: false, response: identitySearchForbidden })
     await render()
@@ -163,6 +171,16 @@ describe('the Directory refuses this caller the realm-account search', () => {
 })
 
 describe('any other answer keeps the realm-account search', () => {
+  test('full-width lookup finds an account without rewriting an unknown invitation address', async () => {
+    await render()
+    await search('ｓｕｚｕｋｉ＠ｅｘａｍｐｌｅ．ｃｏｍ')
+    await click(button(text.settings.personAction('鈴木 一郎', ACTION))!)
+    expect(picks).toMatchObject([{ kind: 'account', account: { email: 'suzuki@example.com' } }])
+    await search('ｎｅｗ@example.com')
+    expect(button(sharingCopy.invite)?.disabled).toBe(true)
+    expect(input().value).toBe('ｎｅｗ@example.com')
+  })
+
   test('a generic 403 is a refusal, not no match, and does not switch to registered people', async () => {
     mock.rewrites.push({ method: 'GET', path: ACCOUNTS, once: false, response: answer(403, { error: 'forbidden', message: 'SENTINEL generic' }) })
     await render()
