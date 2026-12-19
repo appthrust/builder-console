@@ -45,8 +45,19 @@ export function Shell({ children }: { children: ReactNode }) {
   const account = Boolean(matchRoute({ to: '/-/account' }))
   const headerOnly = useMatches().some((match) => match.staticData.memberGate === false)
 
-  // The drawer closes on every navigation (a nav link was followed).
   useEffect(() => setNavOpen(false), [location])
+
+  // md:hidden hides the drawer but does not release Radix's modal focus and pointer locks.
+  useEffect(() => {
+    if (!navOpen) return
+    const desktop = window.matchMedia('(min-width: 48rem)')
+    const closeOnDesktop = () => {
+      if (desktop.matches) setNavOpen(false)
+    }
+    desktop.addEventListener('change', closeOnDesktop)
+    closeOnDesktop()
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [navOpen])
 
   if (headerOnly || me.notMember) {
     return (
@@ -99,7 +110,16 @@ export function Shell({ children }: { children: ReactNode }) {
       <RDialog.Root open={navOpen} onOpenChange={setNavOpen}>
         <RDialog.Portal>
           <RDialog.Overlay className="fixed inset-0 z-40 bg-stone-900/40 animate-fade-in md:hidden" />
-          <RDialog.Content {...drawerFocus} className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-white shadow-xl animate-slide-in-left focus:outline-none md:hidden">
+          <RDialog.Content
+            {...drawerFocus}
+            onClick={(event) => {
+              // Re-selecting the current page does not change the router location.
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              const link = event.target instanceof Element ? event.target.closest('a') : null
+              if (link?.href === window.location.href) setNavOpen(false)
+            }}
+            className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-white shadow-xl animate-slide-in-left focus:outline-none md:hidden"
+          >
             <RDialog.Title className="sr-only">{copy.nav.label}</RDialog.Title>
             <RDialog.Description className="sr-only">{copy.product}</RDialog.Description>
             <div className="flex items-center justify-between pr-2">

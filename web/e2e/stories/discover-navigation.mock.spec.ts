@@ -1,6 +1,26 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('the mobile menu releases the page on reselection and on crossing the desktop breakpoint @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto('/')
+    const trigger = page.getByRole('button', { name: 'メニューを開く' })
+    const drawer = page.getByRole('dialog', { name: 'メインメニュー' })
+    await trigger.click()
+    await drawer.getByRole('link', { name: /^ホーム/ }).press('Enter')
+    await expect(drawer).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await trigger.click()
+    await page.setViewportSize({ width: 767, height: 700 })
+    await expect(drawer).toBeVisible()
+    await page.setViewportSize({ width: 768, height: 700 })
+    await page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: '自分のアプリ', exact: true }).click()
+    await expect(page).toHaveURL('/mine')
+    await page.setViewportSize({ width: 375, height: 667 })
+    await expect(trigger).toBeVisible()
+    await expect(drawer).toHaveCount(0)
+  })
+
   test('See all retains directory-only apps without granting access @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.goto(`/${seed.groups.teamA.path}`)
