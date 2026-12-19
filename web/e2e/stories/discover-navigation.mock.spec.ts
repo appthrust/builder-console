@@ -1,6 +1,26 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('desktop menu keeps keyboard focus through folding and reopening @mock @story', async ({ page }) => {
+    await page.goto('/mine')
+    const fold = page.getByRole('button', { name: 'メニューをたたむ' })
+    const expand = page.getByRole('button', { name: 'メニューを広げる' })
+    await fold.press('Enter')
+    await expect(expand).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(fold).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(expand).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: /^ホーム/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/')
+    await page.reload()
+    await expect(expand).toBeVisible()
+    await expand.press('Enter')
+    await expect(fold).toBeFocused()
+  })
+
   test('the department tree reveals a direct link outside the maker’s memberships on desktop and mobile @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-tanaka', role: 'Admin' })
     const team = seed.groups.teamA

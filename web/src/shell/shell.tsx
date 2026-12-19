@@ -94,23 +94,15 @@ export function Shell({ children }: { children: ReactNode }) {
       </a>
 
       <aside id="desktop-nav" className={cn('fixed inset-y-0 left-0 z-20 hidden flex-col overflow-x-hidden overflow-y-auto border-r border-line bg-white md:flex', navCollapsed ? 'w-14' : 'w-60')}>
-        {navCollapsed ? (
-          <>
-            <HrefLink href="/" aria-label={copy.product} title={copy.product} className="flex h-14 shrink-0 items-center justify-center">
+        <div className={cn('flex shrink-0 items-center', navCollapsed ? 'flex-col' : 'pr-2')}>
+          {navCollapsed ? (
+            <HrefLink href="/" aria-label={copy.product} title={copy.product} className="flex h-14 w-full shrink-0 items-center justify-center">
               <span aria-hidden className="grid size-6 place-items-center rounded-md bg-accent text-xs font-bold text-white">{copy.productMark}</span>
             </HrefLink>
-            <div className="flex justify-center px-2"><FoldToggle collapsed /></div>
-            <RailNav />
-          </>
-        ) : (
-          <>
-            <div className="flex items-center pr-2">
-              <Brand />
-              <FoldToggle collapsed={false} />
-            </div>
-            <Nav />
-          </>
-        )}
+          ) : <Brand />}
+          <FoldToggle collapsed={navCollapsed} />
+        </div>
+        {navCollapsed ? <RailNav /> : <Nav />}
       </aside>
 
       <RDialog.Root open={navOpen} onOpenChange={setNavOpen}>
