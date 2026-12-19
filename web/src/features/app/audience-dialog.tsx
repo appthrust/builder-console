@@ -367,6 +367,11 @@ function RequestsSection({ appRef, policy, requests }: { appRef: AppRef; policy:
   )
 }
 
+function accessKind(user: AccessUser) {
+  const kind = knownValue(user.kind)
+  return kind === 'member' ? words.member : kind === 'guest' ? words.guest : words.unknownKind
+}
+
 function UsersSection({ appRef, policy, users }: { appRef: AppRef; policy: AudiencePolicyView; users: Rows<AccessUser> }) {
   const queryClient = useQueryClient()
   const keys = useRef(new IntentKeys())
@@ -384,10 +389,14 @@ function UsersSection({ appRef, policy, users }: { appRef: AppRef; policy: Audie
     },
   })
   const confirmation = useWriteConfirmation([change.error], change.reset, () => queryClient.refetchQueries({ queryKey: iamKeys.users(appRef) }))
-  const rows = rowsOf(users)
+  const active: AccessUser[] = []
+  const inactive: AccessUser[] = []
+  for (const page of users.data?.pages ?? []) {
+    for (const user of page.data) (user.active ? active : inactive).push(user)
+  }
   // A renewal or revocation in another tab invalidates the grant being reviewed.
-  if (revoking && !rows.some((user) =>
-    user.id === revoking.id && user.active && knownValue(user.kind) === 'guest'
+  if (revoking && !active.some((user) =>
+    user.id === revoking.id && knownValue(user.kind) === 'guest'
     && user.issuer === revoking.issuer && user.subject === revoking.subject && user.expiresAt === revoking.expiresAt
   )) setRevoking(undefined)
   const busy = change.isPending || confirmation.unconfirmed
@@ -397,20 +406,19 @@ function UsersSection({ appRef, policy, users }: { appRef: AppRef; policy: Audie
       <h3 className="font-medium text-stone-900">{words.users}</h3>
       {users.isPending ? <Loading /> : null}
       {!users.data && users.isError ? status === 403 || status === 404 ? <Notice tone="info">{words.denied}</Notice> : <LoadFailed error={users.error} onRetry={() => void users.refetch()} /> : null}
-      {users.data && rows.length === 0 ? <p className="text-sm text-stone-500">{words.usersEmpty}</p> : null}
+      {users.isSuccess && !users.hasNextPage && active.length === 0 ? <p className="text-sm text-stone-500">{words.usersEmpty}</p> : null}
       <ul className="divide-y divide-stone-100">
-        {rows.map((user) => {
-          const kind = knownValue(user.kind)
-          const guest = kind === 'guest'
+        {active.map((user) => {
+          const guest = knownValue(user.kind) === 'guest'
           return (
             <li key={user.id} className="flex flex-wrap items-center gap-3 py-3" data-testid={`audience-user-${user.id}`}>
               <Identity issuer={user.issuer} subject={user.subject} />
               <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600">
-                <span className="rounded-full bg-stone-100 px-2 py-0.5">{kind === 'member' ? words.member : guest ? words.guest : words.unknownKind}</span>
-                {user.active ? null : <span className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-500">{words.inactive}</span>}
+                <span className="rounded-full bg-stone-100 px-2 py-0.5">{accessKind(user)}</span>
+                {guest && !policy.effective.allowGuests ? <span>{words.guestBlocked}</span> : null}
                 {user.expiresAt ? <span>{words.expires(at(user.expiresAt))}</span> : null}
               </div>
-              {guest && user.active ? (
+              {guest ? (
                 <div className="flex flex-wrap gap-2">
                   {policy.effective.allowGuests && validGuestDays(renewDays) ? (
                     <Button size="sm" disabled={busy} loading={change.isPending && change.variables.id === user.id && change.variables.days > 0} onClick={() => change.mutate({ id: user.id, days: renewDays })}>{words.renew(renewDays)}</Button>
@@ -422,6 +430,19 @@ function UsersSection({ appRef, policy, users }: { appRef: AppRef; policy: Audie
           )
         })}
       </ul>
+      {inactive.length > 0 && (
+        <Disclosure title={words.inactiveUsers}>
+          <ul className="divide-y divide-stone-100 px-4">
+            {inactive.map((user) => (
+              <li key={user.id} className="flex flex-wrap items-center gap-3 py-3">
+                <Identity issuer={user.issuer} subject={user.subject} />
+                <span className="text-xs text-stone-500">{accessKind(user)} · {words.inactive}</span>
+                {user.expiresAt && <span className="text-xs text-stone-500">{words.expires(at(user.expiresAt))}</span>}
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      )}
       <MoreButton query={users} />
       <p className="text-xs text-stone-500">{words.usersNote}</p>
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />

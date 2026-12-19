@@ -50,8 +50,10 @@ export const audienceCopyJa = {
     return limit + (count ? `期限がそれより先のゲストが ${count} 人います。` : '期限がそれより先のゲストはいません。')
   },
   // 利用者
-  users: '今すぐ開ける人',
-  usersEmpty: 'まだ誰も利用できません。',
+  users: 'アプリの利用権限',
+  usersEmpty: '有効な利用権限はありません。',
+  inactiveUsers: '無効になった利用権限',
+  guestBlocked: '現在の設定ではゲストは利用できません。',
   usersNote: 'この一覧は基盤の利用権限です。console からは社内の人への共有を書き換えません。',
   member: 'メンバー',
   guest: 'ゲスト',

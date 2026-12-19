@@ -47,8 +47,10 @@ export const audienceCopyEn: typeof audienceCopyJa = {
     if (count === undefined) return `${limit} The number of guests whose access expires later could not be confirmed.`
     return limit + (count ? ` ${count} ${count === 1 ? 'guest has' : 'guests have'} access beyond that limit.` : ' No guests have access beyond that limit.')
   },
-  users: 'Who can open it now',
-  usersEmpty: 'Nobody can use it yet.',
+  users: 'App access',
+  usersEmpty: 'There are no active access grants.',
+  inactiveUsers: 'Inactive access grants',
+  guestBlocked: 'Current settings prevent guest access.',
   usersNote: 'This list is the Platform’s app access. The console does not rewrite sharing with people in your organization.',
   member: 'Member',
   guest: 'Guest',
