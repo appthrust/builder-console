@@ -16,6 +16,10 @@ type Article = (typeof copy.help.articles)[number]
 export function HelpPage() {
   useDocumentTitle(copy.help.title)
   const view = useConsoleView()
+  return <HelpArticles key={view} view={view} />
+}
+
+function HelpArticles({ view }: { view: keyof typeof copy.help.order }) {
   const hash = useLocation({ select: (location) => location.hash })
   const ids = copy.help.order[view]
   const articles = copy.help.articles

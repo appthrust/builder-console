@@ -1,6 +1,23 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('help follows the current view and keeps a linked article open @mock @story', async ({ page, mock }) => {
+    await page.setViewportSize({ width: 375, height: 640 })
+    await page.goto('/help')
+    const publish = page.getByRole('button', { name: 'アプリを出すまで' })
+    const find = page.getByRole('button', { name: 'アプリを探す・開く' })
+    const share = page.getByRole('button', { name: '公開範囲とは' })
+    await expect(publish).toHaveAttribute('aria-expanded', 'true')
+    await mock.console('role', { role: 'Viewer' })
+    await expect(find).toHaveAttribute('aria-expanded', 'true', { timeout: 12_000 })
+    await page.goto('/help#share')
+    await expect(share).toHaveAttribute('aria-expanded', 'true')
+    await mock.console('role', { role: 'Admin' })
+    await expect(publish).toHaveAttribute('aria-expanded', 'false', { timeout: 12_000 })
+    await expect(share).toHaveAttribute('aria-expanded', 'true')
+    await expect(share).toBeInViewport()
+  })
+
   test('guide validation follows a language change without reloading @mock @story', async ({ page }) => {
     await page.goto('/-/account')
     await expect(page.getByRole('radio', { name: '日本語' })).toBeChecked()

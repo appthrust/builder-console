@@ -250,7 +250,7 @@ export const shellEn: typeof shell = {
         body: [
           'When an app needs attention, the reason appears below its status.',
           'Start by asking an app owner. If you can view logs, check the app’s messages too.',
-          'If a new version has a problem, open the version history and choose an earlier version to restore.',
+          'If a new version has a problem, open “Version history” and select “Restore this version” next to the version you want.',
           'If the problem continues, contact an app owner or admin.',
         ],
       },
