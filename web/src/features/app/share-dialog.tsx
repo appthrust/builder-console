@@ -55,6 +55,7 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   const suggestedGroups = () => app.share.groupIds.length ? [...app.share.groupIds] : app.group ? [app.group.id] : []
   const [groupIds, setGroupIds] = useState(suggestedGroups)
   const [confirm, setConfirm] = useState<KnownShare>()
+  const [discarding, setDiscarding] = useState(false)
   // The confirmation includes the full audience, not just the selected radio.
   // A refresh must not let an older choice restore a removed recipient.
   const audience = JSON.stringify([app.id, publishId, app.displayName, app.group?.id, share, app.owners.map((owner) => owner.id)])
@@ -64,6 +65,7 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
     setScope(share?.scope)
     setGroupIds(suggestedGroups())
     setConfirm(undefined)
+    setDiscarding(false)
   }
   const publicScopeBlocked = scope === 'public' && !me.isConsoleAdmin
   // A previous confirmation must not reappear if the grant is restored.
@@ -131,7 +133,11 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   const selectedEmail = reachable.some((person) => person.email === invitationEmail) ? invitationEmail : reachable.find((person) => !app.owners.some((owner) => owner.id === person.id))?.email ?? reachable[0]?.email
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next) }} title={words.title} description={app.displayName} className="sm:max-w-2xl">
+      <Dialog open={open} onOpenChange={(next) => {
+        if (busy) return
+        if (!next && canEdit && dirty) setDiscarding(true)
+        else onOpenChange(next)
+      }} title={words.title} description={app.displayName} className="sm:max-w-2xl">
         <div className="space-y-6">
           <p role="status" data-testid="share-access-status" className="text-sm text-stone-700">{access.label}</p>
           {!share ? <Notice tone="warning">{text.unsupported.share}</Notice> : null}
@@ -229,6 +235,20 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
           </div>
         </div>
       </Dialog>
+      {discarding && canEdit && dirty && (
+        <ConfirmDialog
+          open
+          onOpenChange={setDiscarding}
+          title={text.app.discardTitle}
+          body={text.settings.unsaved(text.settings.sections.share)}
+          confirmLabel={text.app.discard}
+          cancelLabel={text.app.keepEditing}
+          onConfirm={() => {
+            setDiscarding(false)
+            onOpenChange(false)
+          }}
+        />
+      )}
       {confirm && canEdit && (
         <ConfirmDialog
           open

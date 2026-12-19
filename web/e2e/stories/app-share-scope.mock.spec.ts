@@ -2,6 +2,38 @@ import { captureWrite, expect, seed, test, withExpectedFailures } from '../suppo
 
 const accessWrite = '/api/v1/projects/{projectId}/publishes/{publishId}/access'
 
+test('closing a changed scope asks once, keeps the draft on cancel and never writes on discard @mock @story', async ({ page }) => {
+  const app = seed.apps.mitsumori
+  const writes: string[] = []
+  page.on('request', req => {
+    if (['PUT', 'PATCH'].includes(req.method())) writes.push(new URL(req.url()).pathname)
+  })
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  const trigger = page.getByRole('button', { name: '共有', exact: true })
+  const share = page.getByRole('dialog', { name: '共有', exact: true })
+  const group = share.getByRole('checkbox', { name: '営業2課' })
+  await trigger.click()
+  await group.click()
+  await page.keyboard.press('Escape')
+  const discard = page.getByRole('dialog', { name: '保存せずに閉じますか？' })
+  await expect(discard).toContainText('「公開範囲」')
+  await discard.getByRole('button', { name: '入力を続ける' }).click()
+  await expect(group).toBeChecked()
+  await group.click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await trigger.click()
+  await share.getByRole('radio', { name: /^指定した人のみ / }).click()
+  await share.getByRole('button', { name: '閉じる', exact: true }).click()
+  await discard.getByRole('button', { name: '保存せずに閉じる' }).click()
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await expect(share.getByRole('radio', { name: /^グループ / })).toBeChecked()
+  await expect(group).not.toBeChecked()
+  expect(writes).toEqual([])
+})
+
 test('scope writes platform access before console metadata and observes pending then ready @mock @story', async ({ page, mock, request }, testInfo) => {
   void mock
   const app = seed.apps.mitsumori
@@ -81,6 +113,7 @@ for (const scope of ['private', 'group'] as const) {
     expect(await (await request.get(consolePath)).json()).toEqual(before)
     expect(await (await request.get(accessPath)).json()).toEqual({ mode: 'Public' })
     await page.keyboard.press('Escape')
+    if (scope === 'private') await page.getByRole('button', { name: '保存せずに閉じる' }).click()
     await expect(page.getByTestId('header-access-status')).toHaveText(failed)
     await expect(page.getByTestId('settings-access-status')).toHaveText(failed)
     await page.unroute(`**${accessPath}`)
