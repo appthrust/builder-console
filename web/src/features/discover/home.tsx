@@ -108,14 +108,20 @@ function keepHomeList({ homeList }: HistoryState): HistoryState {
   return { homeList }
 }
 
-// Reveal a restored chip without disturbing the page's vertical history position.
+// Follow layout changes without moving the page vertically or overriding manual scrolling.
 function revealFilter(button: HTMLButtonElement | null) {
   const bar = button?.parentElement
-  if (!button || !bar || bar.scrollWidth <= bar.clientWidth) return
-  const chip = button.getBoundingClientRect()
-  const bounds = bar.getBoundingClientRect()
-  if (chip.left < bounds.left) bar.scrollLeft += Math.floor(chip.left - bounds.left)
-  else if (chip.right > bounds.right) bar.scrollLeft += Math.ceil(chip.right - bounds.right)
+  if (!button || !bar) return
+  const observer = new ResizeObserver(() => {
+    if (bar.scrollWidth <= bar.clientWidth) return
+    const chip = button.getBoundingClientRect()
+    const bounds = bar.getBoundingClientRect()
+    if (chip.left < bounds.left) bar.scrollLeft += Math.floor(chip.left - bounds.left)
+    else if (chip.right > bounds.right) bar.scrollLeft += Math.ceil(chip.right - bounds.right)
+  })
+  observer.observe(bar)
+  observer.observe(button)
+  return () => observer.disconnect()
 }
 
 function UsableApps({ lookup }: { lookup: AppViews }) {

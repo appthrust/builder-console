@@ -30,7 +30,7 @@ export function InboxPanel({ limit = 5, seeAllHref }: { limit?: number; seeAllHr
           </HrefLink>
         ) : null}
       </div>
-      <ul aria-label={inboxText.rowsLabel} className="divide-y divide-stone-100 overflow-hidden rounded-lg border border-line bg-white">
+      <ul aria-label={inboxText.rowsLabel} className="@container divide-y divide-stone-100 overflow-hidden rounded-lg border border-line bg-white">
         {items.slice(0, limit).map((item) => <InboxRow key={`${item.kind}-${item.app.id}`} item={item} />)}
       </ul>
     </section>
@@ -41,16 +41,16 @@ function InboxRow({ item }: { item: InboxItem }) {
   const action = inboxText.action[item.kind]
   const pill: (count: number) => string = inboxText.pill[item.kind]
   return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-2 text-sm sm:grid-cols-[8.5rem_10rem_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-2 text-sm @2xl:grid-cols-[8.5rem_10rem_minmax(0,1fr)_auto]">
       <span className={cn('inline-flex items-center justify-self-start rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', PILL[item.kind])}>
         {pill(item.count)}
       </span>
       <span className="min-w-0 truncate font-medium text-stone-900">{item.app.displayName}</span>
-      <span className="col-span-3 row-start-2 min-w-0 text-stone-600 sm:col-span-1 sm:row-start-auto">{item.note}</span>
+      <span className="col-span-3 row-start-2 min-w-0 text-stone-600 @2xl:col-span-1 @2xl:row-start-auto">{item.note}</span>
       <HrefLink
         href={item.href}
         aria-label={inboxText.actionLabel(action, item.app.displayName)}
-        className="col-start-3 row-start-1 inline-flex min-h-10 items-center justify-self-end text-sm font-medium whitespace-nowrap text-accent-strong underline underline-offset-2 hover:text-accent sm:col-start-auto sm:row-start-auto md:min-h-8"
+        className="col-start-3 row-start-1 inline-flex min-h-10 items-center justify-self-end text-sm font-medium whitespace-nowrap text-accent-strong underline underline-offset-2 hover:text-accent @2xl:col-start-auto @2xl:row-start-auto md:min-h-8"
       >
         {action}
       </HrefLink>

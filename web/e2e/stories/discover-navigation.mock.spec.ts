@@ -29,12 +29,21 @@ test.describe('Discover navigation @discover', () => {
   })
 
   test('a restored mobile home filter stays visible and belongs to the current user @mock @story', async ({ page, mock }) => {
-    await page.setViewportSize({ width: 320, height: 640 })
+    await page.setViewportSize({ width: 1280, height: 860 })
     await page.goto('/')
     const chips = page.getByRole('group', { name: '使えるアプリの絞り込み' })
     const company = chips.getByRole('button', { name: '全社', exact: true })
     await company.click()
     await expect(company).toHaveAttribute('aria-pressed', 'true')
+    for (const width of [320, 768, 320]) {
+      await page.setViewportSize({ width, height: 800 })
+      const inbox = page.getByRole('list', { name: '対応待ちの一覧' })
+      await expect(inbox.getByRole('link', { name: /申請を見る/ })).toBeVisible()
+      expect(await inbox.getByRole('listitem').evaluateAll(rows => rows.every(row => row.clientHeight < 120))).toBe(true)
+      await expect(company).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('list', { name: '使えるアプリ: 全社' }).getByRole('listitem')).toHaveCount(2)
+    }
+    await page.setViewportSize({ width: 320, height: 640 })
     await page.reload()
     await expect(company).toHaveAttribute('aria-pressed', 'true')
     await expect(company).toBeInViewport({ ratio: 1 })
