@@ -9,6 +9,31 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('changing layouts transfers only the focused inline edit and its selection @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    await env.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+    const input = env.getByRole('textbox', { name: 'APP_TITLE の新しい値' })
+    await input.fill('見積作成')
+    await input.press('End')
+    await input.press('Shift+ArrowLeft')
+    await page.setViewportSize({ width: 375, height: 667 })
+    await expect(input).toBeFocused()
+    await page.keyboard.insertText('業')
+    await expect(input).toHaveValue('見積作業')
+    await input.press('Home')
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await expect(input).toBeFocused()
+    await page.keyboard.insertText('新')
+    await expect(input).toHaveValue('新見積作業')
+    const key = env.getByLabel('名前', { exact: true })
+    await key.focus()
+    await page.setViewportSize({ width: 375, height: 667 })
+    await expect(key).toBeFocused()
+    await expect(input).toHaveValue('新見積作業')
+  })
+
   test('a user setting with a database prefix stays editable alongside generated keys @mock @story', async ({ page }) => {
     await page.goto(`${settingsPath}#env`)
     const env = page.getByRole('region', { name: '設定値', exact: true })

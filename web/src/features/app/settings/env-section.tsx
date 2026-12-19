@@ -113,6 +113,21 @@ const createColumns = () => [
         return (
           <TextInput
             aria-label={text.settings.envNewValue(entry.key)}
+            data-env-editor={entry.key}
+            onBlur={(event) => {
+              // A breakpoint hides one copy of the editor and reveals the other.
+              // Ordinary focus changes, including tabbing out, must stay put.
+              const input = event.currentTarget
+              if (event.relatedTarget || input.getClientRects().length) return
+              const editors = input.closest('section')?.querySelectorAll<HTMLInputElement>('input[data-env-editor]')
+              if (!editors) return
+              for (const other of editors) {
+                if (other.dataset.envEditor !== entry.key || !other.getClientRects().length) continue
+                other.focus()
+                other.setSelectionRange(input.selectionStart, input.selectionEnd, input.selectionDirection ?? undefined)
+                break
+              }
+            }}
             type={entry.sensitive ? 'password' : 'text'}
             value={meta.editing.value}
             onChange={(event) => meta.setEditing({ key: entry.key, value: event.target.value })}
