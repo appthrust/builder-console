@@ -29,6 +29,7 @@ export const dataTextJa = {
   missingRow: 'リンク先の行はこのページにありません。検索条件や並び順を確認してください。',
   missingTable: (label: string) => `リンク先の表を開けないため、代わりに「${label}」を表示しています。`,
   savedOffPage: '保存しました。変更した行は現在の一覧にはありません。',
+  addedOffPage: '行を追加しました。追加した行は現在の一覧にはありません。',
   showList: '一覧に戻る',
   noMatches: (q: string) => `「${q}」に合う行はありません`,
   clearSearch: '検索をやめる',

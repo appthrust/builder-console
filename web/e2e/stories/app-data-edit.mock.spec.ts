@@ -24,6 +24,26 @@ async function openRow(page: Page, rowName: string) {
 }
 
 test.describe('App data edit @app', () => {
+  test('adding outside a filter explains the absent row and clears a stale row link @mock @story', async ({ page }) => {
+    const list = `${dataPath}&q=${encodeURIComponent('ノート')}&orderBy=id&direction=desc`
+    await page.goto(`${list}&row=99999`)
+    await expect(page.getByText(/リンク先の行は/)).toBeVisible()
+    await page.getByRole('button', { name: '行を追加', exact: true }).click()
+    const sheet = page.getByRole('dialog')
+    await sheet.getByLabel(/^商品名/).fill('コピー用紙')
+    await sheet.getByLabel(/^単価/).fill('100')
+    await sheet.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(sheet.getByText('行を追加しました。')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(list)
+    const notice = page.getByText('行を追加しました。追加した行は現在の一覧にはありません。')
+    await expect(notice).toBeVisible()
+    await expect(page.getByText(/リンク先の行は/)).toHaveCount(0)
+    await page.getByRole('searchbox').fill('コピー用紙')
+    await expect(page.getByRole('table')).toContainText('コピー用紙')
+    await expect(notice).toHaveCount(0)
+  })
+
   test('saving a row outside the search returns to the filtered list even for the last match @mock @story', async ({ page }) => {
     const list = `${dataPath}&q=${encodeURIComponent('ノート')}&orderBy=id&direction=asc`
     await page.goto(list)

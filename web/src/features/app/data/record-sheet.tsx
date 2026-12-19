@@ -51,6 +51,7 @@ export interface RecordSheetProps {
   row: DataRow | null
   open: boolean
   onOpenChange: (open: boolean) => void
+  onCreated: (key: string | undefined) => void
   onUpdated: (key: string) => void
   canEdit: boolean
 }
@@ -101,6 +102,7 @@ function SheetBody({
   collection,
   row,
   onOpenChange,
+  onCreated,
   onUpdated,
   canEdit,
   dirtyRef,
@@ -112,7 +114,10 @@ function SheetBody({
   confirmDiscard: DiscardTarget | undefined
   setConfirmDiscard: Dispatch<SetStateAction<DiscardTarget | undefined>>
 }) {
-  const mutations = useDatabaseRowMutations(projectId, databaseId, collection, () => onOpenChange(false), onUpdated)
+  const mutations = useDatabaseRowMutations(projectId, databaseId, collection, () => {
+    onCreated(undefined)
+    onOpenChange(false)
+  }, onUpdated)
   const idPrefix = useId()
   const formId = `${idPrefix}-form`
   const editRef = useRef<HTMLButtonElement>(null)
@@ -243,6 +248,7 @@ function SheetBody({
       mutations.create.mutate(parsed.values, {
         onSuccess: (saved) => {
           setCreated(saved)
+          onCreated(saved.key)
           setEditing(false)
           setNotice({ tone: 'success', text: writeText.sheet.created })
         },

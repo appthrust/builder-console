@@ -144,7 +144,9 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   // Only the history entry that submitted the change may drop its row link.
   const locationKey = useLocation({ select: (location) => location.state.__TSR_key })
   const [updated, setUpdated] = useState<{ locationKey?: string; row: string }>()
-  const [moved, setMoved] = usePerCollection(JSON.stringify(grid), false)
+  const gridKey = JSON.stringify(grid)
+  const [moved, setMoved] = usePerCollection(gridKey, false)
+  const [addedKey, setAddedKey] = usePerCollection<string | undefined>(gridKey, undefined)
   const updatedHere = updated && updated.locationKey === locationKey && updated.row === search.row
   const movedOffPage = updatedHere && rows.isSuccess && !rows.isPlaceholderData && !rows.isFetching &&
     !rows.data.rows.some((item) => rowKey(collection, item) === updated.row)
@@ -207,11 +209,15 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   const openRow: DataRow | undefined = openValues ? toDataRow(collection, openValues) : undefined
   const sheetOpen = creating || openRow !== undefined
   if (moved && sheetOpen) setMoved(false)
+  if (addedKey && !creating && openRow) setAddedKey(undefined)
   // The 表's size for the Select: the latest read unless a search narrowed it.
   const estimate = (q ? undefined : rows.data?.totalEstimate) ?? collection.rowCountEstimate
   const fetchedAt = rows.dataUpdatedAt ? relativeTime(new Date(rows.dataUpdatedAt).toISOString()) : undefined
   const addButton = canAdd ? (
-    <Button tone="primary" icon={<Plus aria-hidden />} onClick={() => setCreating(true)} disabled={confirmation.unconfirmed}>
+    <Button tone="primary" icon={<Plus aria-hidden />} onClick={() => {
+      setAddedKey(undefined)
+      setCreating(true)
+    }} disabled={confirmation.unconfirmed}>
       {dataText.addRow}
     </Button>
   ) : null
@@ -255,6 +261,10 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
             {confirmation.unconfirmed && !sheetOpen ? <UnconfirmedNotice confirming={confirmation.confirming} onConfirm={() => void confirmation.confirm()} /> : null}
             {writesRefused ? <Notice tone="warning">{writeText.errors.forbidden}</Notice> : null}
             {moved && !search.row ? <Notice tone="success">{dataText.savedOffPage}</Notice> : null}
+            {addedKey && !sheetOpen && !stale && !rows.isFetching && !rows.isPlaceholderData &&
+              !page.rows.some((item) => rowKey(collection, item) === addedKey) ? (
+                <Notice tone="success">{dataText.addedOffPage}</Notice>
+              ) : null}
             {search.row && !openRow && !movedOffPage && page.rows.length > 0 && !rows.isFetching && !stale ? (
               <Notice title={dataText.missingRow} actions={
                 <Button onClick={() => go(grid, true)}>{dataText.showList}</Button>
@@ -305,11 +315,12 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
           collection={collection}
           row={creating ? null : openRow ?? null}
           open={sheetOpen}
+          onCreated={setAddedKey}
           onUpdated={(row) => setUpdated({ locationKey, row })}
           onOpenChange={(open) => {
             if (open) return
             if (creating) setCreating(false)
-            else go(grid, true)
+            if (!creating || (addedKey && search.row)) go(grid, true)
           }}
           canEdit={writable}
         />
