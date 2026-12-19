@@ -45,5 +45,5 @@ export const invitationsQuery = (ref: AppRef) => infiniteQueryOptions({
 
 /** The person's own request for a target; never polled into a write. */
 export const myAccessRequestQuery = (target: string, personId: string) => queryOptions({
-  queryKey: iamKeys.mine(target, personId), queryFn: () => myAccessRequest(target), refetchInterval: false,
+  queryKey: iamKeys.mine(target, personId), queryFn: () => myAccessRequest(target), refetchInterval: false, refetchOnWindowFocus: 'always',
 })

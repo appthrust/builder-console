@@ -167,6 +167,32 @@ test('a frozen app offers neither legacy nor Platform writes while it moves @moc
   await expect(dialog.getByRole('button', { name: /承認/ })).toHaveCount(0)
 })
 
+test('a withdrawal by another client allows a new request without reloading @mock @story', async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  await mock.console('caller', { personId: 'p-kobayashi' })
+  const path = '/api/v1/application-access-requests'
+  await page.goto(`/-/request-access/${app.slug}`)
+  const send = page.getByRole('button', { name: 'アクセスをリクエスト', exact: true })
+  await expect(send).toBeEnabled()
+  // Withdraw the first request between the POST and the submitting tab's readback.
+  await page.route(`**${path}`, async route => {
+    const response = await route.fetch()
+    const { resource } = await response.json()
+    const withdrawn = await request.post(`${path}/${resource.id}/withdraw`, {
+      headers: { 'Idempotency-Key': crypto.randomUUID() }, data: {},
+    })
+    expect(withdrawn.ok()).toBe(true)
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const first = await captureWrite(page, 'POST', path, () => send.click())
+  await expect(page.getByRole('heading', { name: 'リクエストを取り下げました' })).toBeVisible()
+  const again = page.getByRole('button', { name: 'もう一度リクエスト' })
+  await expect(again).toBeEnabled()
+  const second = await captureWrite(page, 'POST', path, () => again.click())
+  expect(second.request.headers()['idempotency-key']).not.toBe(first.request.headers()['idempotency-key'])
+  await expect(page.getByRole('heading', { name: 'リクエストを送りました' })).toBeVisible()
+})
+
 test('a person requests a Platform-governed app from its normal URL, withdraws and opens it once granted @mock @story', async ({ page, mock }, testInfo) => {
   await governByPlatform(mock)
   await mock.console('caller', { personId: 'p-kobayashi' })

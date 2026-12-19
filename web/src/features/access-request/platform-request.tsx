@@ -13,7 +13,6 @@ import { knownValue } from '../../model/contracts/build'
 import { myRequestView, type AudienceRequest, type MyAudienceRequest } from '../../model/application-iam'
 import { ActionError, Button, CopyButton, Notice } from '../../ui'
 import { StaleNotice, UnconfirmedNotice, useWriteConfirmation } from '../app/notices'
-
 import { MAX_MESSAGE_LENGTH, RequestMessage } from './request-message'
 
 /** What a successful write says about the caller's own request, before it is read back. */
@@ -53,11 +52,7 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
     mutationFn: (id: string) => withdrawAccessRequest(id, keys.current.key(`withdraw:${id}`)),
     onSettled: (_data, error, id) => keys.current.settle(`withdraw:${id}`, error ?? undefined),
     throwOnError: isAccessDenied,
-    onSuccess: async (request) => {
-      // A withdrawn request may be sent again, as a new intent.
-      submit.reset()
-      await settle(request)
-    },
+    onSuccess: settle,
   })
   const confirmation = useWriteConfirmation([submit.error, withdraw.error], () => { submit.reset(); withdraw.reset() }, () => mine.refetch())
   const answer = mine.data
@@ -70,6 +65,9 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
   const messageLength = Array.from(message).length
   const tooLong = messageLength > MAX_MESSAGE_LENGTH
   const canRequest = !notFound && (view.kind === 'available' || view.kind === 'closed')
+  // A closed request, including one withdrawn in another tab, allows a new
+  // explicit intent. An older "available" response must not replay a success.
+  const canSubmit = !tooLong && !busy && (!submit.isSuccess || view.kind === 'closed')
   const Icon = notFound ? FileQuestion : view.kind === 'granted' ? CheckCircle2 : view.kind === 'pending' || view.kind === 'applying' || view.kind === 'approved' ? Clock3 : view.kind === 'unknown' ? AlertCircle : Lock
   const title = notFound ? words.notFound
     : view.kind === 'granted' ? words.granted
@@ -108,11 +106,10 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
       {canRequest ? (
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault()
-          // Sent once: a sent request is read back, never re-sent from the same form.
-          if (!tooLong && !busy && !submit.isSuccess) submit.mutate(message)
+          if (canSubmit) submit.mutate(message)
         }}>
           <RequestMessage message={message} length={messageLength} onChange={setMessage} pending={submit.isPending} />
-          <Button type="submit" tone="primary" className="w-full" loading={submit.isPending} disabled={tooLong || busy || submit.isSuccess}>
+          <Button type="submit" tone="primary" className="w-full" loading={submit.isPending} disabled={!canSubmit}>
             {view.kind === 'closed' ? words.requestAgain : words.request}
           </Button>
         </form>
