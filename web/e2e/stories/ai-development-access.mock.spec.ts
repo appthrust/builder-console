@@ -19,7 +19,7 @@ test.describe('AI development access @mock @story @ja', () => {
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }) })
 
   for (const scenario of [
-    { name: 'Console only', personId: seed.me.id, role: 'Viewer', app: maintained, capabilities: noAccess, reason: 'このアプリの開発権限がありません' },
+    { name: 'Console only', personId: seed.me.id, role: 'Viewer', app: maintained, capabilities: noAccess, reason: 'このアプリでは「AIで直す」を利用できません' },
     { name: 'Propose only', personId: 'p-kobayashi', role: 'Editor', app: shared, capabilities: noAccess, reason: 'このアプリへの提案には、プロジェクトの開発権限が必要です' },
   ]) {
     test(`${scenario.name} cannot start a scoped improvement`, async ({ page, mock }, testInfo) => {

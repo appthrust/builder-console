@@ -250,7 +250,10 @@ export function deriveConsoleApp(sources: ConsoleAppSources): ConsoleApp {
   const branchId = stack?.branchId ?? application.defaultBranchId
   const releaseComponents = sources.releases?.branchId === branchId ? sources.releases.components : []
   const publish = stack ? publishFor(application, stack, branchId, sources.publishes) : undefined
-  const url = publish?.publicUrl ?? publish?.tailnetUrl
+  // A host can be allocated before its route and certificate are serving.
+  // Keep an existing serving URL during a subsequent rollout.
+  const serving = publish?.serving ?? isOneOf(publish?.phase, 'succeeded')
+  const url = serving ? publish?.publicUrl ?? publish?.tailnetUrl : undefined
   const components = sources.componentSummaries.filter(
     (component) => component.applicationId === application.id
   )

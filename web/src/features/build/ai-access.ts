@@ -4,7 +4,7 @@ import { localized } from '../../shell/language'
 const ja = {
   checkFailed: 'AI 開発の権限を確認できません。もう一度お試しください。',
   cannotCreate: 'AI でアプリを作るには、プロジェクトのアプリ作成権限が必要です。',
-  platform: 'このアプリの開発権限がありません。プロジェクトの管理者にご相談ください。',
+  platform: 'このアプリでは「AIで直す」を利用できません。プロジェクトの管理者にご相談ください。',
   proposal: 'このアプリへの提案には、プロジェクトの開発権限が必要です。',
   unpublished: '未公開',
   signedInOnly: 'サインインで利用可',
@@ -34,7 +34,7 @@ const ja = {
 const en: typeof ja = {
   checkFailed: 'Could not check access to AI development. Please try again.',
   cannotCreate: 'Creating an app with AI requires permission to create apps in this project.',
-  platform: 'You need development access to this app. Contact a project administrator.',
+  platform: 'Improve with AI is unavailable for this app. Contact a project administrator.',
   proposal: 'Proposing changes to this app requires development access to the project.',
   unpublished: 'Unpublished',
   signedInOnly: 'Sign-in URL',

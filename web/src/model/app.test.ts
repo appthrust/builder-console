@@ -321,6 +321,13 @@ describe('deriveConsoleApp', () => {
     expect(app.statusText).toBe(copy.publishPhase.dns_propagating)
   })
 
+  test('a reserved hostname is not an app link until it serves traffic', () => {
+    const publish = { ...succeededPublish, serving: false, servingReason: 'NotEstablished' } as const
+    expect(deriveConsoleApp(sources({ publishes: [publish] })).url).toBeUndefined()
+    expect(deriveConsoleApp(sources({ publishes: [{ ...publish, phase: 'dns_propagating' }] })).url).toBeUndefined()
+    expect(deriveConsoleApp(sources({ publishes: [{ ...succeededPublish, phase: 'dns_propagating' }] })).url).toBe(succeededPublish.publicUrl)
+  })
+
   test('deploying: publish succeeded but no URL yet', () => {
     const { publicUrl: _omitted, ...withoutUrl } = succeededPublish
     const app = deriveConsoleApp(sources({ publishes: [withoutUrl] }))

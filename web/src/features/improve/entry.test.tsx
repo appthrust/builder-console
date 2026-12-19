@@ -137,7 +137,7 @@ test.each([
   await settle()
   expect(access).toHaveBeenCalledWith('pj-demo', 'stack-web')
   expect(document.querySelector('[data-testid="improve-with-ai"]') !== null).toBe(shown)
-  expect(document.body.textContent?.includes('このアプリの開発権限がありません')).toBe(!shown)
+  expect(document.body.textContent?.includes('このアプリでは「AIで直す」を利用できません')).toBe(!shown)
   // A refused entry does not even read the caller's sessions.
   expect(list.mock.calls.length > 0).toBe(shown)
 })
