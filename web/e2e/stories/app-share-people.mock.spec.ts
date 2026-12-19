@@ -20,6 +20,42 @@ test('removing access hides the open settings and stays hidden on back navigatio
   })
 })
 
+test('changing the recipient clears the previous invitation confirmation @mock @story', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-write', 'clipboard-read'])
+  const app = seed.apps.mitsumori
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  const email = 'another@example.test'
+  await dialog.getByLabel('名前やメールアドレスで追加').fill(email)
+  await dialog.getByRole('button', { name: 'このメールアドレスで招待' }).click()
+  const recipient = dialog.getByRole('combobox', { name: '招待文に使うメールアドレス' })
+  await expect(recipient).toHaveText(email)
+  const copy = dialog.getByRole('button', { name: '招待文をコピー' })
+  await copy.click()
+  await expect(dialog.getByText('コピーしました', { exact: true })).toBeVisible()
+  await recipient.click()
+  await page.getByRole('option', { name: 'yamada@example.com' }).click()
+  await expect(copy).toBeVisible({ timeout: 750 })
+  await copy.click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('yamada@example.com')
+})
+
+test('a rejected clipboard write reports failure instead of confirming a copy @mock @story', async ({ page }) => {
+  const app = seed.apps.mitsumori
+  const path = `/${app.groupPath}/${app.slug}`
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new DOMException('Clipboard denied', 'NotAllowedError')) },
+    })
+  })
+  await page.goto(path)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  await dialog.getByRole('button', { name: 'リンクをコピー' }).click()
+  await expect(dialog.getByText('コピーできませんでした', { exact: true })).toBeVisible()
+})
+
 test('share by email, change role, remove, and copy the invitation @mock @story', async ({ page, context, mock, request }, testInfo) => {
   void mock
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])

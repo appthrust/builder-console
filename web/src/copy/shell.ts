@@ -291,6 +291,7 @@ export const shell = {
     breadcrumbs: '現在地',
     copy: 'コピー',
     copied: 'コピーしました',
+    copyFailed: 'コピーできませんでした',
     empty: 'まだありません。',
     confirmTyping: (text: string) => `確認のため「${text}」と入力してください。`,
     configLoadFailed: 'コンソールのプロジェクト設定を読み込めませんでした。ページを再読み込みしてください。',

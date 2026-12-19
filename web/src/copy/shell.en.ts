@@ -287,6 +287,7 @@ export const shellEn: typeof shell = {
     breadcrumbs: 'You are here',
     copy: 'Copy',
     copied: 'Copied',
+    copyFailed: 'Copy failed',
     empty: 'Nothing here yet.',
     confirmTyping: (text: string) => `Type “${text}” to confirm.`,
     configLoadFailed: 'We could not load the console’s project settings. Please reload the page.',

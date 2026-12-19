@@ -34,21 +34,33 @@ export function CopyButton({
   className?: string
   iconOnly?: boolean
 }) {
-  const [copied, setCopied] = useState(false)
+  const [attempt, setAttempt] = useState<{ value: string; result?: 'copied' | 'copyFailed' }>()
+  if (attempt && attempt.value !== value) setAttempt(undefined)
   useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 2000)
+    if (!attempt?.result) return
+    const timer = window.setTimeout(() => setAttempt(undefined), 2000)
     return () => window.clearTimeout(timer)
-  }, [copied])
-  const icon = copied ? <Check className="text-accent" /> : <Copy />
-  const onCopy = () => {
-    void navigator.clipboard.writeText(value).then(() => setCopied(true))
+  }, [attempt])
+  const feedback = attempt?.result ? copy.common[attempt.result] : undefined
+  const icon = attempt?.result === 'copied' ? <Check className="text-accent" /> : <Copy />
+  const onCopy = async () => {
+    const request = { value }
+    setAttempt(request)
+    let result: 'copied' | 'copyFailed'
+    try {
+      await navigator.clipboard.writeText(value)
+      result = 'copied'
+    } catch {
+      result = 'copyFailed'
+    }
+    // A late completion must not confirm a different recipient or a newer attempt.
+    setAttempt((current) => current === request ? { value, result } : current)
   }
   if (iconOnly) {
     return (
       <>
-        <IconButton label={copied ? copy.common.copied : label} tone={tone} size={size} className={className} icon={icon} onClick={onCopy} />
-        <span role="status" className="sr-only">{copied ? copy.common.copied : ''}</span>
+        <IconButton label={feedback ?? label} tone={tone} size={size} className={className} icon={icon} onClick={onCopy} />
+        <span role="status" className="sr-only">{feedback}</span>
       </>
     )
   }
@@ -60,7 +72,7 @@ export function CopyButton({
       icon={icon}
       onClick={onCopy}
     >
-      <span aria-live="polite">{copied ? copy.common.copied : label}</span>
+      <span aria-live="polite">{feedback ?? label}</span>
     </Button>
   )
 }
