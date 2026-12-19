@@ -14,10 +14,19 @@ import { useFeedbackReader } from './use-feedback-reader'
 import { ImproveDialog } from '../improve/entry'
 import { text } from './copy'
 
-const SHOWN = 2
+// The inbox links to feedback from others. Don't let two newer replies by
+// the reader crowd that message out of the two-row preview.
+function previewComments(list: readonly AppComment[], linked: boolean, personId: string) {
+  if (list.length <= 2) return list
+  const [first, second] = list
+  if (linked && first.author.id === personId && second.author.id === personId) {
+    return [first, list.find(comment => comment.author.id !== personId) ?? second]
+  }
+  return [first, second]
+}
 
 /**
- * 「利用者の声」 on a maintainer's 概要 (ux-design §6.7/§6.10, WF-05 ④): the two newest comments, how many were new
+ * 「利用者の声」 on a maintainer's 概要 (ux-design §6.7/§6.10, WF-05 ④): a two-comment preview, how many were new
  * when the page opened, the way to the whole thread, and 「これを AIで直す」 per comment.
  * Keep the arrival count visible after the message is read.
  * `stackId`: the app's stack while it can be improved (no build session running); without it there is no AI entry.
@@ -71,7 +80,7 @@ export function VoicesPanel({ app, projectId, stackId, covered }: { app: Busines
                   <p className="text-sm text-stone-500">{text.maintainer.voicesEmpty}</p>
                 ) : (
                   <ul className="-my-3 divide-y divide-stone-100">
-                    {list.slice(0, SHOWN).map((comment) => {
+                    {previewComments(list, linked, me.person.id).map((comment) => {
                       // A removed person keeps their comment, shown without a name that no longer exists.
                       const author = isUnknownPerson(comment.author) ? undefined : comment.author
                       const authorName = author ? author.displayName : copy.common.unknownPerson

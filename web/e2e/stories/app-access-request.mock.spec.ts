@@ -2,6 +2,37 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('a comment notification still shows feedback behind two replies by the maintainer @mock @story', async ({ page, request }) => {
+  const app = seed.apps.keihi
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const body of ['担当者の追記1', '担当者の追記2']) {
+    const result = await request.post(`/api/console/apps/${app.id}/comments`, { data: { body } })
+    expect(result.ok()).toBe(true)
+  }
+  await page.goto('/')
+  const notification = page.getByRole('link', { name: `${app.name}: コメントを見る` })
+  const panel = page.getByTestId('voices-panel')
+  await page.getByRole('link', { name: `${app.name}: 状況を確認する` }).click()
+  await expect(panel.getByText('担当者の追記1')).toBeVisible()
+  await expect(panel.getByText('担当者の追記2')).toBeVisible()
+  await page.goBack()
+  await expect(notification).toBeVisible()
+  const seen = page.waitForResponse(response => new URL(response.url()).pathname === `/api/console/apps/${app.id}/comments/seen`)
+  await notification.click()
+  const message = panel.getByText(/総務でも使いたいです/)
+  await expect(message).toBeInViewport()
+  expect((await seen).status()).toBe(204)
+  await expect(panel.getByRole('listitem')).toHaveCount(2)
+  await expect(panel.getByText('担当者の追記2')).toBeVisible()
+  await panel.getByRole('link', { name: 'すべて見る' }).click()
+  await expect(page.getByText('担当者の追記1')).toBeVisible()
+  await page.goBack()
+  await expect(message).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('link', { name: `${app.name}: 申請を見る` })).toBeVisible()
+  await expect(notification).toHaveCount(0)
+})
+
 test('a mobile comment link reveals feedback after a cold load and reload @mock @story', async ({ page }) => {
   const app = seed.apps.keihi
   await page.setViewportSize({ width: 320, height: 640 })
