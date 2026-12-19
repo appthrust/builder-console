@@ -51,7 +51,7 @@ type CommentsProps = {
   owners: readonly PersonRef[]
   canDeleteAny: boolean
   heading?: CommentsHeading
-  feedbackRef?: RefCallback<HTMLParagraphElement>
+  feedbackRef?: (createdAt: string) => RefCallback<HTMLParagraphElement> | undefined
 }
 
 /** Anchor of the comments section (the maintainer's 「利用者の声」 links to it on the guide tab). */
@@ -191,7 +191,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading, feedbackRef }: Co
                           {ownerIds.has(comment.author.id) ? <span className="rounded bg-stone-100 px-1.5 py-0.5 text-stone-700">{text.comments.ownerBadge}</span> : null}
                           <time dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}</time>
                         </div>
-                        <p ref={comment === feedback && !deleting ? feedbackRef : undefined} className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
+                        <p ref={comment === feedback && !deleting ? feedbackRef?.(comment.createdAt) : undefined} className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
                       </div>
                       {canDeleteComment(comment, me.person.id, canDeleteAny) ? (
                         <DropdownMenu>

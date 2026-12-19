@@ -85,7 +85,7 @@ export function VoicesPanel({ app, projectId, stackId, covered }: { app: Busines
                                 {ownerIds.has(comment.author.id) ? <span className="rounded bg-stone-100 px-1.5 py-0.5 text-stone-700">{text.comments.ownerBadge}</span> : null}
                                 <time dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}</time>
                               </p>
-                              <p ref={comment === feedback ? feedbackRef : undefined} className="mt-1 line-clamp-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
+                              <p ref={comment === feedback ? feedbackRef?.(comment.createdAt) : undefined} className="mt-1 line-clamp-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
                             </div>
                           </div>
                           {stackId && allowed ? (

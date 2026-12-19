@@ -76,7 +76,7 @@ test('only the viewer’s comments make no seen request', async () => {
   expect(writes).toHaveLength(0)
 })
 
-test('unread feedback waits for another author’s comment and marks seen exactly once', async () => {
+test('each new feedback event waits for its matching visible comment and is acknowledged once', async () => {
   const Observer = window.IntersectionObserver
   let reveal: (() => void) | undefined
   window.IntersectionObserver = class extends Observer {
@@ -102,4 +102,23 @@ test('unread feedback waits for another author’s comment and marks seen exactl
   await settle()
   expect(writes).toHaveLength(1)
   expect(container.querySelector('[data-testid="voices-new"]')).not.toBeNull()
+
+  const since = '2026-10-10T10:00:00.000Z'
+  const key = commentsQuery(APP_ID).queryKey
+  const first = client.getQueryData<AppComment[]>(key)![0]
+  await act(async () => {
+    client.setQueryData(consoleKeys.inbox, [{ kind: 'feedback', app: { id: APP_ID }, count: 1, since }])
+  })
+  await settle()
+  await act(async () => { reveal?.() })
+  await settle()
+  expect(writes).toHaveLength(1)
+  await act(async () => {
+    client.setQueryData(key, [{ ...first, id: 'next', createdAt: since, body: '続報です' }, first])
+  })
+  await settle()
+  expect(container.textContent).toContain('続報です')
+  await act(async () => { reveal?.(); reveal?.() })
+  await settle()
+  expect(writes).toHaveLength(2)
 })
