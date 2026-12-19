@@ -223,9 +223,12 @@ export const CollapsibleTrigger = RCollapsible.Trigger
 export const CollapsibleContent = RCollapsible.Content
 
 /** The single 「詳しい人向け」 fold (ux-design §6-2): technical words live only inside it. */
-export function Disclosure({ title, defaultOpen = false, children }: { title: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+export function Disclosure({ title, children, ...control }: {
+  title: ReactNode
+  children: ReactNode
+} & Pick<ComponentProps<typeof RCollapsible.Root>, 'open' | 'defaultOpen' | 'onOpenChange'>) {
   return (
-    <RCollapsible.Root defaultOpen={defaultOpen} className="group/disclosure rounded-lg border border-stone-200 bg-white">
+    <RCollapsible.Root {...control} className="group/disclosure rounded-lg border border-stone-200 bg-white">
       <RCollapsible.Trigger className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left text-sm font-medium text-stone-700 hover:bg-stone-50">
         <ChevronRight aria-hidden className="size-4 text-stone-400 transition-transform group-data-[state=open]/disclosure:rotate-90" />
         {title}

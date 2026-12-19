@@ -1,6 +1,33 @@
 import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 test.describe('Directory cutover @directory', () => {
+  test('member lists keep independent sorting and disclosure on Back and reload @mock @story', async ({ page }) => {
+    const team = seed.groups.teamA
+    await page.goto(`/${team.path}`)
+    const tabs = page.getByRole('navigation', { name: 'グループのページ' })
+    await tabs.getByRole('link', { name: 'メンバー' }).click()
+    const direct = page.getByRole('table', { name: 'メンバー', exact: true })
+    const inherited = page.getByRole('table', { name: /^上位グループ/ })
+    const toggle = page.getByRole('button', { name: /^上位グループ/ })
+    await direct.getByRole('button', { name: 'メールアドレス' }).click()
+    await toggle.click()
+    await inherited.getByRole('button', { name: '継承元' }).click()
+    await tabs.getByRole('link', { name: 'アプリ' }).click()
+    await page.goBack()
+    await expect(direct.getByRole('row').nth(1)).toContainText('鈴木 一郎')
+    await expect(inherited.getByRole('columnheader', { name: '継承元' })).toHaveAttribute('aria-sort', 'ascending')
+    await page.reload()
+    await expect(direct.getByRole('columnheader', { name: 'メールアドレス' })).toHaveAttribute('aria-sort', 'ascending')
+    await expect(inherited.getByText('佐藤 花子')).toBeVisible()
+    await toggle.click()
+    await page.reload()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await toggle.click()
+    await expect(inherited.getByRole('columnheader', { name: '継承元' })).toHaveAttribute('aria-sort', 'ascending')
+    await page.goBack()
+    await expect(page).toHaveURL(`/${team.path}`)
+  })
+
   test('groups and members are read-only with links into the Directory; profiles redirect there @mock @story', async ({ page, mock }) => {
     void mock
     const main = page.getByRole('main')

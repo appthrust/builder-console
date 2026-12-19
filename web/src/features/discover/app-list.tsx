@@ -3,14 +3,11 @@
 // platform read-model load) and passes it down as `lookup`.
 import {
   createColumnHelper,
-  functionalUpdate,
   getCoreRowModel,
   getSortedRowModel,
   useReactTable,
-  type SortingState,
 } from '@tanstack/react-table'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { BusinessApp } from '../../model/contracts/console'
 import type { AppView } from '../../model/app'
@@ -19,7 +16,7 @@ import { pendingAccessRequestsQuery } from '../../api/queries/console'
 import { copy, relativeTime } from '../../copy'
 import { paths } from '../../routes/paths'
 import { locale } from '../../shell/language'
-import { useShell } from '../../shell/use-shell'
+import { useListSorting } from './list-history'
 import { AppIcon, Button, ConfirmDialog, CopyButton, DataTable, HrefLink, Notice, OpenLink, Skeleton, StatusPill } from '../../ui'
 import { useDiscardDraft } from '../app/mutations'
 import { PendingBadge } from '../app/pending-badge'
@@ -139,14 +136,6 @@ export function StatusLoadNotice({ lookup }: { lookup: AppViews }) {
 
 const STATUS_ORDER = { failed: 0, unfinished: 1, deploying: 2, live: 3, unknown: 4 } as const
 const column = createColumnHelper<BusinessApp>()
-// TanStack memoizes the sorted row model by the sorting array's identity.
-const UNSORTED: SortingState = []
-
-declare module '@tanstack/react-router' {
-  interface HistoryState {
-    appListSort?: { projectId: string; personId: string; sorting: SortingState }
-  }
-}
 
 /**
  * Sortable app table (名前 / 状態 / 担当者 / グループ / 更新). Rows link to the
@@ -169,10 +158,7 @@ export function AppTable({
   emptyState?: ReactNode
   pendingCounts?: ReadonlyMap<string, number>
 }) {
-  const { me } = useShell()
-  const navigate = useNavigate()
-  const saved = useLocation({ select: location => location.state.appListSort })
-  const sorting = saved?.projectId === me.projectId && saved.personId === me.person.id ? saved.sorting : UNSORTED
+  const { sorting, onSortingChange } = useListSorting('apps')
   const columns = useMemo(() => {
     const labels = copy.appList.columns
     return [
@@ -253,14 +239,7 @@ export function AppTable({
     data: apps,
     columns,
     state: { sorting },
-    onSortingChange: update => {
-      const next = functionalUpdate(update, sorting)
-      const appListSort = next.length ? { projectId: me.projectId, personId: me.person.id, sorting: next } : undefined
-      void navigate({
-        replace: true, resetScroll: false, search: true, hash: true,
-        state: previous => ({ ...previous, appListSort }),
-      })
-    },
+    onSortingChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getRowId: (app) => app.id,

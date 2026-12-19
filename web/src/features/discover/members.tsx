@@ -4,10 +4,9 @@ import {
   getCoreRowModel,
   getSortedRowModel,
   useReactTable,
-  type SortingState,
 } from '@tanstack/react-table'
 import { Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { type Group } from '../../model/contracts/console'
 import { type Membership } from '../../model/contracts/console'
 import { knownValue } from '../../model/contracts/build'
@@ -17,6 +16,7 @@ import { locale } from '../../shell/language'
 import { useShell } from '../../shell/use-shell'
 import { Avatar, DataTable, Disclosure, EmptyState, LoadFailed, Skeleton } from '../../ui'
 import { text } from './copy'
+import { useListHistory, useListSorting } from './list-history'
 import { StaleNotice } from '../app/notices'
 
 const column = createColumnHelper<Membership>()
@@ -38,6 +38,7 @@ export function splitMembers(members: Membership[]): { direct: Membership[]; inh
  */
 export function GroupMembers({ group }: { group: Group }) {
   const members = useQuery(membersQuery(group.id))
+  const { view, update } = useListHistory()
   const { direct, inherited } = useMemo(() => splitMembers(members.data ?? []), [members.data])
 
   return (
@@ -56,7 +57,8 @@ export function GroupMembers({ group }: { group: Group }) {
           {members.isRefetchError ? <StaleNotice updatedAt={members.dataUpdatedAt} refetching={members.isFetching} onRetry={() => void members.refetch()} /> : null}
           <MemberTable members={direct} caption={copy.members.title} />
           {inherited.length > 0 ? (
-            <Disclosure title={copy.members.inheritedTitle(inherited.length)}>
+            <Disclosure title={copy.members.inheritedTitle(inherited.length)}
+              open={view?.inheritedOpen ?? false} onOpenChange={inheritedOpen => update({ inheritedOpen })}>
               <MemberTable members={inherited} caption={copy.members.inheritedTitle(inherited.length)} showSource />
             </Disclosure>
           ) : null}
@@ -70,7 +72,7 @@ export function GroupMembers({ group }: { group: Group }) {
 /** One sortable member table; `showSource` adds the group each inherited member comes from. */
 function MemberTable({ members, caption, showSource = false }: { members: Membership[]; caption: string; showSource?: boolean }) {
   const { me, groups } = useShell()
-  const [sorting, setSorting] = useState<SortingState>([])
+  const { sorting, onSortingChange } = useListSorting(showSource ? 'inherited' : 'direct')
 
   const columns = useMemo(() => {
     const base = [
@@ -128,7 +130,7 @@ function MemberTable({ members, caption, showSource = false }: { members: Member
     data: members,
     columns,
     state: { sorting },
-    onSortingChange: setSorting,
+    onSortingChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getRowId: (membership) => `${membership.person.id}-${membership.inheritedFrom ?? 'direct'}`,
