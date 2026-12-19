@@ -35,6 +35,8 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, useAppReadBack(app.id))
   const latest = useMemo(() => valuesOf(app), [app])
   const [base, setBase] = useState(latest)
+  const [lastSave, setLastSave] = useState<GeneralValues>()
+  if (lastSave && fields.some(key => latest[key] !== lastSave[key])) setLastSave(undefined)
   const form = useForm({
     defaultValues: base,
     validators: { onChange: schema },
@@ -50,6 +52,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
         { onSuccess: (updated) => {
           const saved = valuesOf(updated)
           setBase(saved)
+          setLastSave(saved)
           formApi.reset(saved)
         } }
       )
@@ -74,7 +77,10 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
     <SettingsCard id="name" title={copy.app.settings.general} lead={text.settings.generalLead}>
       <form
         noValidate
-        onChangeCapture={(event) => { if (event.target instanceof HTMLElement) lastEdited.current = event.target }}
+        onChangeCapture={(event) => {
+          if (event.target instanceof HTMLElement) lastEdited.current = event.target
+          if (lastSave) setLastSave(undefined)
+        }}
         onSubmit={(event) => {
           event.preventDefault()
           void form.handleSubmit()
@@ -163,7 +169,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
           )}
           <form.Subscribe selector={(state) => state.canSubmit}>
             {(canSubmit) => (
-              <SaveRow pending={mutation.isPending} disabled={!canEdit || !dirty || conflict || !canSubmit || confirmation.unconfirmed} saved={mutation.isSuccess && !dirty} />
+              <SaveRow pending={mutation.isPending} disabled={!canEdit || !dirty || conflict || !canSubmit || confirmation.unconfirmed} saved={!!lastSave && !dirty} />
             )}
           </form.Subscribe>
           {confirmation.unconfirmed ? (

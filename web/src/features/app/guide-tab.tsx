@@ -40,12 +40,14 @@ const schema = z.object({
 
 export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppView; canEdit: boolean }) {
   const [editing, setEditing] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<Pick<BusinessApp, 'guide' | 'capabilities'>>()
+  if (saved && (saved.guide !== app.guide || saved.capabilities.length !== app.capabilities.length ||
+    saved.capabilities.some((item, index) => item !== app.capabilities[index]))) setSaved(undefined)
   const updatedAt = relativeTime(app.updatedAt)
   const owner = app.owners.find((person): person is Person => !isUnknownPerson(person))?.displayName
   const guideEmpty = canEdit ? text.app.guideEmptyOwner : owner ? text.app.guideEmptyViewer(owner) : text.app.guideEmpty
   const beginEditing = () => {
-    setSaved(false)
+    setSaved(undefined)
     setEditing(true)
   }
 
@@ -58,9 +60,9 @@ export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppVi
         />
         <CardBody className="space-y-6">
           {editing && canEdit ? (
-            <GuideEditor app={app} onCancel={() => setEditing(false)} onSaved={() => {
+            <GuideEditor app={app} onCancel={() => setEditing(false)} onSaved={({ guide, capabilities }) => {
               setEditing(false)
-              setSaved(true)
+              setSaved({ guide, capabilities })
             }} />
           ) : (
             <>
@@ -89,7 +91,7 @@ export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppVi
   )
 }
 
-function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: () => void; onSaved: () => void }) {
+function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: () => void; onSaved: (updated: BusinessApp) => void }) {
   const id = useId()
   const mutation = useSaveGuide(app.id)
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, useAppReadBack(app.id))
@@ -108,7 +110,7 @@ function GuideEditor({ app, onCancel, onSaved }: { app: BusinessApp; onCancel: (
         },
         { onSuccess: (updated) => {
           formApi.reset({ guide: updated.guide, capabilities: updated.capabilities.join('\n') })
-          onSaved()
+          onSaved(updated)
         } }
       )
     },

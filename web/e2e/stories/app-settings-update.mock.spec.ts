@@ -1,5 +1,35 @@
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
+test('local save notices do not survive re-editing or another editor’s changes @mock @story', async ({ page, request }) => {
+  const app = seed.apps.mitsumori
+  const path = `/api/console/apps/${app.id}`
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings#name`)
+  const general = page.getByRole('region', { name: '名前と説明', exact: true })
+  const description = general.getByLabel('説明', { exact: true })
+  const save = general.getByRole('button', { name: '保存', exact: true })
+  const notice = page.getByText('保存しました。', { exact: true })
+  await description.fill('自分の説明')
+  await save.click()
+  await expect(notice).toBeVisible()
+  await description.fill('一時変更')
+  await description.fill('自分の説明')
+  await expect(notice).toHaveCount(0)
+  await description.fill('次の説明')
+  await save.click()
+  await expect(notice).toBeVisible()
+  expect((await request.patch(path, { data: { description: '別の人の説明' } })).ok()).toBe(true)
+  await expect(description).toHaveValue('別の人の説明', { timeout: 10_000 })
+  await expect(notice).toHaveCount(0)
+  await page.getByRole('link', { name: 'つかいかた', exact: true }).click()
+  await page.getByRole('button', { name: '編集', exact: true }).click()
+  await page.getByRole('textbox', { name: 'つかいかた', exact: true }).fill('自分の本文')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(notice).toBeVisible()
+  expect((await request.patch(path, { data: { capabilities: ['新しい機能'] } })).ok()).toBe(true)
+  await expect(page.getByText('新しい機能', { exact: true })).toBeVisible({ timeout: 10_000 })
+  await expect(notice).toHaveCount(0)
+})
+
 test('proposal scope follows the saved audience without reviving another save notice @mock @story', async ({ page, request, mock }) => {
   const app = seed.apps.mitsumori
   await page.goto(`/${app.groupPath}/${app.slug}/-/settings#contribution`)
