@@ -4,6 +4,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { accessRequests, accessUsers, audiencePolicy, invitations, myAccessRequest, platformStatus, type AppRef } from '../application-iam'
 import type { Page } from '../../model/application-iam'
+import { isOneOf } from '../../model/contracts/build'
 import { POLL_INTERVAL_MS } from './shared'
 
 export const iamKeys = {
@@ -43,7 +44,11 @@ export const invitationsQuery = (ref: AppRef) => infiniteQueryOptions({
   queryFn: ({ pageParam }) => invitations(ref, pageParam), getNextPageParam: nextCursor,
 })
 
-/** The person's own request for a target; never polled into a write. */
+/** Follow an outstanding decision without polling the editable request form. */
 export const myAccessRequestQuery = (target: string, personId: string) => queryOptions({
-  queryKey: iamKeys.mine(target, personId), queryFn: () => myAccessRequest(target), refetchInterval: false, refetchOnWindowFocus: 'always',
+  queryKey: iamKeys.mine(target, personId), queryFn: () => myAccessRequest(target), refetchOnWindowFocus: 'always',
+  refetchInterval: (query) => {
+    const answer = query.state.data
+    return answer?.exists && isOneOf(answer.state, 'pending', 'applying') ? pollUntilRefused(query) : false
+  },
 })

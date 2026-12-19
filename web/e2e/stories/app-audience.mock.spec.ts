@@ -417,6 +417,42 @@ test('a frozen app offers neither legacy nor Platform writes while it moves @moc
   await expect(dialog.getByRole('button', { name: /承認/ })).toHaveCount(0)
 })
 
+test('an open request follows the owner decision without a reload or another write @mock @story', async ({ page, mock }) => {
+  await governByPlatform(mock)
+  await mock.console('caller', { personId: 'p-tanaka' })
+  const path = '/api/v1/application-access-requests'
+  const writes: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith(path)) writes.push(request.method())
+  })
+  await page.goto(`/-/request-access/${app.slug}?reason=not_visible`)
+  await expect(page.getByRole('button', { name: 'リクエストを取り下げる' })).toBeVisible()
+  const target = `https://${app.slug}.${new URL(page.url()).hostname}/`
+  await page.route(url => url.pathname === path && url.searchParams.has('target'), route =>
+    route.fulfill({ json: { exists: true, state: 'granted', returnUrl: target } }))
+  await expect(page.getByRole('link', { name: 'アプリを開く' })).toHaveAttribute('href', target, { timeout: 10_000 })
+  await expect(page.getByRole('button', { name: 'リクエストを取り下げる' })).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
+test('a conflicting withdrawal reads back a declined decision and allows reapplication @mock @story', async ({ page, mock }) => {
+  await governByPlatform(mock)
+  await mock.console('caller', { personId: 'p-tanaka' })
+  const path = '/api/v1/application-access-requests'
+  await page.goto(`/-/request-access/${app.slug}?reason=not_visible`)
+  await page.route(`**${path}/*/withdraw`, async route => {
+    await page.route(url => url.pathname === path && url.searchParams.has('target'), read =>
+      read.fulfill({ json: { exists: true, state: 'declined' } }))
+    await route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'the request is no longer pending' } } })
+  })
+  await withExpectedFailures([{ method: 'POST', path: `${path}/{id}/withdraw`, status: 409, count: 1, reason: 'the owner decided first' }], async () => {
+    await page.getByRole('button', { name: 'リクエストを取り下げる' }).click()
+    await expect(page.getByRole('heading', { name: '承認されませんでした' })).toBeVisible({ timeout: 3_000 })
+  })
+  await expect(page.getByRole('button', { name: 'もう一度リクエスト' })).toBeEnabled()
+  await expect(page.getByText('the request is no longer pending')).toHaveCount(0)
+})
+
 test('a withdrawal by another client allows a new request without reloading @mock @story', async ({ page, mock, request }) => {
   await governByPlatform(mock)
   await mock.console('caller', { personId: 'p-kobayashi' })

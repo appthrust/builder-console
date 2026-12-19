@@ -53,6 +53,12 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
     onSettled: (_data, error, id) => keys.current.settle(`withdraw:${id}`, error ?? undefined),
     throwOnError: isAccessDenied,
     onSuccess: settle,
+    onError: async (error) => {
+      // The owner may have decided the request since the last read.
+      if (platformStatus(error) !== 409) return
+      await queryClient.invalidateQueries({ queryKey: key, exact: true })
+      withdraw.reset()
+    },
   })
   const confirmation = useWriteConfirmation([submit.error, withdraw.error], () => { submit.reset(); withdraw.reset() }, () => mine.refetch())
   const answer = mine.data
