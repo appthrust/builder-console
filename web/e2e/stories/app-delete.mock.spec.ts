@@ -2,6 +2,24 @@ import type { Route } from '@playwright/test'
 import { test, expect, seed, captureWrite, withExpectedFailures } from '../support/fixtures'
 
 test.describe('App delete @app', () => {
+  test('renaming an app and restoring its name never restores deletion consent @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    await page.getByRole('region', { name: '危険な操作' }).getByRole('button', { name: '削除する', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const confirm = dialog.getByRole('button', { name: '完全に削除する' })
+    await dialog.getByRole('textbox').fill(app.name)
+    await expect(confirm).toBeEnabled()
+    for (const displayName of ['新しい見積', app.name]) {
+      expect((await request.patch(`/api/console/apps/${app.id}`, { data: { displayName } })).ok()).toBe(true)
+      await expect(dialog.getByRole('heading')).toContainText(`「${displayName}」`, { timeout: 10_000 })
+      await expect(dialog.getByRole('textbox')).toHaveValue('')
+      await expect(confirm).toBeDisabled()
+    }
+    await dialog.getByRole('textbox').fill(app.name)
+    await expect(confirm).toBeEnabled()
+  })
+
   test('Back closes a typed deletion confirmation and Forward requires a new name @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`

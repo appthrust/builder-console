@@ -112,6 +112,7 @@ function StackDeleteDialog({ projectId, app, view, sourceRepository, open, onOpe
   if (!open || view.unreadableStack || view.unreadableBuild) return null
   return (
     <ConfirmDialog
+      key={app.displayName}
       open
       onOpenChange={(next) => {
         if (!next && !confirmation.unconfirmed) mutation.reset()

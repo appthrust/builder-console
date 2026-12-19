@@ -82,8 +82,10 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
-  // The name is typed for one plan: a new plan (another fingerprint) starts empty, never implicitly confirmed.
-  const [typed, setTyped] = useState({ fingerprint: '', value: '' })
+  // A name is confirmed for one plan and one display name. Forget it even
+  // when another editor later restores the original name.
+  const [typed, setTyped] = useState<{ fingerprint: string; name: string; value: string }>()
+  if (typed && (typed.name !== app.displayName || typed.fingerprint !== preview.data?.fingerprint)) setTyped(undefined)
   const close = (next: boolean) => {
     if (next || retirement.busy) return
     onClose()
@@ -127,13 +129,13 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
     )
   } else {
     const plan = stackId && !preview.error ? preview.data : undefined
-    const value = plan && typed.fingerprint === plan.fingerprint ? typed.value : ''
+    const value = typed?.value ?? ''
     // Blocked or unproven evidence never takes a name: an unverified database stops the plan even when no blocker says so.
     const confirmable = !!plan && retirable(plan)
     const ready = confirmable && value.trim() === app.displayName
     const confirm = () => {
       if (!plan || !ready || !stackId) return
-      setTyped({ fingerprint: '', value: '' })
+      setTyped(undefined)
       retirement.confirm(plan, stackId)
     }
     const fresh = !stackId ? (
@@ -145,7 +147,7 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
     ) : plan ? (
       <div className="space-y-4">
         {retirement.unstorable ? <Notice tone="error" title={retireText.unstorable.title}>{retireText.unstorable.body}</Notice> : null}
-        <PreviewBody app={app} plan={plan} value={value} onChange={(next) => setTyped({ fingerprint: plan.fingerprint, value: next })} onEnter={confirm} />
+        <PreviewBody app={app} plan={plan} value={value} onChange={(next) => setTyped({ fingerprint: plan.fingerprint, name: app.displayName, value: next })} onEnter={confirm} />
       </div>
     ) : null
     // Nothing is resent for a called-off retirement: the user reads the fresh plan and types the name again.

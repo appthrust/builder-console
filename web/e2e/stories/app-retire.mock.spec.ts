@@ -127,6 +127,23 @@ async function expectGone(page: Page, app: RetirableApp, request: APIRequestCont
 }
 
 test.describe('App retire @app', () => {
+  test('changing the display name invalidates typed consent even with the same retirement plan @mock @story', async ({ page, request }) => {
+    const app = await createRetirableApp(page, request)
+    const { dialog } = await openRetireDialog(page, app)
+    const retirements = watch(page, 'POST', app.retirements)
+    await typeName(page).fill(appName)
+    await expect(confirmButton(page)).toBeEnabled()
+    for (const displayName of ['在庫管理・改訂', appName]) {
+      expect((await request.patch(`/api/console/apps/${app.id}`, { data: { displayName } })).ok()).toBe(true)
+      const current = page.getByRole('dialog', { name: `「${displayName}」を削除しますか？` })
+      await expect(current).toBeVisible({ timeout: 10_000 })
+      await expect(current.getByRole('textbox')).toHaveValue('')
+      await expect(confirmButton(page)).toBeDisabled()
+    }
+    await expect(dialog).toBeVisible()
+    expect(retirements).toEqual([])
+  })
+
   test('previews what goes and what stays, retires the app with one confirmed request, and shows what was kept @mock @story', async ({ page, mock, request }, testInfo) => {
     test.setTimeout(90_000)
     void mock
