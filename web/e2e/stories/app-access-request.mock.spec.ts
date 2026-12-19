@@ -2,6 +2,19 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('switching people clears the unsent request and reads the new person’s status @mock @story', async ({ page, mock }) => {
+  await mock.console('caller', { personId: 'p-kobayashi' })
+  await page.goto('/-/request-access/keihi?reason=not_visible')
+  const message = page.getByRole('textbox', { name: /メッセージ/ })
+  await message.fill('本人だけの下書き')
+  await mock.console('caller', { personId: 'p-tanaka' })
+  await expect(page.getByText(/tanaka@example.com/)).toBeVisible({ timeout: 12_000 })
+  await expect(message).toHaveValue('')
+  await mock.console('caller', { personId: 'p-suzuki' })
+  await expect(page.getByRole('heading', { name: 'リクエストを送りました' })).toBeVisible({ timeout: 12_000 })
+  await expect(message).toHaveCount(0)
+})
+
 test('an owner approves a request as a viewer and pending badges disappear @mock @story', async ({ page, mock }, testInfo) => {
   const app = seed.apps.keihi
   await mock.console('caller', { personId: seed.me.id })

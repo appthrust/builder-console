@@ -22,7 +22,8 @@ function answerOf(request: AudienceRequest): MyAudienceRequest {
   return state ? { exists: true, state: { kind: 'known', value: state }, id: request.id } : { exists: true, state: { kind: 'unknown' }, id: request.id }
 }
 
-export function PlatformRequest({ appName, target, mine, dashboardUrl }: {
+export function PlatformRequest({ appName, target, mine, dashboardUrl, personId }: {
+  personId: string
   appName: string
   target: string
   mine: UseQueryResult<MyAudienceRequest>
@@ -32,7 +33,7 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl }: {
   const queryClient = useQueryClient()
   const [message, setMessage] = useState('')
   const keys = useRef(new IntentKeys())
-  const key = iamKeys.mine(target)
+  const key = iamKeys.mine(target, personId)
   const settle = async (request: AudienceRequest) => {
     // A read that started before the write must not land over its answer.
     await queryClient.cancelQueries({ queryKey: key, exact: true })

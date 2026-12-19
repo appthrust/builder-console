@@ -32,7 +32,7 @@ export function RequestAccessPage({ appName, reason }: { appName: string; reason
   const unknownApp = appName === '_' || stateFromReason(reason) === 'unknown_app'
   const target = unknownApp ? undefined : appOrigin(appName, window.location.hostname)
   const platform = useQuery({
-    ...platformMineQuery(target ?? ''),
+    ...platformMineQuery(target ?? '', me.person.id),
     enabled: target !== undefined,
     // A route this Platform does not serve (404) or that refuses the console's path (403) is an answer.
     retry: (failureCount, error) => failureCount < 2 && (platformStatus(error) ?? 500) >= 500,
@@ -42,9 +42,9 @@ export function RequestAccessPage({ appName, reason }: { appName: string; reason
   const status = platform.data === undefined && platform.isError ? platformStatus(platform.error) : undefined
   let content
   if (target === undefined || (platform.data !== undefined && myRequestView(platform.data, target).kind === 'none') || status === 404) {
-    content = <LegacyRequest appName={appName} unknownApp={unknownApp} />
+    content = <LegacyRequest key={me.person.id} personId={me.person.id} appName={appName} unknownApp={unknownApp} />
   } else if (platform.data !== undefined) {
-    content = <PlatformRequest appName={appName} target={target} mine={platform} dashboardUrl={dashboard} />
+    content = <PlatformRequest key={me.person.id} personId={me.person.id} appName={appName} target={target} mine={platform} dashboardUrl={dashboard} />
   } else if (platform.isError) {
     content = <PlatformUnreachable refused={status === 403} dashboardUrl={dashboard} retrying={platform.isFetching} onRetry={() => void platform.refetch()} />
   } else {
@@ -87,11 +87,11 @@ function PlatformUnreachable({ refused, dashboardUrl, retrying, onRetry }: { ref
 }
 
 /** The console's own request flow, for apps whose users the console still governs. */
-function LegacyRequest({ appName, unknownApp }: { appName: string; unknownApp: boolean }) {
+function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unknownApp: boolean; personId: string }) {
   const queryClient = useQueryClient()
   const [message, setMessage] = useState('')
   const mine = useQuery({
-    ...myAccessRequestQuery(appName),
+    ...myAccessRequestQuery(appName, personId),
     enabled: !unknownApp,
     throwOnError: (error) => isConsoleError(error) && error.status === 401,
   })
@@ -99,7 +99,7 @@ function LegacyRequest({ appName, unknownApp }: { appName: string; unknownApp: b
     mutationFn: () => createAccessRequest({ appName, message }),
     throwOnError: (error) => isConsoleError(error) && error.status === 401,
     onSuccess: async (result) => {
-      const key = consoleKeys.accessRequestMine(appName)
+      const key = consoleKeys.accessRequestMine(appName, personId)
       // A read that started before the request must not land over its answer; an answer of a kind this console does not know is only read back.
       await queryClient.cancelQueries({ queryKey: key, exact: true })
       if (result.kind === 'supported') {
@@ -114,7 +114,7 @@ function LegacyRequest({ appName, unknownApp }: { appName: string; unknownApp: b
     },
   })
   // A request whose answer could not be read may have been sent: read the state back before offering it again (the message stays).
-  const confirmation = useWriteConfirmation([create.error], create.reset, () => queryClient.refetchQueries({ queryKey: consoleKeys.accessRequestMine(appName), exact: true }))
+  const confirmation = useWriteConfirmation([create.error], create.reset, () => queryClient.refetchQueries({ queryKey: consoleKeys.accessRequestMine(appName, personId), exact: true }))
   const request = mine.data?.exists ? mine.data : undefined
   const notFound = unknownApp || mine.data?.exists === false || isConsoleError(create.error, 'not_found')
   // A state this console does not know is neither granted nor open for a new request.

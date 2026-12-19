@@ -64,7 +64,7 @@ export const consoleKeys = {
   person: (personId: string) => ['console', 'directory', 'people', personId] as const,
   people: (ids: readonly string[]) => ['console', 'directory', 'people', 'ids', ids] as const,
   peopleSearch: (query: string) => ['console', 'directory', 'people', 'search', query] as const,
-  accessRequestMine: (appName: string) => ['console', 'access-requests', 'mine', appName] as const,
+  accessRequestMine: (appName: string, personId: string) => ['console', 'access-requests', 'mine', appName, personId] as const,
   accessRequestsPending: ['console', 'access-requests', 'pending'] as const,
   accessRequestsOfApp: (appId: string) => ['console', 'access-requests', 'app', appId] as const,
   resolve: (path: string) => ['console', 'resolve', path] as const,
@@ -174,8 +174,8 @@ export async function peopleByIds(ids: readonly string[]): Promise<Person[]> {
 export const peopleQuery = (ids: readonly string[]) =>
   queryOptions({ queryKey: consoleKeys.people(ids), queryFn: () => peopleByIds(ids) })
 
-export const myAccessRequestQuery = (appName: string) =>
-  queryOptions({ queryKey: consoleKeys.accessRequestMine(appName), queryFn: () => apiGateway.console(myAccessRequestContract, appName) })
+export const myAccessRequestQuery = (appName: string, personId: string) =>
+  queryOptions({ queryKey: consoleKeys.accessRequestMine(appName, personId), queryFn: () => apiGateway.console(myAccessRequestContract, appName) })
 
 export const pendingAccessRequestsQuery = queryOptions({
   queryKey: consoleKeys.accessRequestsPending,

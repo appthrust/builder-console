@@ -12,7 +12,7 @@ export const iamKeys = {
   users: (ref: AppRef) => [...iamKeys.app(ref), 'users'] as const,
   requests: (ref: AppRef) => [...iamKeys.app(ref), 'requests'] as const,
   invitations: (ref: AppRef) => [...iamKeys.app(ref), 'invitations'] as const,
-  mine: (target: string) => ['application-iam', 'mine', target] as const,
+  mine: (target: string, personId: string) => ['application-iam', 'mine', target, personId] as const,
 }
 
 const nextCursor = <T>(page: Page<T>) => page.nextCursor
@@ -44,4 +44,6 @@ export const invitationsQuery = (ref: AppRef) => infiniteQueryOptions({
 })
 
 /** The person's own request for a target; never polled into a write. */
-export const myAccessRequestQuery = (target: string) => queryOptions({ queryKey: iamKeys.mine(target), queryFn: () => myAccessRequest(target), refetchInterval: false })
+export const myAccessRequestQuery = (target: string, personId: string) => queryOptions({
+  queryKey: iamKeys.mine(target, personId), queryFn: () => myAccessRequest(target), refetchInterval: false,
+})
