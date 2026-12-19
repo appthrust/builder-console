@@ -1,6 +1,35 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('comment deletion returns to an available menu or the unsent reply @mock @story', async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto(`/${app.groupPath}/${app.slug}?as=user#comments`)
+    const composer = page.getByRole('textbox', { name: 'コメントの本文' })
+    const menu = (body: string) => page.getByRole('listitem').filter({ hasText: body }).getByRole('button', { name: 'コメントの操作' })
+    for (const body of ['先の投稿', '次の投稿', '最後の投稿']) {
+      await composer.fill(body)
+      await page.getByRole('button', { name: '送る', exact: true }).click()
+      await expect(menu(body)).toBeVisible()
+    }
+    await composer.fill('下書きを残す')
+    const decide = async (body: string, action: string) => {
+      await menu(body).click()
+      await page.getByRole('menuitem', { name: '削除', exact: true }).click()
+      await page.getByRole('dialog').getByRole('button', { name: action, exact: true }).click()
+    }
+    await decide('次の投稿', 'キャンセル')
+    await expect(menu('次の投稿')).toBeFocused()
+    await decide('次の投稿', '削除')
+    await expect(menu('先の投稿')).toBeFocused()
+    await decide('先の投稿', '削除')
+    await expect(menu('最後の投稿')).toBeFocused()
+    await decide('最後の投稿', '削除')
+    await expect(composer).toBeFocused()
+    await expect(composer).toHaveValue('下書きを残す')
+  })
+
   test('mobile comment entry resumes in view and supports consecutive keyboard posts @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.setViewportSize({ width: 375, height: 667 })

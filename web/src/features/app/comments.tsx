@@ -73,13 +73,33 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
   const id = useId()
   const input = commentInput(body)
   const composer = useRef<HTMLTextAreaElement>(null)
+  const thread = useRef<HTMLUListElement>(null)
+  const menuIndex = useRef(-1)
+  const returnFocus = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!deletingId && menuIndex.current < 0) return
+    const menus = thread.current?.querySelectorAll<HTMLButtonElement>('button[data-comment-menu]')
+    if (deletingId) {
+      const index = menus ? Array.from(menus).findIndex(button => button.dataset.commentMenu === deletingId) : -1
+      menuIndex.current = index
+      returnFocus.current = menus?.[index] ?? composer.current
+    } else {
+      // Cancellation keeps the original trigger. After removal the next
+      // available menu occupies its place, or the preceding one at the end.
+      if (!returnFocus.current?.isConnected) {
+        returnFocus.current = menus?.[Math.min(menuIndex.current, menus.length - 1)] ?? composer.current
+      }
+      menuIndex.current = -1
+    }
+  }, [deletingId])
+  const send = useRef<HTMLButtonElement>(null)
   const resumeAfterPost = useRef(false)
   useUnsavedChangesGuard(input.body.length > 0, text.comments.unsent, composer)
   useLayoutEffect(() => {
     if (resumeAfterPost.current && !post.isPending) {
       resumeAfterPost.current = false
-      // The disabled Send button loses focus. Don't interrupt a new task.
-      if (document.activeElement === document.body) composer.current?.focus()
+      // A fast response can arrive before the disabled button loses focus.
+      if (document.activeElement === document.body || document.activeElement === send.current) composer.current?.focus()
     }
     if (focused) composer.current?.scrollIntoView({ block: 'nearest' })
   }, [focused, post.isPending, body === ''])
@@ -126,7 +146,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
               </p>
             ) : null}
           </div>
-          <Button type="submit" tone="primary" loading={post.isPending} disabled={!input.canSend}>{text.comments.send}</Button>
+          <Button ref={send} type="submit" tone="primary" loading={post.isPending} disabled={!input.canSend}>{text.comments.send}</Button>
         </div>
         {post.error ? <CommentError error={post.error} /> : null}
       </form>
@@ -146,7 +166,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
           {(list, stale) => list.length === 0 ? <>{stale}<p className="py-6 text-sm text-stone-500">{text.comments.empty}</p></> : (
             <>
               {stale ? <div className="mb-3">{stale}</div> : null}
-              <ul className="divide-y divide-stone-100">
+              <ul ref={thread} className="divide-y divide-stone-100">
                 {list.map((comment) => {
                   const authorDepartment = comment.author.id === me.person.id ? department : undefined
                   // A removed person keeps their comment, shown without a name or contact that no longer exists.
@@ -167,7 +187,8 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
                       {canDeleteComment(comment, me.person.id, canDeleteAny) ? (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <IconButton label={text.comments.menu} icon={<MoreHorizontal />} />
+                            <IconButton label={text.comments.menu} icon={<MoreHorizontal />} data-comment-menu={comment.id}
+                              className="scroll-mt-24 scroll-mb-4" onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })} />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onSelect={() => {
@@ -192,6 +213,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
 
       <ConfirmDialog
         open={deleting !== undefined}
+        returnFocusRef={returnFocus}
         onOpenChange={(open) => {
           if (!open) {
             setDeletingId(undefined)
