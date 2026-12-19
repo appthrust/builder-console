@@ -1,6 +1,25 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('search cards show Open only for an app with a launch link @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/?q=見積')
+    const preparing = page.getByRole('article').filter({ hasText: '引っ越し見積' })
+    await expect(preparing).toContainText('準備中です。まだ開けません')
+    await expect(preparing).not.toContainText('開く ↗')
+    await preparing.getByRole('link', { name: '引っ越し見積をくわしく見る' }).click()
+    await expect(page.getByRole('button', { name: 'アプリを開く' })).toBeDisabled()
+    await page.goBack()
+    const input = page.getByRole('searchbox')
+    await expect(input).toHaveValue('見積')
+    await input.fill('勤怠')
+    await input.press('Enter')
+    const ready = page.getByRole('article').filter({ hasText: '勤怠申請' })
+    await expect(ready.getByRole('link', { name: /新しいタブで開きます/ })).toHaveAttribute('target', '_blank')
+    await expect(ready).toContainText('開く ↗')
+  })
+
   test('home search counts the displayed apps, including request-only matches @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.goto('/')

@@ -212,15 +212,13 @@ export function AppLaunchCard({ app, launch, heading = 'h3' }: { app: BusinessAp
         </p>
       ) : null}
       <div className="mt-auto flex items-center gap-4 pt-1">
-        <span
-          aria-hidden
-          className={cn(
-            buttonClasses(launch.url || launch.pending ? launch.tone : 'secondary', 'md', 'flex-1 sm:flex-none sm:min-w-24'),
-            launch.pending ? 'animate-pulse' : !launch.url && 'opacity-50 shadow-none'
-          )}
-        >
-          {text.card.open}
-        </span>
+        {launch.url ? (
+          <span aria-hidden className={buttonClasses(launch.tone, 'md', 'flex-1 sm:flex-none sm:min-w-24')}>
+            {text.card.open}
+          </span>
+        ) : launch.pending ? (
+          <span aria-hidden className="h-10 flex-1 animate-pulse rounded-lg bg-stone-100 sm:min-w-24 sm:flex-none" />
+        ) : null}
         <HrefLink href={details} aria-label={text.card.detailsLabel(app.displayName)} className={cardLink}>
           {text.card.details}
         </HrefLink>

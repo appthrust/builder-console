@@ -124,6 +124,14 @@ describe('AppLaunchCard', () => {
     const notReady = await render(app('hire', '採用管理', 'hr', 'group'), { tone: 'primary', note: 'notReady' })
     expect(notReady).toContain('準備中です。まだ開けません')
     expect(notReady).not.toContain('target="_blank"')
+    expect(notReady).not.toContain('開く ↗')
+    expect(hrefOf(notReady, '採用管理をくわしく見る')).toBe('/hr/hire')
+  })
+
+  test('a loading card never offers an opening action before its URL is known', async () => {
+    const html = await render(app('hire', '採用管理', 'hr', 'group'), { tone: 'primary', pending: true })
+    expect(html).not.toContain('開く ↗')
+    expect(hrefOf(html, '採用管理をくわしく見る')).toBe('/hr/hire')
   })
 
   test('without a description the first capability stands in', async () => {
