@@ -1,9 +1,9 @@
 import { useForm, useStore } from '@tanstack/react-form'
-import { useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import type { BusinessApp } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
-import { ActionError, Field, TextArea, TextInput, useUnsavedChangesGuard } from '../../../ui'
+import { ActionError, Button, Field, Notice, TextArea, TextInput, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
 import { useAppReadBack, useUpdateApp } from '../mutations'
 import { UnconfirmedNotice, useWriteConfirmation } from '../notices'
@@ -19,6 +19,7 @@ const schema = z.object({
 })
 
 type GeneralValues = z.infer<typeof schema>
+const fields = ['displayName', 'description', 'icon', 'tags'] as const
 
 const valuesOf = (app: BusinessApp): GeneralValues => ({
   displayName: app.displayName,
@@ -31,25 +32,44 @@ const valuesOf = (app: BusinessApp): GeneralValues => ({
 export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: boolean }) {
   const mutation = useUpdateApp(app)
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, useAppReadBack(app.id))
+  const latest = useMemo(() => valuesOf(app), [app])
+  const [base, setBase] = useState(latest)
   const form = useForm({
-    defaultValues: valuesOf(app),
+    defaultValues: base,
     validators: { onChange: schema },
     onSubmit: ({ value, formApi }) => {
-      if (formApi.state.isDefaultValue) return
+      if (!canEdit || !dirty || conflict || mutation.isPending || confirmation.unconfirmed) return
       mutation.mutate(
         {
-          displayName: value.displayName.trim(),
-          description: value.description.trim(),
-          tags: value.tags === app.tags.join(', ')
-            ? app.tags
-            : [...new Set(value.tags.split(/[,、，]/).map((tag) => tag.trim()).filter(Boolean))],
-          icon: value.icon === app.icon ? app.icon : value.icon.trim(),
+          ...(value.displayName !== base.displayName && { displayName: value.displayName.trim() }),
+          ...(value.description !== base.description && { description: value.description.trim() }),
+          ...(value.tags !== base.tags && { tags: [...new Set(value.tags.split(/[,、，]/).map((tag) => tag.trim()).filter(Boolean))] }),
+          ...(value.icon !== base.icon && { icon: value.icon.trim() }),
         },
-        { onSuccess: (updated) => formApi.reset(valuesOf(updated)) }
+        { onSuccess: (updated) => {
+          const saved = valuesOf(updated)
+          setBase(saved)
+          formApi.reset(saved)
+        } }
       )
     },
   })
-  const dirty = useStore(form.store, (state) => !state.isDefaultValue)
+  const values = useStore(form.store, (state) => state.values)
+  const dirty = fields.some(key => values[key] !== base[key] && values[key] !== latest[key])
+  const conflict = fields.some(key => latest[key] !== base[key] && values[key] !== base[key] && values[key] !== latest[key])
+  // Adopt remote changes only in untouched fields or where both editors agree.
+  useEffect(() => {
+    if (mutation.isPending) return
+    let next: GeneralValues | undefined
+    for (const key of fields) {
+      if (latest[key] === base[key] || (values[key] !== base[key] && values[key] !== latest[key])) continue
+      next ??= { ...base }
+      next[key] = latest[key]
+      if (values[key] !== latest[key]) form.setFieldValue(key, latest[key])
+    }
+    if (next) setBase(next)
+  }, [base, latest, values, form, mutation.isPending])
+  const disabled = !canEdit || mutation.isPending
   const lastEdited = useRef<HTMLElement | null>(null)
   useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(copy.app.settings.general), lastEdited)
 
@@ -76,7 +96,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
                   onChange={(event) => field.handleChange(event.target.value)}
                   onBlur={field.handleBlur}
                   invalid={error !== undefined}
-                  disabled={!canEdit}
+                  disabled={disabled}
                 />
               </Field>
             )
@@ -101,7 +121,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
                     onChange={(event) => field.handleChange(event.target.value)}
                     onBlur={field.handleBlur}
                     invalid={error !== undefined}
-                    disabled={!canEdit}
+                    disabled={disabled}
                     className="text-center text-lg"
                   />
                 </div>
@@ -119,7 +139,7 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
-                disabled={!canEdit}
+                disabled={disabled}
               />
             </Field>
           )}
@@ -133,15 +153,25 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
-                disabled={!canEdit}
+                disabled={disabled}
               />
             </Field>
           )}
         </form.Field>
         <div className="sm:col-span-2">
+          {conflict && !mutation.isPending && (
+            <Notice tone="warning" className="mb-3" actions={
+              <Button size="sm" onClick={() => {
+                for (const key of fields) {
+                  if (base[key] !== latest[key]) form.setFieldValue(key, latest[key])
+                }
+                setBase(latest)
+              }}>{text.settings.generalReload}</Button>
+            }>{text.settings.generalConflict}</Notice>
+          )}
           <form.Subscribe selector={(state) => state.canSubmit}>
             {(canSubmit) => (
-              <SaveRow pending={mutation.isPending} disabled={!canEdit || !dirty || !canSubmit || confirmation.unconfirmed} saved={mutation.isSuccess && !dirty} />
+              <SaveRow pending={mutation.isPending} disabled={!canEdit || !dirty || conflict || !canSubmit || confirmation.unconfirmed} saved={mutation.isSuccess && !dirty} />
             )}
           </form.Subscribe>
           {confirmation.unconfirmed ? (

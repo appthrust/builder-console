@@ -24,6 +24,40 @@ test('guide edits preserve independent changes and block conflicting drafts @moc
   await expect(page.getByText('別の担当者の本文', { exact: true })).toBeVisible()
 })
 
+test('general settings keep independent drafts when another editor changes the app @mock @story', async ({ page, request }) => {
+  const app = seed.apps.mitsumori
+  const path = `/api/console/apps/${app.id}`
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+  const general = page.getByRole('region', { name: '名前と説明', exact: true })
+  const name = general.getByLabel(/^アプリの名前/)
+  const description = general.getByLabel('説明', { exact: true })
+  const tags = general.getByLabel(/^タグ/)
+  const save = general.getByRole('button', { name: '保存', exact: true })
+  await description.fill('説明の下書き')
+  expect((await request.patch(path, { data: { displayName: '改名後' } })).ok()).toBe(true)
+  await expect(name).toHaveValue('改名後', { timeout: 10_000 })
+  await expect(description).toHaveValue('説明の下書き')
+  const first = await captureWrite(page, 'PATCH', path, () => save.click())
+  expect(first.body).toEqual({ description: '説明の下書き' })
+  await expect(save).toBeDisabled()
+  await tags.fill('新規、営業')
+  await description.fill('別の説明')
+  expect((await request.patch(path, { data: { description: '先に保存した説明' } })).ok()).toBe(true)
+  const reload = general.getByRole('button', { name: '競合した項目に最新の値を使う' })
+  await expect(reload).toBeVisible({ timeout: 10_000 })
+  await expect(save).toBeDisabled()
+  await expect(description).toHaveValue('別の説明')
+  await reload.click()
+  await expect(description).toHaveValue('先に保存した説明')
+  await expect(tags).toHaveValue('新規、営業')
+  const second = await captureWrite(page, 'PATCH', path, () => save.click())
+  expect(second.body).toEqual({ tags: ['新規', '営業'] })
+  await page.reload()
+  await expect(name).toHaveValue('改名後')
+  await expect(description).toHaveValue('先に保存した説明')
+  await expect(tags).toHaveValue('新規, 営業')
+})
+
 function expectVariables(body: unknown, featureValue?: string) {
   if (!body || typeof body !== 'object' || !('variables' in body) || !Array.isArray(body.variables)) {
     throw new Error('Environment write must contain a variables array')
@@ -278,7 +312,6 @@ test.describe('App settings update @app', () => {
 
     await test.step('Save the name, description, and additional tag', async () => {
       const general = page.getByRole('region', { name: '名前と説明', exact: true })
-      const icon = await general.getByLabel('アイコン（絵文字 1 文字）', { exact: true }).inputValue()
       await general.getByLabel(/^アプリの名前/).fill(name)
       await general.getByLabel('説明', { exact: true }).fill(description)
       await general.getByLabel('タグ（カンマ区切り）', { exact: true }).fill(`営業, 書類, ${tag}`)
@@ -286,7 +319,7 @@ test.describe('App settings update @app', () => {
       if (!body || typeof body !== 'object' || !('displayName' in body) || typeof body.displayName !== 'string') {
         throw new Error('General settings write must contain displayName')
       }
-      expect(body).toEqual({ displayName: name, description, tags: ['営業', '書類', tag], icon })
+      expect(body).toEqual({ displayName: name, description, tags: ['営業', '書類', tag] })
       await expect(general.getByRole('status')).toHaveText('保存しました。')
       await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
 

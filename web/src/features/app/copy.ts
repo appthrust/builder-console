@@ -182,6 +182,8 @@ export const textJa = {
   },
   settings: {
     generalLead: '一覧や検索に出る名前と説明です。',
+    generalConflict: '同じ項目が別の画面で更新されました。最新の値を使うと、競合した項目の入力だけが置き換わります。',
+    generalReload: '競合した項目に最新の値を使う',
     navigation: '設定の項目',
     sections: { name: '名前', owners: '担当', share: '公開範囲', contribution: '提案', env: '設定値', danger: '危険な操作' },
     unsaved: (section: string) => `「${section}」に入力した内容は保存されていません。`,

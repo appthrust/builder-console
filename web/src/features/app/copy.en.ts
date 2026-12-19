@@ -175,6 +175,8 @@ export const textEn: typeof textJa = {
   },
   settings: {
     generalLead: 'The name and description shown in lists and search.',
+    generalConflict: 'The same fields changed elsewhere. Using the latest values replaces only the conflicting edits.',
+    generalReload: 'Use latest values for conflicting fields',
     navigation: 'Settings sections',
     sections: { name: 'Name', owners: 'Owners', share: 'Sharing', contribution: 'Proposals', env: 'Settings', danger: 'Danger zone' },
     unsaved: (section: string) => `Your changes in “${section}” have not been saved.`,
