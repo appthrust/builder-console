@@ -90,7 +90,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
             <TextArea
               id={id}
               aria-label={text.comments.body}
-              aria-describedby={input.tooLong ? `${id}-error` : showCounter ? `${id}-hint` : undefined}
+              aria-describedby={showCounter ? `${id}-hint` : undefined}
               placeholder={text.comments.placeholder}
               className="min-h-0 resize-y"
               rows={focused ? 3 : 1}
@@ -104,8 +104,11 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
               disabled={post.isPending}
               invalid={input.tooLong}
             />
-            {showCounter ? <p id={`${id}-hint`} className="mt-1.5 text-right text-xs text-stone-500" aria-live="polite">{text.comments.remaining(MAX_COMMENT_LENGTH - input.length)}</p> : null}
-            {input.tooLong ? <p id={`${id}-error`} className="mt-1.5 text-xs text-bad-ink">{text.comments.tooLong}</p> : null}
+            {showCounter ? (
+              <p id={`${id}-hint`} className={`mt-1.5 text-right text-xs ${input.tooLong ? 'text-bad-ink' : 'text-stone-500'}`} aria-live="polite">
+                {input.tooLong ? text.comments.overLimit(input.length - MAX_COMMENT_LENGTH) : text.comments.remaining(MAX_COMMENT_LENGTH - input.length)}
+              </p>
+            ) : null}
           </div>
           <Button type="submit" tone="primary" loading={post.isPending} disabled={!input.canSend}>{text.comments.send}</Button>
         </div>

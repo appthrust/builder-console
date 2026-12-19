@@ -112,6 +112,7 @@ export const textJa = {
     truncated: '古いコメントは表示していません',
     ownerBadge: '担当',
     remaining: (count: number) => `残り ${count} 字`,
+    overLimit: (count: number) => `1000 字以内にするには、あと ${count} 字削ってください。`,
     menu: 'コメントの操作',
     delete: '削除',
     deleteTitle: 'コメントを削除しますか？',

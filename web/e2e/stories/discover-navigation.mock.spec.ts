@@ -1,6 +1,25 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a narrow guide keeps app actions reachable and reports how many characters to remove @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide#comments`)
+    const composer = page.getByRole('textbox', { name: 'コメントの本文' })
+    const send = page.getByRole('button', { name: '送る', exact: true })
+    await composer.fill('あ'.repeat(999) + '𠮷字')
+    await expect(composer).toHaveAccessibleDescription('1000 字以内にするには、あと 1 字削ってください。')
+    await expect(send).toBeDisabled()
+    await composer.press('End')
+    await composer.press('Backspace')
+    await expect(composer).toHaveAccessibleDescription('残り 0 字')
+    await expect(send).toBeEnabled()
+    const menu = page.getByRole('button', { name: 'このアプリの操作' })
+    await menu.scrollIntoViewIfNeeded()
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  })
+
   test('the mobile menu releases the page on reselection and on crossing the desktop breakpoint @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     await page.goto('/')

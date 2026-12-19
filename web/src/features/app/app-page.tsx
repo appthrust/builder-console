@@ -235,7 +235,7 @@ function AppHeader({
             {updatedAt ? <li className="sm:before:mr-2 sm:before:content-['・']">{copy.app.updated(updatedAt)}</li> : null}
           </ul>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-4">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-4">
           {canEdit && view.stack?.applicationId ? <LinkButton href={paths.proposals(view.stack.applicationId)} size="sm">{proposalText.title}<PendingBadge count={proposals.data?.data.length ?? 0} /></LinkButton> : null}
           {improvable && app.stackId ? <ImproveButton app={app} stackId={app.stackId} projectId={projectId} legacy /> : null}
           <Button onClick={onShare} icon={<Users />} aria-label={sharingCopy.title}>{sharingCopy.title}<PendingBadge count={pendingCount} /></Button>

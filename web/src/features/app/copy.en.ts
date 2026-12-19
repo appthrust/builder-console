@@ -108,6 +108,7 @@ export const textEn: typeof textJa = {
     truncated: 'Older comments are not shown',
     ownerBadge: 'Owner',
     remaining: (count: number) => count === 1 ? '1 character remaining' : `${count} characters remaining`,
+    overLimit: (count: number) => `Remove ${count} ${count === 1 ? 'character' : 'characters'} to fit the 1,000-character limit.`,
     menu: 'Comment actions',
     delete: 'Delete',
     deleteTitle: 'Delete this comment?',
