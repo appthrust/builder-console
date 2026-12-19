@@ -107,10 +107,12 @@ function StackDeleteDialog({ projectId, app, view, sourceRepository, open, onOpe
     queryClient.refetchQueries({ queryKey: consoleKeys.app(app.id) }),
     ...[keys.stacks, keys.applications, keys.sourceRepositories].map((key) => queryClient.refetchQueries({ queryKey: key(projectId) })),
   ]))
-  if (view.unreadableStack || view.unreadableBuild) return null
+  // Keep the mutation and its readback alive, but never reuse a typed name
+  // after the parent closed the dialog through history navigation.
+  if (!open || view.unreadableStack || view.unreadableBuild) return null
   return (
     <ConfirmDialog
-      open={open}
+      open
       onOpenChange={(next) => {
         if (!next && !confirmation.unconfirmed) mutation.reset()
         onOpenChange(next)

@@ -2,6 +2,34 @@ import type { Route } from '@playwright/test'
 import { test, expect, seed, captureWrite, withExpectedFailures } from '../support/fixtures'
 
 test.describe('App delete @app', () => {
+  test('Back closes a typed deletion confirmation and Forward requires a new name @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    const deletes: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'DELETE') deletes.push(req.url())
+    })
+    await page.goto(path)
+    await page.getByRole('link', { name: '設定', exact: true }).click()
+    const trigger = page.getByRole('region', { name: '危険な操作' }).getByRole('button', { name: '削除する', exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: `「${app.name}」を削除しますか？` })
+    const input = dialog.getByRole('textbox')
+    const confirm = dialog.getByRole('button', { name: '完全に削除する' })
+    await input.fill(app.name)
+    await expect(confirm).toBeEnabled()
+    await page.goBack()
+    await expect(page).toHaveURL(path)
+    await expect(dialog).toHaveCount(0)
+    await page.goForward()
+    await expect(trigger).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    await trigger.click()
+    await expect(input).toHaveValue('')
+    await expect(confirm).toBeDisabled()
+    expect(deletes).toEqual([])
+  })
+
   test('deletes the stack, its source binding and the app, keeps the GitHub repository, and retires its URL @mock @story', async ({ page, mock, request }) => {
     void mock
     const app = seed.apps.keihi
