@@ -65,7 +65,11 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
   const remove = useRemoveComment(appId)
   const [body, setBody] = useState('')
   const [focused, setFocused] = useState(false)
-  const [deleting, setDeleting] = useState<AppComment>()
+  const [deletingId, setDeletingId] = useState<string>()
+  const deleting = deletingId === undefined ? undefined : comments.data?.find((comment) =>
+    comment.id === deletingId && canDeleteComment(comment, me.person.id, canDeleteAny)
+  )
+  if (deletingId !== undefined && !deleting) setDeletingId(undefined)
   const id = useId()
   const input = commentInput(body)
   useUnsavedChangesGuard(input.body.length > 0, text.comments.unsent)
@@ -156,7 +160,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onSelect={() => {
                               remove.reset()
-                              setDeleting(comment)
+                              setDeletingId(comment.id)
                             }} className="text-bad-ink data-highlighted:bg-bad-soft data-highlighted:text-bad-ink [&_svg]:text-bad">
                               <Trash2 aria-hidden />
                               {text.comments.delete}
@@ -178,7 +182,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
         open={deleting !== undefined}
         onOpenChange={(open) => {
           if (!open) {
-            setDeleting(undefined)
+            setDeletingId(undefined)
             remove.reset()
           }
         }}
@@ -191,8 +195,8 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
         confirmLabel={text.comments.delete}
         pending={remove.isPending}
         onConfirm={() => {
-          if (!deleting || remove.isPending || !canDeleteComment(deleting, me.person.id, canDeleteAny)) return
-          remove.mutate(deleting.id, { onSuccess: () => setDeleting(undefined) })
+          if (!deleting || remove.isPending) return
+          remove.mutate(deleting.id, { onSuccess: () => setDeletingId(undefined) })
         }}
       />
     </Section>

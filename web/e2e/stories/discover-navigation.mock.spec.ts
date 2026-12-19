@@ -1,6 +1,28 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a comment removed elsewhere closes its confirmation without losing a draft @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    const path = `/api/console/apps/${app.id}/comments`
+    const body = '別のタブで削除するコメント'
+    const created = await request.post(path, { data: { body } })
+    expect(created.ok()).toBe(true)
+    const { id } = await created.json()
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide#comments`)
+    const composer = page.getByRole('textbox', { name: 'コメントの本文' })
+    await composer.fill('書きかけの返信')
+    const row = page.getByRole('listitem').filter({ hasText: body })
+    await row.getByRole('button', { name: 'コメントの操作' }).click()
+    await page.getByRole('menuitem', { name: '削除', exact: true }).click()
+    const prompt = page.getByRole('dialog', { name: 'コメントを削除しますか？' })
+    await expect(prompt).toContainText(body)
+    expect((await request.delete(`${path}/${id}`)).status()).toBe(204)
+    await expect(prompt).toHaveCount(0, { timeout: 10_000 })
+    await expect(row).toHaveCount(0)
+    await expect(composer).toHaveValue('書きかけの返信')
+    await expect(page.getByText('前の見積を探せて助かりました。', { exact: true })).toBeVisible()
+  })
+
   test('a narrow guide keeps app actions reachable and reports how many characters to remove @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     const app = seed.apps.mitsumori
