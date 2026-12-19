@@ -61,7 +61,8 @@ export function variablesToSave(entries: readonly Entry[], changes: EnvChanges):
 
 /** 追加: a new key; re-adding a key removed before saving replaces its value instead. */
 export function stageAdd(entries: readonly Entry[], changes: EnvChanges, key: string, value: string, sensitive: boolean): EnvChanges {
-  const existing = userOwned(entries).some((entry) => entry.key === key)
+  const existing = entries.find((entry) => entry.key === key && isUserOwned(entry))
+  if (existing && !existing.sensitive && !sensitive && existing.value === value) return unstage(changes, key)
   return { ...changes, [key]: existing ? { kind: 'edited', value, sensitive } : { kind: 'added', value, sensitive } }
 }
 

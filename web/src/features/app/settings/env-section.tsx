@@ -202,21 +202,26 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const confirmation = useWriteConfirmation([mutation.error], mutation.reset, () => queryClient.refetchQueries({ queryKey: envVarsKey(scope), exact: true }))
 
   const busy = mutation.isPending || confirmation.unconfirmed
+  const edited = editing ? rows.find((entry) => entry.key === editing.key) : undefined
+  const editingDirty = Boolean(editing && editing.value !== (edited?.sensitive ? '' : edited?.value ?? ''))
   const meta = useMemo<EnvMeta>(() => ({
     canEdit,
     busy,
     editing,
-    setEditing,
+    setEditing: (next) => {
+      // Switching rows stages the current edit; only an explicit cancel drops it.
+      if (editing && next && editing.key !== next.key && editingDirty) {
+        restage((current) => stageEdit(entries, current, editing.key, editing.value))
+      }
+      setEditing(next)
+    },
     apply: (key, value) => {
       restage((current) => stageEdit(entries, current, key, value))
       setEditing(undefined)
     },
-    remove: (key) => {
-      restage((current) => stageRemove(current, key))
-      setEditing(undefined)
-    },
+    remove: (key) => restage((current) => stageRemove(current, key)),
     undo: (key) => restage((current) => unstage(current, key)),
-  }), [entries, canEdit, busy, editing])
+  }), [entries, canEdit, busy, editing, editingDirty])
 
   const table = useReactTable({
     data: ownRows,
@@ -243,10 +248,12 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
     },
   })
   const addingDirty = useStore(form.store, (state) => !state.isDefaultValue)
-  const edited = editing ? rows.find((entry) => entry.key === editing.key) : undefined
-  const editingDirty = Boolean(editing && editing.value !== (edited?.sensitive ? '' : edited?.value ?? ''))
-  const pendingCount = Object.keys(changes).length
-  const dirty = pendingCount > 0 || addingDirty || editingDirty
+  // The inline edit participates in Save even before the row's apply button is pressed.
+  const pending = useMemo(() => editing && editingDirty
+    ? stageEdit(entries, changes, editing.key, editing.value)
+    : changes, [editing, editingDirty, entries, changes])
+  const pendingCount = Object.keys(pending).length
+  const dirty = pendingCount > 0 || addingDirty
   useUnsavedChangesGuard(canEdit && dirty, text.settings.unsaved(text.settings.sections.env))
 
   // A background refresh is not the user's approval to overwrite a newer value.
@@ -380,16 +387,14 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
           noValidate
           onSubmit={(event) => {
             event.preventDefault()
-            if (!scope || !config.data || busy || stale || unsupported || conflict || (!pendingCount && !editingDirty)) return
-            // An open inline edit is part of what the user sees as their change.
-            const staged = editing && editingDirty ? stageEdit(entries, changes, editing.key, editing.value) : changes
-            mutation.mutate({ scope, variables: variablesToSave(entries, staged), revision: config.data.revision })
+            if (!scope || !config.data || busy || stale || unsupported || conflict || !pendingCount) return
+            mutation.mutate({ scope, variables: variablesToSave(entries, pending), revision: config.data.revision })
           }}
           className="mt-5 space-y-3"
         >
           {pendingCount > 0 ? <p className="text-sm text-stone-600">{text.settings.envPending(pendingCount)}</p> : null}
           <div className="flex flex-wrap items-center gap-3">
-            <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || conflict || (pendingCount === 0 && !editingDirty)} saved={mutation.isSuccess && !dirty} />
+            <SaveRow pending={mutation.isPending} disabled={busy || stale || unsupported || conflict || pendingCount === 0} saved={mutation.isSuccess && !dirty} />
             {pendingCount > 0 || editingDirty ? (
               <Button tone="ghost" disabled={busy} onClick={discard}>
                 {text.settings.envDiscard}

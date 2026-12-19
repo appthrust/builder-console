@@ -13,6 +13,44 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('editing or removing another setting never loses the current value @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const add = async (key: string, value: string) => {
+      await env.getByLabel('名前', { exact: true }).fill(key)
+      await env.getByLabel('値', { exact: true }).fill(value)
+      await env.getByRole('button', { name: '追加', exact: true }).click()
+    }
+    const save = env.getByRole('button', { name: '保存', exact: true })
+    await env.getByRole('button', { name: 'APP_TITLE を削除' }).click()
+    await add('APP_TITLE', app.slug)
+    await expect(save).toBeDisabled()
+    await add('TEMP_FLAG', 'on')
+    await env.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+    const title = env.getByRole('textbox', { name: 'APP_TITLE の新しい値', exact: true })
+    await title.fill('見積の新版')
+    await env.getByRole('button', { name: 'TEMP_FLAG を削除' }).click()
+    await expect(title).toHaveValue('見積の新版')
+    await add('OTHER_FLAG', 'on')
+    await env.getByRole('button', { name: 'OTHER_FLAG の値を変える' }).click()
+    await env.getByRole('textbox', { name: 'OTHER_FLAG の新しい値', exact: true }).fill('off')
+    await expect(env).toContainText('保存していない変更が 2 件あります。')
+    await save.click()
+    await expect(env.getByRole('status')).toHaveText('保存しました。')
+    await page.reload()
+    await expect(env.getByRole('cell', { name: '見積の新版', exact: true })).toBeVisible()
+    await expect(env.getByRole('cell', { name: 'off', exact: true })).toBeVisible()
+    await expect(env).not.toContainText('TEMP_FLAG')
+    await env.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+    await title.fill('取り消す値')
+    await title.press('Enter')
+    await env.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+    await title.fill('見積の新版')
+    await expect(save).toBeDisabled()
+    await expect(env).not.toContainText('保存していない変更')
+  })
+
   test('manual undo removes only restored sections from the leave prompt @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
     const app = seed.apps.mitsumori

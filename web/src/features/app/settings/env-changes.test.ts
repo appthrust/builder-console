@@ -47,6 +47,13 @@ describe('pending env changes', () => {
     expect(variablesToSave(entries, stageEdit(entries, {}, 'API_TOKEN', 'new-secret'))).toContainEqual({ key: 'API_TOKEN', value: 'new-secret', sensitive: true })
   })
 
+  test('re-adding the saved plain value undoes only its removal, not a sensitivity change', () => {
+    const added = stageAdd(entries, {}, 'NEW_FLAG', 'on', false)
+    const removed = stageRemove(added, 'APP_TITLE')
+    expect(stageAdd(entries, removed, 'APP_TITLE', 'mitsumori', false)).toEqual(added)
+    expect(stageAdd(entries, removed, 'APP_TITLE', 'mitsumori', true).APP_TITLE).toMatchObject({ kind: 'edited', sensitive: true })
+  })
+
   test('re-adding a key removed before saving replaces its value; undo restores the saved row', () => {
     const removed = stageRemove({}, 'APP_TITLE')
     expect(stageAdd(entries, removed, 'APP_TITLE', 'again', true)).toEqual({ APP_TITLE: { kind: 'edited', value: 'again', sensitive: true } })
