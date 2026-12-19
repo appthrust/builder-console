@@ -78,7 +78,7 @@ export function serverRows(items: readonly InboxServerItem[]): InboxItem[] {
     app: item.app,
     count: item.count,
     since: item.since,
-    href: item.kind === 'feedback' ? `${appPathHref(item.app.path)}#${VOICES_ANCHOR}` : appPathHref(item.app.path),
+    href: item.app.path ? `${appPathHref(item.app.path)}#${item.kind === 'feedback' ? VOICES_ANCHOR : 'requests'}` : paths.home,
     note: item.kind === 'feedback' ? inboxText.note.feedback : inboxText.note.accessRequest,
   }))
 }

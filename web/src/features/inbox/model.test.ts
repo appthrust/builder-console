@@ -27,14 +27,14 @@ describe('inbox rows', () => {
     expect(appPathHref('')).toBe('/')
   })
 
-  test('console rows: 利用申請 opens the app page, コメント its 利用者の声; zero counts are dropped', () => {
+  test('console rows link to requests or 利用者の声; zero counts are dropped', () => {
     const rows = serverRows([
       { kind: 'accessRequest', app: { id: 'a', path: 'admin/hr/hire', displayName: '採用管理', icon: '' }, count: 2, since: '2026-11-19T01:00:00Z' },
       { kind: 'feedback', app: { id: 'b', path: 'admin/hr/wage', displayName: '評価・賃金', icon: '' }, count: 2, since: '2026-11-19T02:00:00Z' },
       { kind: 'feedback', app: { id: 'c', path: 'admin/hr/room', displayName: '会議室', icon: '' }, count: 0, since: '2026-11-19T02:00:00Z' },
     ])
     expect(rows.map((row) => [row.kind, row.href, row.count, row.note])).toEqual([
-      ['accessRequest', '/admin/hr/hire', 2, '使いたい人が申請しています。'],
+      ['accessRequest', '/admin/hr/hire#requests', 2, '使いたい人が申請しています。'],
       ['feedback', '/admin/hr/wage#voices', 2, '利用者から新しいコメントが届いています。'],
     ])
   })

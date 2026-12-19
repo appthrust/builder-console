@@ -3,6 +3,7 @@
 // The route resolves `/<group-path>/<slug>` to the BusinessApp; the platform side is joined by `stackId` (src/model/app.ts).
 import { ExternalLink, Lock, MoreHorizontal, Pencil, Trash2, Users } from 'lucide-react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { appAccessRequestsQuery, useGroups, useMe } from '../../api/queries/console'
 import { accessRequestsQuery } from '../../api/queries/application-iam'
@@ -121,6 +122,12 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
   // dialog only when the router commits the new tab, not on a cancelled Back.
   const [dialog, setDialog] = useState<{ tab: AppTab; kind: 'share' | 'delete' }>()
   if (dialog && dialog.tab !== tab) setDialog(undefined)
+  const navigate = useNavigate()
+  const requestsLink = useLocation({ select: location => location.hash === 'requests' }) && tab === 'overview'
+  const closeShare = () => {
+    setDialog(undefined)
+    if (requestsLink) void navigate({ hash: '', search: true, replace: true, resetScroll: false })
+  }
   const openShare = () => setDialog({ tab, kind: 'share' })
   const openDelete = () => setDialog({ tab, kind: 'delete' })
 
@@ -178,7 +185,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
       </div>
 
       {canEdit ? <DeleteAppDialog projectId={projectId} app={app} view={view} sourceRepository={sourceRepository} open={dialog?.kind === 'delete'} onOpenChange={(open) => setDialog(open ? { tab, kind: 'delete' } : undefined)} /> : null}
-      {dialog?.kind === 'share' ? <ShareDialog app={app} me={me} canEdit={canEdit} publishId={view.platform?.publish?.id} url={view.url} access={access} open onOpenChange={(open) => setDialog(open ? { tab, kind: 'share' } : undefined)} onAccessError={setManualAccessError} /> : null}
+      {dialog?.kind === 'share' || (requestsLink && canEdit && !views.loading) ? <ShareDialog app={app} me={me} canEdit={canEdit} publishId={view.platform?.publish?.id} url={view.url} access={access} open onOpenChange={(open) => open ? openShare() : closeShare()} onAccessError={setManualAccessError} /> : null}
     </div>
   )
 }

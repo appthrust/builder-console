@@ -41,12 +41,12 @@ function InboxRow({ item }: { item: InboxItem }) {
   const action = inboxText.action[item.kind]
   const pill: (count: number) => string = inboxText.pill[item.kind]
   return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-2 text-sm @2xl:grid-cols-[8.5rem_10rem_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 px-4 py-2 text-sm @max-sm:pt-1 @2xl:grid-cols-[8.5rem_10rem_minmax(0,1fr)_auto]">
       <span className={cn('inline-flex items-center justify-self-start rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset', PILL[item.kind])}>
         {pill(item.count)}
       </span>
-      <span className="min-w-0 truncate font-medium text-stone-900">{item.app.displayName}</span>
-      <span className="col-span-3 row-start-2 min-w-0 text-stone-600 @2xl:col-span-1 @2xl:row-start-auto">{item.note}</span>
+      <span className="min-w-0 truncate font-medium text-stone-900 @max-sm:col-span-3 @max-sm:row-start-2">{item.app.displayName}</span>
+      <span className="col-span-3 min-w-0 text-stone-600 @2xl:col-span-1">{item.note}</span>
       <HrefLink
         href={item.href}
         aria-label={inboxText.actionLabel(action, item.app.displayName)}
