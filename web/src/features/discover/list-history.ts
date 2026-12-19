@@ -7,6 +7,7 @@ type ListView = {
   direct?: SortingState
   inherited?: SortingState
   inheritedOpen?: boolean
+  trialsOpen?: boolean
 }
 
 declare module '@tanstack/react-router' {

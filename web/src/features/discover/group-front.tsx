@@ -12,11 +12,13 @@ import { useAppViews } from '../app/use-app-views'
 import { StatusLoadNotice } from './app-list'
 import { AppStoreGrid, AppStoreGridSkeleton } from './app-store-card'
 import { text } from './copy'
+import { useListHistory } from './list-history'
 import { StaleNotice } from '../app/notices'
 
 /** The group's introduction (written in the Directory), its contacts, makers and finished apps. */
 export function GroupFront({ group, subgroups }: { group: Group; subgroups: Group[] }) {
   const { me } = useShell()
+  const { view, update } = useListHistory()
   const members = useQuery(membersQuery(group.id))
   const apps = useQuery(directoryAppsQuery({ groupId: group.id }))
   const lookup = useAppViews(me.projectId)
@@ -67,7 +69,11 @@ export function GroupFront({ group, subgroups }: { group: Group; subgroups: Grou
             <>
               {introduced.length > 0 ? <AppStoreGrid entries={introduced} lookup={lookup} showGroup={false} /> : null}
               {trial.length > 0 ? (
-                <Disclosure title={text.store.trial(trial.length)} defaultOpen={introduced.length === 0}>
+                <Disclosure
+                  title={text.store.trial(trial.length)}
+                  open={view?.trialsOpen ?? (introduced.length === 0)}
+                  onOpenChange={trialsOpen => update({ trialsOpen })}
+                >
                   <p className="mb-3 text-xs text-stone-500">{text.store.trialLead}</p>
                   <AppStoreGrid entries={trial} lookup={lookup} showGroup={false} />
                 </Disclosure>

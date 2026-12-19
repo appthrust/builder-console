@@ -1,6 +1,34 @@
 import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 test.describe('Directory cutover @directory', () => {
+  test('department trials stay expanded on Back and reload only for the same account @mock @story', async ({ page, mock }) => {
+    const path = `/${seed.groups.teamA.path}`
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/')
+    await page.goto(path)
+    const trials = page.getByRole('button', { name: /^試用・準備中/ })
+    const report = page.getByRole('link', { name: '日報', exact: true })
+    await expect(trials).toHaveAttribute('aria-expanded', 'false')
+    await trials.click()
+    await report.press('Enter')
+    await expect(page).toHaveURL(`${path}/nippo`)
+    await page.goBack()
+    await expect(report).toBeVisible()
+    await page.reload()
+    await expect(report).toBeVisible()
+    await trials.click()
+    await page.reload()
+    await expect(trials).toHaveAttribute('aria-expanded', 'false')
+    await trials.click()
+    await expect(report).toBeVisible()
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.reload()
+    await expect(trials).toHaveAttribute('aria-expanded', 'false')
+    await expect(report).toHaveCount(0)
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+  })
+
   test('member lists keep independent sorting and disclosure on Back and reload @mock @story', async ({ page }) => {
     const team = seed.groups.teamA
     await page.goto(`/${team.path}`)
