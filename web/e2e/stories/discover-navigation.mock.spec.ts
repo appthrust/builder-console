@@ -170,6 +170,24 @@ test.describe('Discover navigation @discover', () => {
     }
   })
 
+  test('closing the viewer falls back to the current photo if the opener disappeared @mock @story', async ({ page, request }) => {
+    const app = seed.apps.mitsumori
+    const api = `/api/console/apps/${app.id}`
+    const { screenshots: [first] } = await (await request.get(api)).json()
+    await page.goto(`/${app.groupPath}/${app.slug}?as=user`)
+    const opener = page.getByRole('button', { name: '見積の一覧を大きく見る' })
+    await opener.click()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Escape')
+    await expect(opener).toBeFocused()
+    await opener.click()
+    await page.keyboard.press('ArrowRight')
+    expect((await request.delete(`${api}/screenshots/${first.id}`)).ok()).toBe(true)
+    await expect(page.getByRole('dialog')).toContainText('1 / 2 枚', { timeout: 10_000 })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '品目の入力を大きく見る' })).toBeFocused()
+  })
+
   test('an open screenshot follows its identity across reordering and closes on removal @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     const api = `/api/console/apps/${app.id}`
@@ -189,8 +207,18 @@ test.describe('Discover navigation @discover', () => {
     await expect(viewer).toContainText('品目の入力')
     expect((await request.delete(`${api}/screenshots/${second.id}`)).ok()).toBe(true)
     await expect(viewer).toHaveCount(0, { timeout: 10_000 })
+    const remaining = page.getByRole('button', { name: '見積の一覧を大きく見る' })
+    await expect(remaining).toBeFocused()
     await page.keyboard.press('ArrowRight')
     await expect(viewer).toHaveCount(0)
+    await page.getByRole('button', { name: 'PDF の確認を大きく見る' }).click()
+    expect((await request.delete(`${api}/screenshots/${third.id}`)).ok()).toBe(true)
+    await expect(remaining).toBeFocused({ timeout: 10_000 })
+    await page.keyboard.press('Enter')
+    await expect(viewer).toContainText('見積の一覧')
+    expect((await request.delete(`${api}/screenshots/${first.id}`)).ok()).toBe(true)
+    await expect(page.getByRole('heading', { level: 1, name: app.name })).toBeFocused({ timeout: 10_000 })
+    await expect(page.getByRole('region', { name: '画面の写真' })).toHaveCount(0)
   })
 
   test('comment deletion returns to an available menu or the unsent reply @mock @story', async ({ page, mock }) => {

@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2 } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from 'react'
 import { isConsoleError, screenshotUrl } from '../../api/console'
 import { type Screenshot } from '../../model/contracts/console'
 import { ActionError, Button, ConfirmDialog, Dialog, Field, IconButton, Notice, TextInput, useUnsavedChangesGuard } from '../../ui'
@@ -51,13 +51,19 @@ export function thumbWidth(shot: Pick<Screenshot, 'width' | 'height'>): number {
  * view with ←/→, and for owners add / remove / reorder. Viewers with no
  * pictures see nothing at all.
  */
-export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { appId: string; screenshots: Screenshot[]; canEdit: boolean }) {
+export function ScreenshotStrip({ appId, screenshots: received, canEdit, emptyFocusRef }: {
+  appId: string
+  screenshots: Screenshot[]
+  canEdit: boolean
+  emptyFocusRef?: RefObject<HTMLElement | null>
+}) {
   const headingId = useId()
   const fileInput = useRef<HTMLInputElement>(null)
   const strip = useRef<HTMLUListElement>(null)
   const add = useRef<HTMLButtonElement>(null)
-  const afterRemoval = useRef<HTMLButtonElement | null>(null)
+  const afterRemoval = useRef<HTMLElement | null>(null)
   const removalIndex = useRef(-1)
+  const viewerOpener = useRef<HTMLButtonElement>(null)
   const [viewing, setViewing] = useState<string>()
   const [removingId, setRemovingId] = useState<string>()
   const [picked, setPicked] = useState<{ file: File; caption: string }>()
@@ -98,16 +104,19 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
     if (target === add.current) target?.scrollIntoView({ block: 'nearest', inline: 'end' })
   }, [picked, addedId, addedIndex])
 
+  // Both dialogs can lose their target on refresh. Remember its last
+  // position; an ordinary close instead returns to the original trigger.
+  const dialogIndex = removingIndex >= 0 ? removingIndex : index
   useLayoutEffect(() => {
-    if (removingId !== undefined) {
-      removalIndex.current = removingIndex
+    if (dialogIndex >= 0) {
+      removalIndex.current = dialogIndex
       afterRemoval.current = null
     } else if (removalIndex.current >= 0) {
       const buttons = strip.current?.querySelectorAll<HTMLButtonElement>('figure button')
-      afterRemoval.current = buttons?.[Math.min(removalIndex.current, buttons.length - 1)] ?? add.current
+      afterRemoval.current = buttons?.[Math.min(removalIndex.current, buttons.length - 1)] ?? add.current ?? emptyFocusRef?.current ?? null
       removalIndex.current = -1
     }
-  }, [removingId, removingIndex])
+  }, [dialogIndex, emptyFocusRef])
 
   const move = (index: number, direction: -1 | 1) => {
     const thumbnail = strip.current?.children[index]?.querySelector<HTMLButtonElement>('figure button')
@@ -173,7 +182,10 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
                 <figure>
                   <button
                     type="button"
-                    onClick={() => setViewing(shot.id)}
+                    onClick={(event) => {
+                      viewerOpener.current = event.currentTarget
+                      setViewing(shot.id)
+                    }}
                     onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
                     aria-label={text.screenshots.open(name)}
                     className="block w-full overflow-hidden rounded-lg border border-stone-200 bg-stone-100 transition hover:border-stone-300 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -255,7 +267,11 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
         />
       ) : null}
 
-      <ScreenshotViewer appId={appId} screenshots={screenshots} index={index < 0 ? undefined : index} onSelect={setViewing} />
+      <ScreenshotViewer appId={appId} screenshots={screenshots} index={index < 0 ? undefined : index}
+        returnFocusRef={afterRemoval} onSelect={setViewing} onClose={() => {
+          if (viewerOpener.current?.isConnected) removalIndex.current = -1
+          setViewing(undefined)
+        }} />
 
       <ConfirmDialog
         open={removing !== undefined}
@@ -288,11 +304,13 @@ export function ScreenshotStrip({ appId, screenshots: received, canEdit }: { app
 }
 
 /** Large view of one picture; ←/→ step through the strip while it is open. */
-function ScreenshotViewer({ appId, screenshots, index, onSelect }: {
+function ScreenshotViewer({ appId, screenshots, index, onSelect, onClose, returnFocusRef }: {
   appId: string
   screenshots: Screenshot[]
   index: number | undefined
   onSelect: (id: string | undefined) => void
+  onClose: () => void
+  returnFocusRef: RefObject<HTMLElement | null>
 }) {
   const shot = index === undefined ? undefined : screenshots[index]
   const total = screenshots.length
@@ -312,8 +330,9 @@ function ScreenshotViewer({ appId, screenshots, index, onSelect }: {
   return (
     <Dialog
       open={shot !== undefined}
+      returnFocusRef={returnFocusRef}
       onOpenChange={(open) => {
-        if (!open) onSelect(undefined)
+        if (!open) onClose()
       }}
       title={shot?.caption || text.screenshots.label}
       description={index !== undefined && total > 1 ? text.screenshots.of(index + 1, total) : undefined}

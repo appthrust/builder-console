@@ -42,6 +42,7 @@ export function IntroLayout({ subject, banner, propose, proposeStatus, primary, 
   feedback: ReactNode
 }) {
   useDocumentTitle(subject.displayName)
+  const appTitle = useRef<HTMLHeadingElement>(null)
   return (
     <div className="mx-auto w-full max-w-3xl space-y-8">
       <header className="space-y-4">
@@ -53,7 +54,8 @@ export function IntroLayout({ subject, banner, propose, proposeStatus, primary, 
           <div className="flex min-w-0 items-center gap-4">
             <AppIcon icon={subject.icon} name={subject.displayName} size="lg" />
             <div className="min-w-0">
-              <h1 className="text-xl font-semibold tracking-tight break-words text-stone-900 sm:text-2xl">{subject.displayName}</h1>
+              <h1 ref={appTitle} tabIndex={-1} onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+                className="scroll-mt-24 text-xl font-semibold tracking-tight break-words text-stone-900 sm:text-2xl">{subject.displayName}</h1>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-stone-500">
                 {subject.group ? (
                   <>
@@ -73,7 +75,7 @@ export function IntroLayout({ subject, banner, propose, proposeStatus, primary, 
       </header>
 
       {operations}
-      <ScreenshotStrip appId={subject.id} screenshots={subject.screenshots} canEdit={false} />
+      <ScreenshotStrip appId={subject.id} screenshots={subject.screenshots} canEdit={false} emptyFocusRef={appTitle} />
       <AppAbout description={subject.description} capabilities={subject.capabilities} tags={subject.tags} />
       {guide?.trim() ? (
         <Section title={copy.app.tabs.guide}>
