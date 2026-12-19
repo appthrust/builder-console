@@ -1,6 +1,32 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('the folded menu keeps all apps and problem apps as separate destinations @mock @story', async ({ page, mock }) => {
+    await page.setViewportSize({ width: 768, height: 800 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'メニューをたたむ' }).click()
+    const nav = page.getByRole('navigation', { name: 'メインメニュー' })
+    const all = nav.getByRole('link', { name: '自分のアプリ', exact: true })
+    const problems = nav.getByRole('link', { name: '問題ありのアプリが 1 件あります' })
+    await problems.click()
+    await expect(page).toHaveURL('/mine?status=problem')
+    await expect(problems).toHaveAttribute('aria-current', 'page')
+    const table = page.getByRole('table', { name: '自分のアプリ' })
+    await expect(table.getByRole('row')).toHaveCount(2)
+    await expect(table).toContainText('経費精算')
+    await all.press('Enter')
+    await expect(page).toHaveURL('/mine')
+    await expect(all).toHaveAttribute('aria-current', 'page')
+    await expect(table).toContainText('見積作成')
+    await page.goBack()
+    await expect(problems).toHaveAttribute('aria-current', 'page')
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.reload()
+    await expect(page.getByText('問題ありのアプリはありません', { exact: true })).toBeVisible()
+    await expect(problems).toHaveCount(0)
+    await expect(all).toBeVisible()
+  })
+
   test('desktop menu keeps keyboard focus through folding and reopening @mock @story', async ({ page }) => {
     await page.goto('/mine')
     const fold = page.getByRole('button', { name: 'メニューをたたむ' })

@@ -4,7 +4,7 @@
 // the group tree under 組織のアプリ, 組織と人 and the console admin item, with
 // badges from `useInbox`. `RailNav` is the folded form: the fixed items as icons
 // with their names as tooltips, badges reduced to a dot; the group tree needs the full width.
-import { Building2, ChevronRight, CircleHelp, Globe, House, PencilLine, Settings2, ShieldCheck, UserRound, UsersRound } from 'lucide-react'
+import { Building2, ChevronRight, CircleHelp, Globe, House, PencilLine, Settings2, ShieldCheck, TriangleAlert, UserRound, UsersRound } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { buildGroupTree, pathPrefixes, type GroupNode } from '../model/contracts/console'
 import { directoryLinks } from '../api/console'
@@ -53,11 +53,11 @@ export function RailNav() {
   return useConsoleView() === 'user' ? <UserRailNav /> : <MakerRailNav />
 }
 
-function railItem(href: string, label: string, icon: ReactNode, dot?: 'bad' | 'count') {
+function railItem(href: string, label: string, icon: ReactNode, dot = false) {
   return (
     <HrefLink href={href} aria-label={label} title={label} className={railItemClasses}>
       {icon}
-      {dot ? <span aria-hidden className={cn('absolute top-2 right-2 size-1.5 rounded-full', dot === 'bad' ? 'bg-bad' : 'bg-stone-400')} /> : null}
+      {dot ? <span aria-hidden className="absolute top-2 right-2 size-1.5 rounded-full bg-stone-400" /> : null}
     </HrefLink>
   )
 }
@@ -79,9 +79,10 @@ function MakerRailNav() {
   const { inbox, problems, unfinished } = useNavBadges()
   return (
     <nav aria-label={copy.nav.label} className="flex flex-col items-center gap-px px-2 py-2">
-      {railItem(paths.home, inbox > 0 ? copy.nav.inboxLabel(inbox) : copy.nav.home, <House aria-hidden />, inbox > 0 ? 'count' : undefined)}
-      {railItem(paths.mine(), problems > 0 ? copy.nav.problemsLabel(problems) : copy.nav.mine, <UserRound aria-hidden />, problems > 0 ? 'bad' : undefined)}
-      {railItem(paths.drafts(), unfinished > 0 ? copy.nav.draftsLabel(unfinished) : copy.nav.drafts, <PencilLine aria-hidden />, unfinished > 0 ? 'count' : undefined)}
+      {railItem(paths.home, inbox > 0 ? copy.nav.inboxLabel(inbox) : copy.nav.home, <House aria-hidden />, inbox > 0)}
+      {railItem(paths.mine(), copy.nav.mine, <UserRound aria-hidden />)}
+      {problems > 0 ? railItem(paths.mine({ status: 'problem' }), copy.nav.problemsLabel(problems), <TriangleAlert aria-hidden className="text-bad-ink" />) : null}
+      {railItem(paths.drafts(), unfinished > 0 ? copy.nav.draftsLabel(unfinished) : copy.nav.drafts, <PencilLine aria-hidden />, unfinished > 0)}
       {railItem(paths.directory, copy.nav.directory, <Globe aria-hidden />)}
       <hr className="my-2 w-6 border-stone-200" />
       {me.directoryPublicURL ? (
