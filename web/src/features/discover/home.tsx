@@ -17,6 +17,7 @@ import { StaleNotice } from '../app/notices'
 import { InboxPanel, useConsoleView } from '../inbox'
 import { AppListSkeleton, StatusLoadNotice } from './app-list'
 import { AppLaunchGrid, AppLaunchGridSkeleton, entryHref } from './app-store-card'
+import { ClearSearchLink } from './clear-search-link'
 import { text } from './copy'
 import { matchesAppSearch, matchesDirectoryEntrySearch } from './search'
 
@@ -218,16 +219,13 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
   return (
     <section aria-labelledby="home-results" aria-busy={results.isFetching}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-        <h2 id="home-results" className="flex items-baseline gap-2 text-lg font-semibold text-stone-900">
-          {copy.home.resultsTitle(q)}
-          <span aria-live="polite" aria-atomic="true" className="text-sm font-normal text-stone-500">
+        <h2 id="home-results" className="flex min-w-0 flex-wrap items-baseline gap-2 text-lg font-semibold text-stone-900">
+          <span className="min-w-0 break-words">{copy.home.resultsTitle(q)}</span>
+          <span aria-live="polite" aria-atomic="true" className="shrink-0 text-sm font-normal text-stone-500">
             {results.isFetching ? text.home.searching : results.data ? text.home.resultsCount(matches.length) : ''}
           </span>
         </h2>
-        <HrefLink href={paths.home} className="inline-flex min-h-10 shrink-0 items-center gap-1 text-sm text-stone-500 hover:text-stone-800 hover:underline">
-          <X aria-hidden className="size-4" />
-          {copy.home.searchClear}
-        </HrefLink>
+        <ClearSearchLink href={paths.home} inputId="home-search" />
       </div>
       {results.isRefetchError ? <StaleNotice updatedAt={results.dataUpdatedAt} refetching={results.isFetching} onRetry={() => void results.refetch()} /> : null}
       {results.isPending ? (

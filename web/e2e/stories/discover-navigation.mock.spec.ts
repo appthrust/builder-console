@@ -1,6 +1,25 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('long search terms wrap and clearing returns focus on home and directory @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const query = 'LongSearchTerm'.repeat(9)
+    for (const path of ['/', '/company']) {
+      await page.goto(path)
+      const input = page.getByRole('searchbox')
+      await input.fill(query)
+      await input.press('Enter')
+      await expect(page.getByRole('heading', { name: new RegExp(query) })).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.getByRole('link', { name: '検索をやめる' }).press('Enter')
+      await expect(page).toHaveURL(path)
+      await expect(input).toHaveValue('')
+      await expect(input).toBeFocused()
+      await page.goBack()
+      await expect(input).toHaveValue(query)
+    }
+  })
+
   test('screenshot removal identifies the selected photo after a remote reorder @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     const api = `/api/console/apps/${app.id}`

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Building2, Search, X } from 'lucide-react'
+import { Building2, Search } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { directoryLinks } from '../../api/console'
 import { type DirectoryEntry } from '../../model/contracts/console'
@@ -14,6 +14,7 @@ import { AppIcon, Button, Card, CardBody, EmptyState, HrefLink, LinkButton, Load
 import { useAppViews, type AppViews } from '../app/use-app-views'
 import { AppListSkeleton, StatusLoadNotice } from './app-list'
 import { AppStoreGrid, entryHref } from './app-store-card'
+import { ClearSearchLink } from './clear-search-link'
 import { text } from './copy'
 import { StaleNotice } from '../app/notices'
 import { matchesDirectoryEntrySearch } from './search'
@@ -173,13 +174,11 @@ function DirectorySearchResults({ entries, q, lookup }: { entries: DirectoryEntr
   return (
     <section aria-labelledby="directory-results" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 id="directory-results" className="text-lg font-semibold text-stone-900">{copy.home.resultsTitle(q)}</h2>
+        <div className="min-w-0">
+          <h2 id="directory-results" className="break-words text-lg font-semibold text-stone-900">{copy.home.resultsTitle(q)}</h2>
           <p aria-live="polite" aria-atomic="true" className="mt-1 text-sm text-stone-500">{text.home.resultsCount(matches.length)}</p>
         </div>
-        <HrefLink href={paths.directory} className="inline-flex min-h-10 items-center gap-1 text-sm text-stone-500 hover:text-stone-800 hover:underline">
-          <X aria-hidden className="size-4" />{copy.home.searchClear}
-        </HrefLink>
+        <ClearSearchLink href={paths.directory} inputId="directory-search" />
       </div>
       {sections.length === 0 ? <EmptyState icon={<Search aria-hidden />} title={copy.home.noResults} /> : sections.map((section) => (
         <section key={section.group?.id ?? '-'} aria-labelledby={`directory-${section.group?.id ?? 'no-group'}`}>
