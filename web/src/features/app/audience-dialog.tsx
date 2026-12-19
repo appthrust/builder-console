@@ -139,8 +139,7 @@ function savedPolicy(view: AudiencePolicyView): AudiencePolicy {
 
 function PolicySection({ appRef, view, users, requests, onDirty }: { appRef: AppRef; view: AudiencePolicyView; users: Rows<AccessUser>; requests: Rows<AudienceRequest>; onDirty: ReportDirty }) {
   const queryClient = useQueryClient()
-  // A draft keeps the policy it started from: its ETag guards the write, so a change
-  // someone saved meanwhile (seen by polling) answers 412 instead of being overwritten.
+  // Never send an old draft with the latest policy's ETag.
   const [draft, setDraft] = useState<{ base: AudiencePolicyView; policy: AudiencePolicy }>()
   const [days, setDays] = useState<string>()
   const [confirm, setConfirm] = useState<AudiencePolicy>()
@@ -167,19 +166,28 @@ function PolicySection({ appRef, view, users, requests, onDirty }: { appRef: App
       await queryClient.invalidateQueries({ queryKey: iamKeys.app(appRef) })
     },
     onError: async (error) => {
-      // Someone saved first (412) or the target changed (409): show the latest, drop this draft.
+      // A concurrent save can beat polling. Keep the draft for comparison
+      // after refetch, but never carry it across a changed target (409).
       const status = platformStatus(error)
       if (status !== 412 && status !== 409) return
       setConfirm(undefined)
-      setDraft(undefined)
-      setDays(undefined)
-      setConflict(true)
+      if (status === 409) {
+        setDraft(undefined)
+        setDays(undefined)
+        setConflict(true)
+      }
       save.reset()
       await queryClient.refetchQueries({ queryKey: iamKeys.policy(appRef), exact: true })
     },
   })
   const confirmation = useWriteConfirmation([save.error], save.reset, () => queryClient.refetchQueries({ queryKey: iamKeys.policy(appRef), exact: true }))
-  const busy = save.isPending || confirmation.unconfirmed
+  const stale = base.etag !== view.etag && !save.isPending
+  if (stale && confirm) setConfirm(undefined)
+  if (stale && !dirty) {
+    setDraft(undefined)
+    setDays(undefined)
+  }
+  const busy = save.isPending || confirmation.unconfirmed || stale
   const edit = (change: Partial<AudiencePolicy>) => {
     setConflict(false)
     setDraft({ base, policy: { ...current, ...change } })
@@ -195,6 +203,7 @@ function PolicySection({ appRef, view, users, requests, onDirty }: { appRef: App
     <section aria-label={words.policy} className="space-y-4 border-t border-stone-100 pt-4">
       <h3 className="font-medium text-stone-900">{words.policy}</h3>
       {conflict ? <Notice tone="info">{words.conflict}</Notice> : null}
+      {stale && <Notice tone="warning">{words.staleDraft}</Notice>}
       {!view.applied ? <Notice tone="warning" title={words.notApplied}>{reason ?? words.notAppliedBody}</Notice> : reason ? <Notice tone="warning">{reason}</Notice> : null}
       {view.allowGuests && !effective.allowGuests ? <Notice tone="info">{words.guestsRestricted}</Notice> : null}
       {view.acceptRequests && !effective.acceptRequests ? <Notice tone="info">{words.requestsRestricted}</Notice> : null}
@@ -224,6 +233,10 @@ function PolicySection({ appRef, view, users, requests, onDirty }: { appRef: App
         ]}
       />
       <Button tone="primary" loading={save.isPending} disabled={!dirty || !daysValid || busy} onClick={submit}>{words.save}</Button>
+      {stale && <Button onClick={() => {
+        setDraft(undefined)
+        setDays(undefined)
+      }}>{words.discardDraft}</Button>}
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />
         : save.error && !confirm ? <ActionError error={save.error} /> : null}
       <ConfirmDialog

@@ -11,6 +11,53 @@ async function governByPlatform(mock: { console(name: string, body?: unknown): P
   await mock.console('application-iam', { appId: app.id, mode })
 }
 
+for (const timing of ['during review', 'during submission']) test(`a concurrent policy save ${timing} preserves the draft without reopening requests @mock @story`, async ({ page, mock, request }) => {
+  await governByPlatform(mock)
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const guests = page.getByRole('radio', { name: /^招待したゲストも可/ })
+  await guests.click()
+  const limit = page.getByRole('spinbutton', { name: /上限/ })
+  await limit.fill('15')
+  const save = page.getByRole('button', { name: '利用できる人を保存' })
+  await save.click()
+  const review = page.getByRole('dialog', { name: '利用できる人を変更しますか？' })
+  await expect(review).toBeVisible()
+  const path = `${A}/audience-policy`
+  const { etag } = await (await request.get(path)).json()
+  const stopRequests = async () => {
+    const result = await request.put(path, {
+      headers: { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': `"${etag}"` },
+      data: { allowGuests: false, acceptRequests: false, guestMaxDays: 30 },
+    })
+    expect(result.status()).toBe(200)
+  }
+  if (timing === 'during review') {
+    await stopRequests()
+  } else {
+    await page.route(`**${path}`, async route => {
+      if (route.request().method() === 'PUT') await stopRequests()
+      await route.continue()
+    })
+    await withExpectedFailures([{ method: 'PUT', path: `${ANY_A}/audience-policy`, status: 412, count: 1, reason: 'another editor saved before this write' }], async () => {
+      await review.getByRole('button', { name: '変更する' }).click()
+      await expect(page.getByText(/編集中に設定が変更されました/)).toBeVisible()
+    })
+    await page.unroute(`**${path}`)
+  }
+  await expect(review).toHaveCount(0, { timeout: 10_000 })
+  await expect(limit).toHaveValue('15')
+  await expect(save).toBeDisabled()
+  await page.getByRole('button', { name: '入力を破棄して最新の設定を表示' }).click()
+  await expect(page.getByRole('radio', { name: /^受け付けない/ })).toBeChecked()
+  await guests.click()
+  await limit.fill('15')
+  await save.click()
+  const saved = await captureWrite(page, 'PUT', path, () => review.getByRole('button', { name: '変更する' }).click())
+  expect(saved.body).toEqual({ allowGuests: true, acceptRequests: false, guestMaxDays: 15 })
+  await expect(save).toBeDisabled()
+})
+
 test('a refreshed guest limit or suspension invalidates an obsolete invitation review @mock @story', async ({ page, mock, request }) => {
   await governByPlatform(mock)
   const changeLimit = async (days: number) => {

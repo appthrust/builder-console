@@ -31,6 +31,8 @@ export const audienceCopyEn: typeof audienceCopyJa = {
   requestsRestricted: 'A higher-level policy does not accept requests.',
   daysRestricted: (days: number) => `A higher-level policy limits guest access to ${days} ${days === 1 ? 'day' : 'days'}.`,
   conflict: 'Someone changed this first. Showing the latest state.',
+  staleDraft: 'The settings changed while you were editing. You can’t save this draft. Copy anything you need before editing the latest settings.',
+  discardDraft: 'Discard edits and show latest settings',
   confirmTitle: 'Change who can use this app?',
   confirmLabel: 'Change',
   widensRequests: 'People in your organization will be able to see that this app exists from its normal URL and request access.',

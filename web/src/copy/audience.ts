@@ -33,6 +33,8 @@ export const audienceCopyJa = {
   requestsRestricted: '上位の方針により、申請は受け付けていません。',
   daysRestricted: (days: number) => `上位の方針により、ゲストの利用期間は最長 ${days} 日です。`,
   conflict: 'ほかの人が先に変更しました。最新の状態を表示しています。',
+  staleDraft: '編集中に設定が変更されました。今の入力は保存できません。必要な内容を控えてから、最新の設定で編集し直してください。',
+  discardDraft: '入力を破棄して最新の設定を表示',
   confirmTitle: '利用できる人を変更しますか？',
   confirmLabel: '変更する',
   widensRequests: '社内の人が、通常の URL からこのアプリの存在を確認し、利用を申請できるようになります。',
