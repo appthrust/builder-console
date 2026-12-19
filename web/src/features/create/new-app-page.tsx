@@ -126,7 +126,6 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const { me, groups: groupRows, currentGroup } = useShell()
-  const aiGroupId = resolveBuildGroup(me, groupRows, currentGroup)
   const projectId = me.projectId
   const ai = useQuery({ ...capabilitiesOptions(projectId), enabled: me.canCreateApps })
   const scopedCreation = ai.isSuccess && ai.data.canCreate && !ai.data.canProposeLegacy
@@ -148,11 +147,10 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const isMemberGroup = (groupId: string) => memberGroupIds.has(groupId)
   const ownerContext = { requireDepartment: me.requireDepartment, memberGroupIds }
   const requestedGroupId = groupRows.find((group) => group.path === defaultGroupPath)?.id
-  const defaultGroupId =
-    (requestedGroupId && isMemberGroup(requestedGroupId) ? requestedGroupId : undefined) ??
-    aiGroupId ??
-    memberGroups[0]?.id ??
-    ''
+  const aiGroupId = requestedGroupId && isMemberGroup(requestedGroupId)
+    ? requestedGroupId
+    : resolveBuildGroup(me, groupRows, currentGroup)
+  const defaultGroupId = aiGroupId ?? memberGroups[0]?.id ?? ''
   // Without a membership, a Project that requires a group allows nothing from any entry: the same guidance as the AI
   // build page, before anything is sent. Where a group is optional only a ひな形 goes on, as 自分だけ (`ownerChoiceAllowed`).
   const noMembership = memberGroups.length === 0

@@ -3,7 +3,9 @@ import { ExternalLink, FolderTree, LayoutGrid } from 'lucide-react'
 import { directoryLinks } from '../../api/console'
 import { pathPrefixes, type Group } from '../../model/contracts/console'
 import { type Membership } from '../../model/contracts/console'
-import { appsQuery, membersQuery } from '../../api/queries/console'
+import { appsQuery, directoryAppsQuery, membersQuery } from '../../api/queries/console'
+import { isFinished, storeOrder } from '../../model/directory'
+import { AppStoreGrid } from './app-store-card'
 import { copy } from '../../copy'
 import { paths, type GroupTab } from '../../routes/paths'
 import { locale } from '../../shell/language'
@@ -90,8 +92,18 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
   const { me } = useShell()
   const apps = useQuery(appsQuery({ scope: 'all', groupId: group.id }))
   const lookup = useAppViews(me.projectId)
-  // The list covers the whole subtree, so each subgroup's count is the apps at or below its path.
-  const countIn = (child: Group) => apps.data?.filter((app) => app.group !== undefined && (app.group.path === child.path || app.group.path.startsWith(`${child.path}/`))).length
+  const directory = useQuery(directoryAppsQuery({ groupId: group.id }))
+  // The front page includes requestable apps. Keep their directory cards separate
+  // from the full records the caller may open, including during permission changes.
+  const listed = new Set(apps.data?.map((app) => app.id))
+  const requestable = storeOrder((directory.data ?? []).filter((entry) =>
+    !entry.canOpen && !listed.has(entry.id) && isFinished(lookup.viewFor(entry))))
+  const canCreateHere = me.canCreateApps && me.effectiveGroupIds.includes(group.id)
+  const countIn = (child: Group) => {
+    const within = (app: { group?: Pick<Group, 'path'> }) =>
+      app.group?.path === child.path || app.group?.path.startsWith(`${child.path}/`)
+    return (apps.data ?? []).filter(within).length + requestable.filter(within).length
+  }
   return (
     <div className="space-y-6">
       {subgroups.length > 0 ? (
@@ -108,7 +120,7 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
                 >
                   <FolderTree aria-hidden className="size-4 text-stone-400" />
                   {child.name}
-                  {apps.data ? <span className="rounded-full bg-stone-100 px-1.5 text-xs text-stone-500">{countIn(child)}</span> : null}
+                  {apps.data && directory.data && !lookup.loading ? <span className="rounded-full bg-stone-100 px-1.5 text-xs text-stone-500">{countIn(child)}</span> : null}
                 </HrefLink>
               </li>
             ))}
@@ -117,11 +129,12 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
       ) : null}
       <StatusLoadNotice lookup={lookup} />
       {apps.isRefetchError ? <StaleNotice updatedAt={apps.dataUpdatedAt} refetching={apps.isFetching} onRetry={() => void apps.refetch()} /> : null}
+      {directory.isRefetchError ? <StaleNotice updatedAt={directory.dataUpdatedAt} refetching={directory.isFetching} onRetry={() => void directory.refetch()} /> : null}
       {apps.isPending ? (
         <AppListSkeleton />
       ) : apps.isLoadingError ? (
         <LoadFailed error={apps.error} onRetry={() => void apps.refetch()} />
-      ) : (
+      ) : apps.data.length || (directory.isSuccess && !lookup.loading && !requestable.length) ? (
         <AppTable
           apps={apps.data}
           lookup={lookup}
@@ -131,9 +144,9 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
             <EmptyState
               icon={<LayoutGrid aria-hidden />}
               title={copy.group.appsEmpty}
-              body={me.canCreateApps ? text.group.emptyBody : undefined}
+              body={canCreateHere ? text.group.emptyBody : undefined}
               action={
-                me.canCreateApps ? (
+                canCreateHere ? (
                   <LinkButton tone="primary" href={paths.new({ group: group.path })}>
                     {text.group.createHere}
                   </LinkButton>
@@ -142,7 +155,14 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
             />
           }
         />
-      )}
+      ) : null}
+      {directory.isLoadingError ? (
+        <LoadFailed error={directory.error} onRetry={() => void directory.refetch()} />
+      ) : directory.isPending || lookup.loading ? (
+        <AppListSkeleton />
+      ) : requestable.length > 0 ? (
+        <AppStoreGrid entries={requestable} lookup={lookup} showGroup={subgroups.length > 0} label={copy.home.otherMatchesLabel} />
+      ) : null}
     </div>
   )
 }

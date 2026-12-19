@@ -90,6 +90,16 @@ async function advanceUntil(mock: MockControl, visible: () => Promise<void>, att
 }
 
 test.describe('console-v1 build conversation @app-build-console-conversation', () => {
+  test('AI creation uses the inherited team from the group page, not its parent @mock @story', async ({ page, mock, request }) => {
+    await conversationForEveryone(request)
+    await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
+    await page.goto(`/${seed.groups.teamA.path}`)
+    await page.getByRole('link', { name: /新しいアプリ/ }).click()
+    await page.getByLabel('やりたいことを書く', { exact: true }).fill('営業1課の備品を管理')
+    const start = await captureWrite(page, 'POST', BASE, () => page.getByRole('button', { name: 'AI と作る', exact: true }).click())
+    expect(start.body).toMatchObject({ groupId: seed.groups.teamA.id })
+  })
+
   test('an administrator turns it on for a member on 基盤の設定; the member starts from /new, answers, offers candidates, confirms a spec change, plans and creates; nothing asks for a publish name before creation @mock @story', async ({ page, mock, request }, testInfo) => {
     test.setTimeout(120_000)
     await mock.platform('codex', { available: true })

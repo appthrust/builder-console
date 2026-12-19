@@ -1,6 +1,16 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('See all retains directory-only apps without granting access @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto(`/${seed.groups.teamA.path}`)
+    await page.getByRole('link', { name: 'すべて →' }).click()
+    await expect(page.getByRole('main')).not.toContainText('このグループのアプリはまだありません。')
+    await expect(page.getByRole('link', { name: '見積作成を開く' })).toHaveCount(0)
+    await page.getByRole('link', { name: '見積作成を使いたい' }).click()
+    await expect(page).toHaveURL(/request-access\/mitsumori/)
+  })
+
   test('a viewer keeps normalized multi-field matches from home to the directory and back @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.goto('/?q=%20%20')

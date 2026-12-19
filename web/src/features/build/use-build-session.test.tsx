@@ -79,7 +79,10 @@ function Harness({ capture }: { capture(value: typeof build): void }) {
     (listener) => client.getQueryCache().subscribe(listener),
     () => client.getQueryData<BuildDraft>(queryKey)!,
   )
-  const session = useBuildSession(current, me, 'sales')
+  const session = useBuildSession(current, me, 'sales', [
+    { id: 'sales', name: '営業本部', path: 'sales' },
+    { id: 'team-a', name: '営業企画部', path: 'sales/team-a' },
+  ])
   useLayoutEffect(() => { capture(session) }, [capture, session])
   return null
 }
@@ -380,6 +383,14 @@ describe('preparation name synchronization', () => {
     expect(update).toHaveBeenCalledTimes(2)
     expect(build.failure).toBeUndefined()
     expect(build.session.messages).toEqual([])
+  })
+
+  test('a resumed draft accepts the saved team as its audience instead of the current parent', async () => {
+    await mount(draft, { ...initial, groupId: 'team-a' })
+    // No generic audience word such as 課 or チーム: only the saved group's name matches.
+    await act(async () => { build.send('営業企画部') })
+    expect(build.prepareOpen).toBe(false)
+    expect(client.getQueryData<ApplicationDraft>(queryKey)?.publishPreferences?.shareScope).toBe('group')
   })
 
   test('a 409 keeps audience replies flowing and retries preferences during implementation', async () => {

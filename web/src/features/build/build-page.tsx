@@ -65,10 +65,10 @@ export function BuildPage({ draftId }: { draftId: string }) {
 function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string; stale: ReactNode }) {
   const { me } = useShell()
   const groups = useGroups().data
-  const ownerGroupName = groups.find((group) => group.id === groupId)?.name
   const runId = useScopedRun(draft)
-  const build = useBuildSession(draft, me, groupId, ownerGroupName)
-  const suggestion = useNameSuggestion(draft, build.failure, groups.find((group) => group.id === groupId)?.path)
+  const build = useBuildSession(draft, me, groupId, groups)
+  const ownerGroupName = build.ownerGroup?.name
+  const suggestion = useNameSuggestion(draft, build.failure, build.ownerGroup?.path)
   const failure = build.failure?.reasonCode === 'PublishURLConflict' ? { ...build.failure, suggestedName: suggestion } : build.failure
   const [tab, setTab] = useState<'conversation' | 'artifact'>('conversation')
   const artifactCollapsed = useSelector(shellStore, (state) => state.artifactCollapsed)

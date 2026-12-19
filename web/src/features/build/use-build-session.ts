@@ -5,7 +5,7 @@ import { useCreateStore, useSelector } from '@tanstack/react-store'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../../api/build'
 import { buildDraftOptions, readDraft } from '../../api/queries/build'
-import { type Me } from '../../model/contracts/console'
+import type { Group, Me } from '../../model/contracts/console'
 import { platformErrorEnvelope } from '../../api/platform-error'
 import { isSessionExpiredError, sessionExpiryStore } from '../../api/session-expiry'
 import { classifyBuildFailure, failureOffers } from '../../model/build/failure'
@@ -26,7 +26,7 @@ const UNAVAILABLE_RETRY_DELAYS = [10_000, 20_000, 30_000, 60_000]
 /** A draft-write conflict waits independently of the conversation, capped at 30 seconds. */
 const NAME_RETRY_DELAYS = [1_000, 3_000, 10_000, 30_000]
 
-export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, ownerGroupName?: string) {
+export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, groups: readonly Pick<Group, 'id' | 'name' | 'path'>[]) {
   const { projectId } = me
   const queryClient = useQueryClient()
   // This hook receives a prop, not a useQuery result: its store can re-render before the parent's batched
@@ -40,6 +40,9 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
   })
   const store = useCreateStore<BuildSession>(initial)
   const session = useSelector(store)
+  // Binding keeps the saved department. Only older sessions without one use the current group.
+  const ownerGroup = groups.find((group) => group.id === (session.groupId || groupId))
+  const ownerGroupName = ownerGroup?.name
   const [failure, setFailure] = useState<BuildFailure>()
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(Date.now)
@@ -370,7 +373,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, o
     else if (context === 'turn' && !store.state.pending.length && isOneOf(conversationTurn?.status, 'failed')) send(conversationTurn!.userMessage)
   }
   return {
-    session, spec, app, implementation, failure, busy, result, proposal, domain, planBlocksStart, closed,
+    session, ownerGroup, spec, app, implementation, failure, busy, result, proposal, domain, planBlocksStart, closed,
     /** A reply typed now starts a run with that change (the stopped run's notice names it only then). */
     changeByReply,
     /** The created app's source repository (its build run link for the running-app build notice). */
