@@ -6,7 +6,7 @@ import { rootRoute } from './root'
 export const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  validateSearch: z.object({ q: z.string().default('') }),
+  validateSearch: z.object({ q: z.string().trim().default('') }),
   component: function HomeRoute() {
     const { q } = homeRoute.useSearch()
     return <HomePage q={q} />

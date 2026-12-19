@@ -1,6 +1,30 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('a viewer keeps normalized multi-field matches from home to the directory and back @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/?q=%20%20')
+    const search = page.getByRole('searchbox')
+    await expect(search).toHaveValue('')
+    const query = '見積　ＰＤＦ'
+    await search.fill(`　${query}　`)
+    await search.press('Enter')
+    await expect(page.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await page.getByRole('link', { name: /ディレクトリで探す/ }).click()
+    await expect(page).toHaveURL(url => url.pathname === '/company' && url.searchParams.get('q') === query)
+    await expect(search).toHaveValue(query)
+    await expect(page.getByRole('main')).toContainText('見積作成')
+    await search.fill('見積 営業1課')
+    await search.press('Enter')
+    await expect(page.getByRole('heading', { name: '「見積 営業1課」の検索結果' })).toBeVisible()
+    await expect(page.getByRole('main')).toContainText('見積作成')
+    await page.goBack()
+    await expect(search).toHaveValue(query)
+    await page.getByRole('link', { name: '検索をやめる' }).click()
+    await expect(search).toHaveValue('')
+    await expect(page).toHaveURL('/company')
+  })
+
   test('an account switch discards unsent guide and comment text even for another administrator @mock @story', async ({ page, mock }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/guide`)

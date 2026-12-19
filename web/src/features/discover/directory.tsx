@@ -21,7 +21,8 @@ import { matchesDirectoryEntrySearch } from './search'
 export function DirectoryPage({ q }: { q: string }) {
   useDocumentTitle(copy.directory.title)
   const { me, groups } = useShell()
-  const entries = useQuery(directoryAppsQuery({ q }))
+  // Server substring filtering would discard multi-word and width-normalized matches.
+  const entries = useQuery(directoryAppsQuery())
   const lookup = useAppViews(me.projectId)
 
   return (
@@ -57,10 +58,11 @@ function DirectorySearchBox({ q }: { q: string }) {
   const [followedQ, setFollowedQ] = useState(q)
   if (followedQ !== q) {
     setFollowedQ(q)
-    if (term !== q) setValue(q)
+    setValue(q)
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    setValue(term)
     if (term !== q) void navigate({ href: paths.directorySearch(term) })
   }
 

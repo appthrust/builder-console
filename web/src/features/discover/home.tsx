@@ -18,7 +18,7 @@ import { InboxPanel, useConsoleView } from '../inbox'
 import { AppListSkeleton, StatusLoadNotice } from './app-list'
 import { AppLaunchGrid, AppLaunchGridSkeleton, entryHref } from './app-store-card'
 import { text } from './copy'
-import { matchesAppSearch } from './search'
+import { matchesAppSearch, matchesDirectoryEntrySearch } from './search'
 
 /** Cards shown before 「もっと見る」, and how many more each press adds. */
 export const PAGE_SIZE = 24
@@ -69,7 +69,7 @@ export function HomePage({ q }: { q: string }) {
       {q ? <SearchResults q={q} lookup={lookup} /> : <UsableApps lookup={lookup} />}
       <p className="text-sm text-stone-500">
         {copy.home.directoryPrompt}{' '}
-        <HrefLink href={paths.directory} className="inline-flex min-h-10 items-center font-medium text-accent-strong underline underline-offset-2 hover:text-accent md:min-h-0">
+        <HrefLink href={paths.directorySearch(q)} className="inline-flex min-h-10 items-center font-medium text-accent-strong underline underline-offset-2 hover:text-accent md:min-h-0">
           {copy.home.directoryLink}
         </HrefLink>
       </p>
@@ -87,11 +87,12 @@ function SearchBox({ q }: { q: string }) {
   const [followedQ, setFollowedQ] = useState(q)
   if (followedQ !== q) {
     setFollowedQ(q)
-    if (term !== q) setValue(q)
+    setValue(q)
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    setValue(term)
     if (term !== q) void navigate({ search: { q: term } })
   }
 
@@ -212,8 +213,8 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
     .filter((app) => app.stackId && matchesAppSearch(app, q))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, locale()))
   // Nothing usable matched: offer what the directory knows, with 「使いたい」 (WF-07 C).
-  const directory = useQuery({ ...directoryAppsQuery({ q }), enabled: results.isSuccess && matches.length === 0 })
-  const others = (directory.data ?? []).filter((entry) => !entry.canOpen)
+  const directory = useQuery({ ...directoryAppsQuery(), enabled: results.isSuccess && matches.length === 0 })
+  const others = matches.length ? [] : (directory.data ?? []).filter((entry) => !entry.canOpen && matchesDirectoryEntrySearch(entry, q))
   return (
     <section aria-labelledby="home-results" aria-busy={results.isFetching}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
@@ -237,6 +238,8 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
         <AppLaunchGrid apps={matches} lookup={lookup} label={copy.home.resultsTitle(q)} />
       ) : directory.isPending ? (
         <AppListSkeleton rows={1} />
+      ) : directory.isLoadingError ? (
+        <LoadFailed error={directory.error} onRetry={() => void directory.refetch()} />
       ) : others.length > 0 ? (
         <div className="space-y-3">
           <p className="text-sm text-stone-600">{copy.home.noUsableMatch}</p>
