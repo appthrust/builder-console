@@ -52,6 +52,23 @@ async function expectOneShape(answered: BusinessApp) {
 }
 
 describe('the app query cache holds one shape', () => {
+  test('a late write cannot restore an app after a denied refresh', async () => {
+    const options = appQuery('a-mitsumori')
+    const previous = await client.fetchQuery(options)
+    globalThis.fetch = Object.assign(
+      async () => Response.json({ error: 'not_found', message: 'App not found' }, { status: 404 }),
+      { preconnect: originalFetch.preconnect },
+    )
+    await expect(client.fetchQuery(options)).rejects.toMatchObject({ status: 404 })
+    await writeAppCache(client, previous)
+    expect(client.getQueryData(options.queryKey)).toBeUndefined()
+    client.removeQueries({ queryKey: options.queryKey })
+    await writeAppCache(client, previous)
+    expect(client.getQueryData(options.queryKey)).toBeUndefined()
+    globalThis.fetch = mockFetch as typeof fetch
+    expect((await client.fetchQuery(options)).id).toBe(previous.id)
+  })
+
   test('the app update and the publish step (PATCH answer)', async () => {
     await expectOneShape(await updateApp('a-mitsumori', { displayName: '見積作成 v2' }))
   })

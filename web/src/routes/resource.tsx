@@ -2,7 +2,7 @@
 // decides whether the path is a group, an app or its directory entry (resolve) and follows the
 // redirect table: a moved/renamed group or app reached through an old path is
 // replaced with its current path, keeping the sub-page and query.
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createRoute, notFound, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 import { isConsoleError } from '../api/console'
@@ -11,7 +11,7 @@ import { AppPage } from '../features/app'
 import { EntryPage, GroupPage } from '../features/discover'
 import { paths, type AppTab, type GroupTab } from './paths'
 import { parseResourcePath } from './resource-path'
-import { NotFound, rootRoute } from './root'
+import { NotFound, rootRoute, RoutePending } from './root'
 
 const GROUP_TABS: Record<string, GroupTab> = { apps: 'apps', members: 'members' }
 const APP_TABS: Record<string, AppTab> = { guide: 'guide', data: 'data', releases: 'releases', settings: 'settings', logs: 'logs' }
@@ -83,8 +83,13 @@ function GroupResource({ id, tab }: { id: string; tab: GroupTab }) {
 }
 
 function AppResource({ id, tab }: { id: string; tab: AppTab }) {
-  const { data: app } = useSuspenseQuery(appQuery(id))
-  return <AppPage key={app.id} app={app} tab={tab} />
+  const read = useQuery(appQuery(id))
+  if (!read.data) {
+    if (read.isPending) return <RoutePending />
+    if (isConsoleError(read.error) && (read.error.status === 404 || read.error.status === 403)) return <NotFound />
+    throw read.error
+  }
+  return <AppPage key={read.data.id} app={read.data} tab={tab} />
 }
 
 function EntryResource({ id }: { id: string }) {

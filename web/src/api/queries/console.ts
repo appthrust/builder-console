@@ -4,6 +4,7 @@
 import { queryOptions, useQuery, useSuspenseQuery, type QueryClient } from '@tanstack/react-query'
 import { isResponseContractError } from '../boundary'
 import { isConsoleError } from '../console'
+import { accessLost, privateRead, privateReads } from './private-read'
 import { listCommentsContract, markCommentsSeenContract, postCommentContract, removeCommentContract } from '../contracts/console/comments'
 import { configContract } from '../contracts/console/config'
 import { groupsContract } from '../contracts/console/groups'
@@ -94,8 +95,32 @@ export const membersQuery = (groupId: string) =>
 export const appsQuery = (params: AppListParams) =>
   queryOptions({ queryKey: consoleKeys.apps(params), queryFn: () => apiGateway.console(appsContract, params) })
 
+// A mutation can settle even after the denied query has been garbage-collected.
+// Keep the denial until a fresh app read succeeds in this session.
+const deniedApps = new WeakMap<QueryClient, Set<string>>()
+
 export const appQuery = (appId: string) =>
-  queryOptions({ queryKey: consoleKeys.app(appId), queryFn: () => apiGateway.console(appContract, appId), retry: retryReadQuery, retryDelay: readRetryDelay })
+  queryOptions({
+    queryKey: consoleKeys.app(appId),
+    queryFn: (context) => privateRead(context, async (signal) => {
+      const { client } = context
+      try {
+        const app = await apiGateway.console(appContract, appId)
+        if (!signal.aborted) deniedApps.get(client)?.delete(appId)
+        return app
+      } catch (error) {
+        if (accessLost(error)) {
+          const denied = deniedApps.get(client) ?? new Set<string>()
+          denied.add(appId)
+          deniedApps.set(client, denied)
+        }
+        throw error
+      }
+    }),
+    retry: retryReadQuery,
+    retryDelay: readRetryDelay,
+    ...privateReads,
+  })
 
 /**
  * The one way a write's answer enters the app cache: the decoded `BusinessApp`
@@ -105,8 +130,10 @@ export const appQuery = (appId: string) =>
  */
 export async function writeAppCache(queryClient: QueryClient, app: BusinessApp): Promise<void> {
   const { queryKey } = appQuery(app.id)
+  // A late mutation response cannot undo a newer access denial.
+  if (deniedApps.get(queryClient)?.has(app.id)) return
   await queryClient.cancelQueries({ queryKey, exact: true })
-  queryClient.setQueryData(queryKey, app)
+  if (!deniedApps.get(queryClient)?.has(app.id)) queryClient.setQueryData(queryKey, app)
 }
 
 export const directoryAppsQuery = (params: DirectoryAppsParams = {}) =>

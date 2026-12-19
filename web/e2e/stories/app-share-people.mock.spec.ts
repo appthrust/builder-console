@@ -1,6 +1,25 @@
 import type { Page } from '@playwright/test'
 import { captureWrite, expect, seed, test, withExpectedFailures } from '../support/fixtures'
 
+test('removing access hides the open settings and stays hidden on back navigation @mock @story', async ({ page }) => {
+  const app = seed.apps.mitsumori
+  const path = `/api/console/apps/${app.id}`
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('link', { name: '設定', exact: true }).click()
+  const share = page.getByRole('button', { name: '共有', exact: true }).first()
+  await expect(share).toBeVisible()
+  await page.route(`**${path}`, (route) =>
+    route.fulfill({ status: 404, json: { error: 'not_found', message: 'App not found' } }))
+  await withExpectedFailures([{ method: 'GET', path, status: 404, count: 2, reason: 'private app access revoked while open and on back navigation' }], async () => {
+    const hidden = page.getByRole('heading', { name: 'ページが見つかりません' })
+    await expect(hidden).toBeVisible({ timeout: 12_000 })
+    await expect(share).toHaveCount(0)
+    await Promise.all([page.waitForResponse((response) => response.url().endsWith(path) && response.status() === 404), page.goBack()])
+    await expect(hidden).toBeVisible()
+    await expect(share).toHaveCount(0)
+  })
+})
+
 test('share by email, change role, remove, and copy the invitation @mock @story', async ({ page, context, mock, request }, testInfo) => {
   void mock
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
