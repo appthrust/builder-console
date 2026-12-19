@@ -2,22 +2,37 @@ import type { ReactNode } from 'react'
 
 /** Only this inline subset becomes elements; HTML and unsupported links stay text. */
 function inline(source: string): ReactNode[] {
-  const tokens = /(?<!!)\[([^\]\n]+)\]\(([^)\n]*)\)|\*\*([^*\n]+)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)|_([^_\n]+)_/g
+  const tokens = /(?<!!)\[([^\]\n]+)\]\(|\*\*([^*\n]+)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)|_([^_\n]+)_/g
   const nodes: ReactNode[] = []
   let cursor = 0
-  for (const match of source.matchAll(tokens)) {
+  let match: RegExpExecArray | null
+  while ((match = tokens.exec(source)) !== null) {
     nodes.push(source.slice(cursor, match.index))
-    const [text, label, url, bold, starItalic, underscoreItalic] = match
+    const [, label, bold, starItalic, underscoreItalic] = match
     if (label !== undefined) {
-      nodes.push(/^(https?:\/\/|mailto:)/.test(url)
+      // Only a closing parenthesis outside the URL's own pairs ends the link.
+      const start = tokens.lastIndex
+      let end = start
+      let depth = 0
+      for (; end < source.length && source[end] !== '\n'; end++) {
+        if (source[end] === '(') depth++
+        if (source[end] === ')') {
+          if (depth === 0) break
+          depth--
+        }
+      }
+      const url = source.slice(start, end)
+      const closed = source[end] === ')'
+      tokens.lastIndex = closed ? end + 1 : end
+      nodes.push(closed && /^(https?:\/\/|mailto:)/.test(url)
         ? <a key={match.index} href={url} rel="noreferrer" target="_blank" className="rounded underline underline-offset-2 hover:text-stone-900">{label}</a>
-        : text)
+        : source.slice(match.index, tokens.lastIndex))
     } else if (bold !== undefined) {
       nodes.push(<strong key={match.index}>{bold}</strong>)
     } else {
       nodes.push(<em key={match.index}>{starItalic ?? underscoreItalic}</em>)
     }
-    cursor = match.index + text.length
+    cursor = tokens.lastIndex
   }
   nodes.push(source.slice(cursor))
   return nodes

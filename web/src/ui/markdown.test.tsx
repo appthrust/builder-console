@@ -24,6 +24,22 @@ describe('Markdown', () => {
     expect(html.match(/rel="noreferrer"/g)).toHaveLength(3)
   })
 
+  test('preserves nested URL parentheses, adjacent punctuation and subsequent links', () => {
+    const source = '([仕様書](https://example.org/guide_(beta(v2))?a=(b)))、[次](https://example.org/next)**完了**'
+    const html = renderToStaticMarkup(<Markdown source={source} />)
+    expect(html).toContain('href="https://example.org/guide_(beta(v2))?a=(b)"')
+    expect(html).toContain('仕様書</a>)、<a')
+    expect(html).toContain('次</a><strong>完了</strong>')
+  })
+
+  test('never makes a partial link from an unclosed destination', () => {
+    const broken = '[仕様書](https://example.org/guide_(beta)'
+    const html = renderToStaticMarkup(<Markdown source={`${broken}\n[次](https://example.org/next)`} />)
+    expect(html).toContain(broken)
+    expect(html.match(/<a /g)).toHaveLength(1)
+    expect(html).toContain('href="https://example.org/next"')
+  })
+
   test('keeps HTML literal and never renders script or image elements', () => {
     const html = renderToStaticMarkup(<Markdown source={'<script>alert("unsafe")</script>\n<img src=x onerror=alert(1)>\n![写真](https://example.test/photo.png)'} />)
     expect(html).toContain('&lt;script&gt;alert(&quot;unsafe&quot;)&lt;/script&gt;')
