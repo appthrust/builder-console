@@ -13,6 +13,9 @@ export const mineRoute = createRoute({
     table: z.string().optional(),
     q: z.string().optional(),
     row: z.string().optional(),
+    offset: z.string().optional(),
+    orderBy: z.string().optional(),
+    direction: z.enum(['asc', 'desc']).optional().catch(undefined),
   }),
   component: function MineRoute() {
     const { status, stack, tool, table } = mineRoute.useSearch()

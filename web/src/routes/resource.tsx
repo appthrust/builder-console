@@ -32,7 +32,14 @@ export const resourceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
   // データ tab deep link (paths.appData); other pages ignore these.
-  validateSearch: z.object({ table: z.string().optional(), q: z.string().optional(), row: z.string().optional() }),
+  validateSearch: z.object({
+    table: z.string().optional(),
+    q: z.string().optional(),
+    row: z.string().optional(),
+    offset: z.string().optional(),
+    orderBy: z.string().optional(),
+    direction: z.enum(['asc', 'desc']).optional().catch(undefined),
+  }),
   loader: async ({ context: { queryClient }, params, location }): Promise<ResourceMatch> => {
     const parsed = parseResourcePath(params._splat ?? '')
     if (!parsed) throw notFound()

@@ -109,6 +109,28 @@ test.describe('App data @app-data', () => {
     await expect(pager).toContainText('51〜100 行目')
   })
 
+  test('a row link restores the sorted second page after reload @mock @story', async ({ page }) => {
+    await page.goto(`${dataUrl}?table=public.stock_movements`)
+    const first = page.getByRole('table').getByRole('columnheader').first()
+    await first.getByRole('button').click()
+    await expect(page).toHaveURL(/orderBy=/)
+    await page.getByRole('button', { name: '次の 50 行' }).click()
+    await expect(page.getByRole('navigation', { name: 'ページ', exact: true })).toContainText('51〜100 行目')
+    const row = page.locator('tbody tr').first()
+    const id = await row.locator('td').first().innerText()
+    await row.getByRole('link').first().click()
+    await expect(page.getByRole('dialog')).toContainText(id)
+    await page.reload()
+    await expect(page.getByRole('dialog')).toContainText(id)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: 'ページ', exact: true })).toContainText('51〜100 行目')
+    await expect(page).toHaveURL(/orderBy=/)
+    await page.getByRole('searchbox').fill('入庫')
+    await expect(page).toHaveURL(/q=/)
+    await expect(page).not.toHaveURL(/offset=/)
+  })
+
   test('a view and a 表 without a key are read-only @mock @story', async ({ page, mock }) => {
     void mock
     await page.goto(`${dataUrl}?table=public.inventory_summary`)

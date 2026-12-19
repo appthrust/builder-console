@@ -1,6 +1,6 @@
 // データ tab (design/platform/builder-console-app-data.md): orchestration only.
-// The URL holds the selected 表 (`?table`), the search (`?q`) and the open row
-// (`?row`); sort and page are local to the selected 表. Platform vocabulary
+// Row links preserve the table, search, sort and page: the sheet resolves its
+// key against the visible page, not the whole table. Platform vocabulary
 // stays in src/model/data-catalog.ts and src/api/queries.ts. The app page passes
 // its app and view; an operations panel without a Console app passes a DataContext.
 import { useNavigate, useSearch } from '@tanstack/react-router'
@@ -120,10 +120,15 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
 }) {
   const q = search.q?.trim() ?? ''
   const [draft, setDraft] = usePerCollection(collection.id, q)
-  const [sort, setSort] = usePerCollection<GridSort>(collection.id, { direction: 'asc' })
-  // The page belongs to one search term; a new term starts at the first page.
-  const [page, setPage] = usePerCollection(collection.id, { q, offset: 0 })
-  const offset = page.q === q ? page.offset : 0
+  const orderBy = collection.fields.find((field) => field.name === search.orderBy && field.kind !== 'json')?.name
+  const direction = orderBy && search.direction === 'desc' ? 'desc' : 'asc'
+  const sort: GridSort = { orderBy, direction }
+  const requested = Number(search.offset)
+  const offset = Number.isSafeInteger(requested) && requested > 0 && requested % DATA_PAGE_SIZE === 0 ? requested : 0
+  const grid: AppDataSearch = {
+    table: collection.id, q: q || undefined, orderBy,
+    direction: orderBy ? direction : undefined, offset: offset ? String(offset) : undefined,
+  }
   const [creating, setCreating] = usePerCollection(collection.id, false)
 
   const rows = useDatabaseRows(projectId, databaseId, collection.schema, collection.name, {
@@ -137,9 +142,11 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   useEffect(() => {
     const term = draft.trim()
     if (term === q) return
-    const timer = setTimeout(() => go({ table: collection.id, ...(term ? { q: term } : {}) }, true), SEARCH_DEBOUNCE_MS)
+    const timer = setTimeout(() => go({
+      table: collection.id, q: term || undefined, orderBy, direction: orderBy ? direction : undefined,
+    }, true), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [draft, q, collection.id, go])
+  }, [draft, q, collection.id, orderBy, direction, go])
 
   // Back/forward changed the term: the box follows the URL.
   const [syncedQ, setSyncedQ] = useState(q)
@@ -228,11 +235,10 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
               collection={collection}
               rows={page.rows}
               sort={sort}
-              onSortChange={(next) => {
-                setSort(next)
-                setPage({ q, offset: 0 })
-              }}
-              rowHref={collection.primaryKey ? (row) => href({ table: collection.id, q: q || undefined, row: row.key }) : undefined}
+              onSortChange={(next) => go({
+                table: collection.id, q: grid.q, orderBy: next.orderBy, direction: next.orderBy ? next.direction : undefined,
+              }, true)}
+              rowHref={collection.primaryKey ? (row) => href({ ...grid, row: row.key }) : undefined}
               emptyState={
                 q ? (
                   <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={() => setDraft('')}>{dataText.clearSearch}</Button>} />
@@ -243,7 +249,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
               offset={offset}
               limit={DATA_PAGE_SIZE}
               hasNext={page.truncated}
-              onPage={(next) => setPage({ q, offset: next })}
+              onPage={(next) => go({ ...grid, offset: next ? String(next) : undefined })}
               fetchedAt={fetchedAt}
               refreshing={rows.isFetching}
               onRefresh={() => {
@@ -266,7 +272,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
           onOpenChange={(open) => {
             if (open) return
             if (creating) setCreating(false)
-            else go({ table: collection.id, ...(q ? { q } : {}) }, true)
+            else go(grid, true)
           }}
           canEdit={writable}
         />

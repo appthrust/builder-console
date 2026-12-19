@@ -5,7 +5,14 @@ export type GroupTab = 'front' | 'apps' | 'members'
 export type AppTab = 'overview' | 'guide' | 'data' | 'releases' | 'settings' | 'logs'
 
 /** データ tab deep link: `table` = `<schema>.<name>`, `q` = search, `row` = key of the row whose sheet is open. */
-export type AppDataSearch = { table?: string; q?: string; row?: string }
+export type AppDataSearch = {
+  table?: string
+  q?: string
+  row?: string
+  offset?: string
+  orderBy?: string
+  direction?: 'asc' | 'desc'
+}
 
 export type NewAppSearch = { group?: string; resume?: string; template?: string; intent?: string }
 
@@ -25,7 +32,8 @@ const encodePath = (path: string) => path.split('/').filter(Boolean).map(encodeU
 export const paths = {
   home: '/',
   search: (q: string) => (q ? `/?${new URLSearchParams({ q })}` : '/'),
-  mine: ({ status, stack, tool, table, q, row }: MineSearch = {}) => withSearch('/mine', { status, stack, tool, table, q, row }),
+  mine: ({ status, stack, tool, table, q, row, offset, orderBy, direction }: MineSearch = {}) =>
+    withSearch('/mine', { status, stack, tool, table, q, row, offset, orderBy, direction }),
   drafts: () => '/-/drafts',
   directory: '/company',
   directorySearch: (q: string) => withSearch('/company', { q }),
@@ -42,8 +50,8 @@ export const paths = {
   group: (path: string, tab: GroupTab = 'front') => `/${encodePath(path)}${tab === 'front' ? '' : `/-/${tab}`}`,
   /** An app page from the app's canonical path (`BusinessApp.path`, `DirectoryEntry.path`), never rebuilt from its group. */
   app: (appPath: string, tab: AppTab = 'overview') => `/${encodePath(appPath)}${tab === 'overview' ? '' : `/-/${tab}`}`,
-  appData: (appPath: string, { table, q, row }: AppDataSearch = {}) =>
-    withSearch(`/${encodePath(appPath)}/-/data`, { table, q, row }),
+  appData: (appPath: string, { table, q, row, offset, orderBy, direction }: AppDataSearch = {}) =>
+    withSearch(`/${encodePath(appPath)}/-/data`, { table, q, row, offset, orderBy, direction }),
   appById: (appId: string) => `/-/apps/${encodeURIComponent(appId)}`,
   /** A maker's page: who they are and the apps they own. */
   person: (personId: string) => `/-/people/${encodeURIComponent(personId)}`,
