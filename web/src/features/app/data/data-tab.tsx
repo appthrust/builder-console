@@ -131,7 +131,8 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
     table: collection.id, q: q || undefined, orderBy,
     direction: orderBy ? direction : undefined, offset: offset ? String(offset) : undefined,
   }
-  const [creating, setCreating] = usePerCollection(collection.id, false)
+  // A confirmed history move to another row must replace the local create sheet.
+  const [creating, setCreating] = usePerCollection(JSON.stringify([collection.id, search.row]), false)
 
   const rows = useDatabaseRows(projectId, databaseId, collection.schema, collection.name, {
     limit: DATA_PAGE_SIZE,

@@ -27,7 +27,13 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   }, [])
   const blocker = useBlocker({
     // On /mine the selected stack and tool identify the form, not just the path.
-    shouldBlockFn: ({ current, next }) => messages.size > 0 && (current.pathname !== next.pathname ||
+    shouldBlockFn: ({ current, next, action }) => messages.size > 0 && (current.pathname !== next.pathname ||
+      // Browser history can replace a sheet without invoking its close dialog.
+      // The sheet's own confirmed close uses REPLACE and must not prompt twice.
+      ((action === 'BACK' || action === 'FORWARD' || action === 'GO') &&
+        (current.routeId === '/$' || current.routeId === '/mine') &&
+        (next.routeId === '/$' || next.routeId === '/mine') &&
+        (current.search.table !== next.search.table || current.search.row !== next.search.row)) ||
       // Entering or leaving the user preview replaces the form at the same path.
       isUserPreview(current.search) !== isUserPreview(next.search) ||
       (current.routeId === '/mine' && next.routeId === '/mine' &&

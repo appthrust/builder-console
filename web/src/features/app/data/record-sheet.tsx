@@ -73,7 +73,7 @@ export function RecordSheet(props: RecordSheetProps) {
           aria-describedby={undefined}
           onCloseAutoFocus={focus.onCloseAutoFocus}
           onEscapeKeyDown={guardDismiss}
-          onInteractOutside={guardDismiss}
+          onPointerDownOutside={guardDismiss}
           className="fixed inset-0 z-50 flex flex-col bg-white shadow-xl animate-fade-in focus:outline-none sm:inset-y-0 sm:right-0 sm:left-auto sm:w-full sm:max-w-lg sm:border-l sm:border-line"
         >
           {/* Remounted per row: a different row (or create) never inherits a draft. */}
