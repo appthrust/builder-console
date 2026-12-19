@@ -2,6 +2,36 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('resizing a comment transfers focus only when its toggle disappears under the keyboard @mock @story', async ({ page, request }) => {
+  const app = seed.apps.keihi
+  const body = '経費の明細を確認してください。申請を更新したので、担当者の欄もあわせて確認してください。以上です'
+  expect((await request.post(`/api/console/apps/${app.id}/comments`, { data: { body } })).ok()).toBe(true)
+  const narrow = { width: 320, height: 640 }
+  const wide = { width: 1280, height: 860 }
+  await page.setViewportSize(narrow)
+  await page.goto(`/${app.groupPath}/${app.slug}#voices`)
+  const panel = page.getByTestId('voices-panel')
+  const message = panel.getByText(body, { exact: true })
+  const expand = panel.getByRole('button', { name: '全文を表示' })
+  const collapse = panel.getByRole('button', { name: '折りたたむ' })
+  await expand.press('Enter')
+  await expect(collapse).toBeFocused()
+  for (const viewport of [{ width: 768, height: 800 }, wide]) {
+    await page.setViewportSize(viewport)
+    await expect(collapse).toHaveCount(0)
+    await expect(message).toBeFocused()
+    await expect(message).toBeInViewport({ ratio: 1 })
+  }
+  await page.setViewportSize(narrow)
+  await collapse.press('Space')
+  await expect(expand).toBeFocused()
+  const all = panel.getByRole('link', { name: 'すべて見る' })
+  await all.focus()
+  await page.setViewportSize(wide)
+  await expect(expand).toHaveCount(0)
+  await expect(all).toBeFocused()
+})
+
 test('a clipped comment stays unread until keyboard expansion @mock @story', async ({ page }) => {
   const app = seed.apps.keihi
   const path = `/api/console/apps/${app.id}/comments`

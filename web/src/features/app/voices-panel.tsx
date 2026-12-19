@@ -17,12 +17,22 @@ import { text } from './copy'
 function FeedbackBody({ body, onVisible }: { body: string; onVisible?: RefCallback<HTMLParagraphElement> }) {
   const id = useId()
   const paragraph = useRef<HTMLParagraphElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState(false)
   useLayoutEffect(() => {
     const element = paragraph.current
-    if (!element || expanded) return
-    const measure = () => setClipped(element.scrollHeight > element.clientHeight)
+    if (!element) return
+    const measure = () => {
+      // An expanded paragraph has no overflow. Compare with the three-line
+      // preview instead so a wider layout can retire a redundant toggle.
+      const needsToggle = expanded
+        ? element.scrollHeight > Math.round(3 * parseFloat(getComputedStyle(element).lineHeight))
+        : element.scrollHeight > element.clientHeight
+      if (!needsToggle && toggle.current === document.activeElement) element.focus({ preventScroll: true })
+      if (document.activeElement === element) element.scrollIntoView({ block: 'nearest' })
+      setClipped(needsToggle)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -36,12 +46,12 @@ function FeedbackBody({ body, onVisible }: { body: string; onVisible?: RefCallba
   return (
     <>
       {clipped && (
-        <button type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}
+        <button ref={toggle} type="button" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}
           className="inline-flex min-h-10 items-center text-sm font-medium text-accent-strong hover:underline md:min-h-8">
           {expanded ? text.maintainer.voicesCollapse : text.maintainer.voicesExpand}
         </button>
       )}
-      <p id={id} ref={paragraph} className={`mt-1 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800${expanded ? '' : ' line-clamp-3'}`}>{body}</p>
+      <p id={id} ref={paragraph} tabIndex={-1} className={`mt-1 scroll-mt-24 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800${expanded ? '' : ' line-clamp-3'}`}>{body}</p>
     </>
   )
 }
