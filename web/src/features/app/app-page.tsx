@@ -177,7 +177,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
             onDelete={openDelete}
           />
         ) : current === 'guide' ? (
-          <GuideTab key={app.id} app={app} view={view} canEdit={canEdit} />
+          <GuideTab key={app.id} app={app} view={view} canEdit={canEdit} covered={navigating || dialog?.tab === tab} />
         ) : current === 'data' ? (
           deciding || !databaseId ? <Loading /> : <DataTab projectId={projectId} app={app} view={view} canEdit={operations?.writeData === true} isAdmin={me.isConsoleAdmin} />
         ) : current === 'releases' ? (

@@ -1,6 +1,40 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('guide comments clear feedback only after another person’s message comes into view @mock @story', async ({ page }) => {
+    const app = seed.apps.keihi
+    const path = `/${app.groupPath}/${app.slug}`
+    const seen = `/api/console/apps/${app.id}/comments/seen`
+    let writes = 0
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === seen) writes++
+    })
+    await page.setViewportSize({ width: 320, height: 640 })
+    const message = page.getByText('総務でも使いたいです。相談できますか？', { exact: true })
+    await page.goto(`${path}?as=user#comments`)
+    await message.scrollIntoViewIfNeeded()
+    await expect(message).toBeInViewport()
+    await page.goto(`${path}/-/guide`)
+    await expect(message).toBeVisible()
+    await expect(message).not.toBeInViewport()
+    await page.goto('/')
+    const feedback = page.getByRole('link', { name: `${app.name}: コメントを見る` })
+    await expect(feedback).toBeVisible()
+    expect(writes).toBe(0)
+    await page.goto(`${path}/-/guide`)
+    await expect(message).not.toBeInViewport()
+    const acknowledged = page.waitForResponse(response => new URL(response.url()).pathname === seen)
+    await message.scrollIntoViewIfNeeded()
+    await expect(message).toBeInViewport()
+    expect((await acknowledged).status()).toBe(204)
+    await page.reload()
+    await message.scrollIntoViewIfNeeded()
+    await page.goto('/')
+    await expect(page.getByRole('link', { name: `${app.name}: 申請を見る` })).toBeVisible()
+    await expect(feedback).toHaveCount(0)
+    expect(writes).toBe(1)
+  })
+
   test('all home search exits restore the selected department without limiting the search @mock @story', async ({ page }) => {
     await page.goto('/')
     const team = page.getByRole('group', { name: '使えるアプリの絞り込み' }).getByRole('button', { name: '営業1課' })

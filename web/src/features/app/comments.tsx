@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { MoreHorizontal, Trash2 } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefCallback } from 'react'
 import { isConsoleError } from '../../api/console'
 import { isUnknownPerson, membershipRoots, type AppComment, type Group, type Me, type PersonRef } from '../../model/contracts/console'
 import { commentsQuery, useGroups, useMe } from '../../api/queries/console'
@@ -46,7 +46,13 @@ export function commentErrorText(error: unknown): string | undefined {
 /** The section's heading; the default is 「コメント（N）」, the intro page passes 「担当者に伝える」 (ux-design §6.10). */
 export type CommentsHeading = { title: ReactNode; lead?: ReactNode; actions?: ReactNode }
 
-type CommentsProps = { appId: string; owners: readonly PersonRef[]; canDeleteAny: boolean; heading?: CommentsHeading }
+type CommentsProps = {
+  appId: string
+  owners: readonly PersonRef[]
+  canDeleteAny: boolean
+  heading?: CommentsHeading
+  feedbackRef?: RefCallback<HTMLParagraphElement>
+}
 
 /** Anchor of the comments section (the maintainer's 「利用者の声」 links to it on the guide tab). */
 export const COMMENTS_ANCHOR = 'comments'
@@ -57,10 +63,13 @@ export function Comments(props: CommentsProps) {
   return <CommentThread key={props.appId} {...props} />
 }
 
-function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) {
+function CommentThread({ appId, owners, canDeleteAny, heading, feedbackRef }: CommentsProps) {
   const me = useMe().data
   const groups = useGroups().data
   const comments = useQuery(commentsQuery(appId))
+  const feedback = feedbackRef && comments.isSuccess && !comments.isFetching
+    ? comments.data.find(comment => comment.author.id !== me.person.id)
+    : undefined
   const post = usePostComment(appId)
   const remove = useRemoveComment(appId)
   const [body, setBody] = useState('')
@@ -182,7 +191,7 @@ function CommentThread({ appId, owners, canDeleteAny, heading }: CommentsProps) 
                           {ownerIds.has(comment.author.id) ? <span className="rounded bg-stone-100 px-1.5 py-0.5 text-stone-700">{text.comments.ownerBadge}</span> : null}
                           <time dateTime={comment.createdAt}>{relativeTime(comment.createdAt)}</time>
                         </div>
-                        <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
+                        <p ref={comment === feedback && !deleting ? feedbackRef : undefined} className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-stone-800">{comment.body}</p>
                       </div>
                       {canDeleteComment(comment, me.person.id, canDeleteAny) ? (
                         <DropdownMenu>
