@@ -139,7 +139,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
           <LinkTabs label={text.header.tabsLabel} tabs={tabs} current={current} />
         </div>
         <div className="self-end sm:mb-6 sm:flex sm:h-[41px] sm:shrink-0 sm:items-center sm:self-auto sm:border-b sm:border-stone-200 sm:pl-4">
-          <UserViewLink app={app} />
+          <UserViewLink />
         </div>
       </div>
 

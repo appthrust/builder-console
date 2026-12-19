@@ -88,6 +88,28 @@ test.describe('Discover navigation @discover', () => {
     await expect(save).toBeEnabled()
   })
 
+  test('leaving user preview restores the original section and sorted data view @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const base = `/${app.groupPath}/${app.slug}/-`
+    const preview = page.getByRole('link', { name: /利用者にはこう見えます/ })
+    const exit = page.getByRole('button', { name: 'もとに戻る' })
+    for (const section of ['guide#comments', 'settings#share']) {
+      await page.goto(`${base}/${section}`)
+      await preview.click()
+      await exit.click()
+      await expect(page).toHaveURL(`${base}/${section}`)
+      await expect(page.locator(`#${section.split('#')[1]}`)).toBeInViewport()
+    }
+    const data = `${base}/data?table=public.products&orderBy=id&direction=desc`
+    await page.goto(data)
+    await expect(page.getByText('ノートPC', { exact: true }).first()).toBeVisible()
+    await preview.click()
+    await expect(page.getByText('ノートPC', { exact: true })).toHaveCount(0)
+    await exit.click()
+    await expect(page).toHaveURL(data)
+    await expect(page.getByText('ノートPC', { exact: true }).first()).toBeVisible()
+  })
+
   test('a preview comment survives cancelling departure and is discarded only on confirmation @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`

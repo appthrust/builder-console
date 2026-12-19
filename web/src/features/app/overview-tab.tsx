@@ -1,4 +1,5 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
+import { useLocation } from '@tanstack/react-router'
 import { ExternalLink, History, ScrollText } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { keys } from '../../api/queries/shared'
@@ -25,10 +26,13 @@ import { ToolsPanel } from './tools-panel'
 import { VoicesPanel } from './voices-panel'
 
 /** 「利用者にはこう見えます →」 (WF-05 ②): the same page drawn as a user sees it (`?as=user`, app-page.tsx). */
-export function UserViewLink({ app }: { app: Pick<BusinessApp, 'path'> }) {
+export function UserViewLink() {
+  const { pathname, searchStr, hash } = useLocation()
+  const search = new URLSearchParams(searchStr)
+  search.set('as', 'user')
   return (
     <HrefLink
-      href={`${paths.app(app.path)}?as=user`}
+      href={`${pathname}?${search}${hash ? `#${hash}` : ''}`}
       className="inline-flex min-h-10 items-center text-sm font-medium text-accent-strong underline underline-offset-2 hover:text-accent md:min-h-8"
       data-testid="user-view-link"
     >

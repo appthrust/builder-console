@@ -128,7 +128,8 @@ export function useUserPreview(): { active: boolean; exit: () => void } {
     active,
     exit: () => {
       search.delete('as')
-      void navigate({ href: `${location.pathname}${search.size ? `?${search}` : ''}`, replace: true })
+      const hash = location.hash ? `#${location.hash}` : ''
+      void navigate({ href: `${location.pathname}${search.size ? `?${search}` : ''}${hash}`, replace: true })
     },
   }
 }
