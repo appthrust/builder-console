@@ -58,6 +58,33 @@ for (const timing of ['during review', 'during submission']) test(`a concurrent 
   await expect(save).toBeDisabled()
 })
 
+test('mobile guest invitations reject malformed domains and wrap long addresses @mock @story', async ({ page, mock }) => {
+  await governByPlatform(mock)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const sharing = page.getByRole('dialog', { name: '共有', exact: true })
+  await sharing.getByRole('radio', { name: /^招待したゲストも可/ }).click()
+  await sharing.getByRole('button', { name: '利用できる人を保存' }).click()
+  await page.getByRole('button', { name: '変更する', exact: true }).click()
+  const email = sharing.getByRole('textbox', { name: '招待先のメールアドレス' })
+  const preview = sharing.getByRole('button', { name: '招待を確認' })
+  await email.fill('guest@example..org')
+  await expect(preview).toBeDisabled()
+  await expect(sharing.getByText('メールアドレスを正しく入力してください。')).toBeVisible()
+  const address = `${'w'.repeat(57)}+qa@example.org`
+  await email.fill(address)
+  await preview.click()
+  const review = page.getByRole('dialog', { name: 'ゲストを招待しますか？' })
+  await expect(review).toContainText(address)
+  const fits = (element: Element) => element.scrollWidth <= element.clientWidth
+  expect(await review.evaluate(fits)).toBe(true)
+  const sent = await captureWrite(page, 'POST', `${A}/invitations`, () => review.getByRole('button', { name: '招待を送る' }).click())
+  expect(sent.body).toEqual({ email: address, days: 30 })
+  await expect(sharing.getByText(`${address} に招待を送りました。`)).toBeVisible()
+  expect(await sharing.evaluate(fits)).toBe(true)
+})
+
 test('a refreshed guest limit or suspension invalidates an obsolete invitation review @mock @story', async ({ page, mock, request }) => {
   await governByPlatform(mock)
   const changeLimit = async (days: number) => {

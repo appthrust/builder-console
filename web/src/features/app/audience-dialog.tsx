@@ -5,6 +5,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseInfiniteQueryResult, type InfiniteData } from '@tanstack/react-query'
 import { Building2, Clock3, Mail, MessageSquareOff, UserRoundCheck, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { z } from 'zod'
 import {
   approveAccessRequest,
   cancelInvitation,
@@ -46,7 +47,7 @@ type Rows<T> = UseInfiniteQueryResult<InfiniteData<Page<T>>, unknown>
 
 const rowsOf = <T,>(query: Rows<T>): T[] => query.data?.pages.flatMap((page) => page.data) ?? []
 const at = (value: string) => new Date(value).toLocaleString(locale())
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL = z.email()
 
 // Console's people directory has no issuer. Matching on subject alone could
 // show an employee's identity for a guest from another realm.
@@ -433,7 +434,7 @@ function InvitationsSection({ appRef, policy, invitations, onDirty }: { appRef: 
   const [sent, setSent] = useState<{ id: string; email: string }>()
   const daysText = days ?? String(max)
   const dayCount = Number(daysText)
-  const emailValid = EMAIL.test(email.trim())
+  const emailValid = EMAIL.safeParse(email.trim()).success
   const daysValid = validGuestDays(dayCount, max)
   const allowed = policy.effective.allowGuests && validGuestDays(max)
   // The default duration follows the effective limit, but a reviewed invitation
@@ -493,7 +494,7 @@ function InvitationsSection({ appRef, policy, invitations, onDirty }: { appRef: 
           <p className="text-xs text-stone-500">{words.inviteNote}</p>
         </form>
       )}
-      {sent && !closed.some((row) => row.id === sent.id) ? <Notice tone="success">{words.inviteSent(sent.email)}</Notice> : null}
+      {sent && !closed.some((row) => row.id === sent.id) ? <Notice tone="success" className="break-words">{words.inviteSent(sent.email)}</Notice> : null}
       {confirmation.unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />
         : invite.error && !review ? inviteStatus === 403 ? <Notice tone="error">{words.inviteDenied}</Notice> : inviteStatus === 429 ? <Notice tone="error">{words.inviteTooMany}</Notice> : <ActionError error={invite.error} />
           : cancel.error ? <ActionError error={cancel.error} /> : null}
@@ -530,7 +531,7 @@ function InvitationsSection({ appRef, policy, invitations, onDirty }: { appRef: 
       <ConfirmDialog
         open={Boolean(review)} onOpenChange={(next) => { if (!next && !invite.isPending) setReview(undefined) }}
         title={words.inviteConfirmTitle} confirmLabel={words.inviteConfirmLabel}
-        body={review ? words.inviteConfirmBody(review.email, review.days) : null}
+        body={review ? <span className="break-words">{words.inviteConfirmBody(review.email, review.days)}</span> : null}
         onConfirm={() => { if (review) invite.mutate(review) }} pending={invite.isPending} error={invite.error ?? undefined}
       />
     </section>
