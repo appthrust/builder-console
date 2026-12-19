@@ -7,9 +7,9 @@ export const mineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/mine',
   validateSearch: z.object({
-    status: z.literal('problem').optional(),
+    status: z.literal('problem').optional().catch(undefined),
     stack: z.string().optional(),
-    tool: z.enum(['settings', 'data']).optional(),
+    tool: z.enum(['settings', 'data']).optional().catch(undefined),
     table: z.string().optional(),
     q: z.string().optional(),
     row: z.string().optional(),

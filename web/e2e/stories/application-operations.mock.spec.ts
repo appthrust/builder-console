@@ -32,6 +32,21 @@ test.describe('Operations on a Platform app outside the console @mock @story @ja
     await mock.platform('adoption', { developer: { app: target, personId: 'p-kobayashi' } })
   })
 
+  test('unknown filter and tool values preserve the valid parts of a mine link', async ({ page }) => {
+    const requests = watch(page)
+    await page.goto(`/mine?status=all&stack=${target}&tool=logs`)
+    const panel = page.getByRole('region', { name: `${target}の作業`, exact: true })
+    await expect(panel.getByRole('link', { name: '設定値' })).toBeVisible()
+    await expect(panel.getByRole('link', { name: 'データ' })).toBeVisible()
+    expect(requests.paths(0, path => path === envPath(target) || path.startsWith(database(target)))).toEqual([])
+
+    await page.goto('/mine?status=problem&tool=logs')
+    await expect(page.getByText('問題ありのアプリはありません', { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'すべて見る', exact: true }).click()
+    await expect(page).toHaveURL('/mine')
+    await expect(page.getByRole('combobox', { name: '作業するアプリ' })).toBeVisible()
+  })
+
   test('a non-owner works on the chosen stack only; another stack and a revoked grant show nothing of it', async ({ page, mock }, testInfo) => {
     const requests = watch(page)
     await page.goto('/')
