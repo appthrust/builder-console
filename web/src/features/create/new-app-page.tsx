@@ -315,6 +315,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     void destinationRead.refetch()
   }
   const canCreate = me.canCreateApps
+  const publicScopeBlocked = share.scope === 'public' && !me.isConsoleAdmin
   const templateProblem = values.entry !== 'template' || catalogLoading || catalogFailed
     ? undefined
     : !selectedTemplate || !templateUsableFor(selectedTemplate, 'github-template')
@@ -770,7 +771,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   // After a destination answer the shown destination is re-read; nothing is sent until the new one is on screen.
   const destinationRereading = failure?.destination !== undefined && destinationRead.isFetching
   const keptHold = keptState === 'checking' || keptState === 'unknown'
-  const blockedSubmit = !canCreate || keptGroup !== undefined || !ownerAllowed || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold ||
+  const blockedSubmit = !canCreate || publicScopeBlocked || keptGroup !== undefined || !ownerAllowed || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold ||
     launchStopped || launchRead === 'reading' || resume.draftUnknown === true
   // The confirm step's own fixed notice when no destination is resolved; a blocked answer at submit says the same and is not repeated.
   // Going on from an earlier attempt does not need the destination resolved now.
@@ -779,7 +780,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     step === 0
       ? { label: copy.create.next, disabled: !entryReady(values.entry) }
       : step < 3
-        ? { label: copy.create.next, disabled: false }
+        ? { label: copy.create.next, disabled: step === 2 && publicScopeBlocked }
         : { label: search.resume || launch ? copy.create.confirm.resume : retrying ? copy.create.confirm.retry : copy.create.confirm.submit, disabled: !(continuing ? continueReady : entryReady(values.entry)) || !catalog || !domain || blockedSubmit }
 
   const onSubmit = (event: FormEvent) => {
@@ -952,6 +953,9 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
               </div>
             ) : null}
 
+            {canCreate && step >= 2 && publicScopeBlocked ? (
+              <Notice tone="warning">{copy.create.share.publicRestricted}</Notice>
+            ) : null}
             <div className="mt-8 flex flex-col-reverse gap-3 border-t border-stone-100 pt-5 sm:flex-row sm:items-center">
               {step > 0 ? (
                 <Button type="button" tone="secondary" onClick={back} disabled={busy}>

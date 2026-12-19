@@ -54,11 +54,15 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   // An app without a department suggests no group: the owner picks each one.
   const [groupIds, setGroupIds] = useState(app.share.groupIds.length ? [...app.share.groupIds] : app.group ? [app.group.id] : [])
   const [confirm, setConfirm] = useState<KnownShare>()
+  const publicScopeBlocked = scope === 'public' && !me.isConsoleAdmin
+  // A previous confirmation must not reappear if the grant is restored.
+  if (confirm && (!canEdit || !share || (confirm.scope === 'public' && !me.isConsoleAdmin))) setConfirm(undefined)
   const [invitationEmail, setInvitationEmail] = useState('')
   const requestKey = useRef('')
   const scopeWrite = useMutation({
     mutationFn: async (share: KnownShare) => {
       if (!canEdit) throw new Error(copy.common.loadFailed)
+      if (share.scope === 'public' && !me.isConsoleAdmin) throw new Error(copy.create.share.publicRestricted)
       if (!publishId) throw new Error(words.unavailable)
       // Never PATCH intent before the user's platform write has succeeded.
       await putAppAccess(me.projectId, publishId, share.scope, requestKey.current)
@@ -102,7 +106,7 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
   const reachable = members.filter((person): person is Person => !isUnknownPerson(person))
   const dirty = scope !== share?.scope || (scope === 'group' && (groupIds.length !== app.share.groupIds.length || groupIds.some((id) => !app.share.groupIds.includes(id))))
   const saveScope = () => {
-    if (!canEdit || !share || !scope) return
+    if (!canEdit || !share || !scope || publicScopeBlocked) return
     const next: KnownShare = { ...share, scope, groupIds: scope === 'group' ? groupIds : [] }
     requestKey.current = crypto.randomUUID()
     if (widensShare(app.share, next)) setConfirm(next)
@@ -198,7 +202,10 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
               return { value, title: value === 'private' ? words.limited : copy.create.share[value].title, description: value === 'private' ? words.limitedHint : copy.create.share[value].body, icon: <Icon />, disabled: value === 'public' && !me.isConsoleAdmin,
                 children: value === 'group' && scope === 'group' ? <GroupChecklist groups={flatGroups} selected={groupIds} onChange={setGroupIds} legend={copy.create.share.groupPick} idPrefix="dialog-share-groups" disabled={!canEdit || busy} /> : undefined }
             })} />
-            {canEdit ? <Button className="mt-4" tone="primary" loading={scopeWrite.isPending} disabled={busy || !share || !publishId || (!dirty && access.applied) || (scope === 'group' && !groupIds.length)} onClick={saveScope}>{dirty ? copy.app.settings.save : words.apply}</Button> : null}
+            {canEdit && publicScopeBlocked && (dirty || !access.applied) ? (
+              <Notice tone="warning">{copy.create.share.publicRestricted}</Notice>
+            ) : null}
+            {canEdit ? <Button className="mt-4" tone="primary" loading={scopeWrite.isPending} disabled={busy || publicScopeBlocked || !share || !publishId || (!dirty && access.applied) || (scope === 'group' && !groupIds.length)} onClick={saveScope}>{dirty ? copy.app.settings.save : words.apply}</Button> : null}
             {!publishId ? <p className="mt-2 text-xs text-stone-500">{words.unavailable}</p> : null}
             {scopeWrite.error && !confirmation.unconfirmed ? <div className="mt-3"><ActionError error={scopeWrite.error} /></div> : null}
           </section>
@@ -211,7 +218,19 @@ function LegacyShareDialog({ app, me, canEdit, publishId, url, access, open, onO
           </div>
         </div>
       </Dialog>
-      <ConfirmDialog open={canEdit && Boolean(confirm)} onOpenChange={(next) => { if (!next) setConfirm(undefined) }} title={text.settings.shareConfirmTitle} body={confirm ? text.settings.shareConfirmBody(shareSentence(confirm, groups, app.group)) : null} confirmLabel={text.settings.shareConfirmLabel} confirmText={app.displayName} onConfirm={() => { if (canEdit && confirm) scopeWrite.mutate(confirm) }} pending={scopeWrite.isPending} error={scopeWrite.error ?? undefined} />
+      {confirm && canEdit && (
+        <ConfirmDialog
+          open
+          onOpenChange={(next) => { if (!next) setConfirm(undefined) }}
+          title={text.settings.shareConfirmTitle}
+          body={text.settings.shareConfirmBody(shareSentence(confirm, groups, app.group))}
+          confirmLabel={text.settings.shareConfirmLabel}
+          confirmText={app.displayName}
+          onConfirm={() => scopeWrite.mutate(confirm)}
+          pending={scopeWrite.isPending}
+          error={scopeWrite.error ?? undefined}
+        />
+      )}
     </>
   )
 }

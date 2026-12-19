@@ -95,6 +95,29 @@ for (const scope of ['private', 'group'] as const) {
   })
 }
 
+test('loss of administrator access dismisses a pending public confirmation @mock @story', async ({ page, mock }) => {
+  const app = seed.apps.mitsumori
+  await page.goto(`/${app.groupPath}/${app.slug}`)
+  await page.getByRole('button', { name: '共有', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '共有', exact: true })
+  await dialog.getByRole('radio', { name: /^社外にも / }).click()
+  const save = dialog.getByRole('button', { name: '保存', exact: true })
+  await save.click()
+  const confirm = page.getByRole('dialog', { name: '公開範囲を広げますか？', exact: true })
+  const name = confirm.getByRole('textbox')
+  const widen = confirm.getByRole('button', { name: '広げて保存する', exact: true })
+  await name.fill(app.name)
+  await expect(widen).toBeEnabled()
+  await mock.console('caller', { personId: seed.me.id, role: 'Editor' })
+  await expect(confirm).toBeHidden({ timeout: 12_000 })
+  await expect(save).toBeDisabled()
+  await expect(dialog.getByText(/公開範囲を選び直してください/)).toBeVisible()
+  await dialog.getByRole('radio', { name: /^全社 / }).click()
+  await save.click()
+  await expect(name).toHaveValue('')
+  await expect(widen).toBeDisabled()
+})
+
 test('public access requires an administrator and name confirmation @mock @story', async ({ page, mock }) => {
   void mock
   const app = seed.apps.mitsumori

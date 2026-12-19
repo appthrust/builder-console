@@ -191,6 +191,7 @@ export const appsEn: typeof apps = {
       company: { title: 'Company', body: 'Everyone at your company can open it.' },
       public: { title: 'Anyone', body: 'Anyone on the internet can open it.' },
       publicWarning: 'Public access lets anyone open the app and can only be selected by an administrator.',
+      publicRestricted: 'Only administrators can make an app public. Choose a different audience.',
     },
     confirm: {
       title: 'Review and create',

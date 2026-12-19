@@ -204,6 +204,7 @@ export const apps = {
       company: { title: '全社', body: '会社の全員が開けます。' },
       public: { title: '社外にも', body: 'インターネットの誰でも開けます。' },
       publicWarning: '社外に公開すると誰でも開けます。管理者だけが選べます。',
+      publicRestricted: '社外に公開できるのは管理者だけです。公開範囲を選び直してください。',
     },
     confirm: {
       title: '確認して作る',

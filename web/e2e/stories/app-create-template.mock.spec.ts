@@ -9,6 +9,26 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('a saved public choice cannot be submitted after losing administrator access @mock @story', async ({ page, mock }) => {
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(2)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await continueToShare(page)
+    })
+    await pickShareScope(page, '社外にも')
+    const create = page.getByRole('button', { name: '作る', exact: true })
+    await expect(create).toBeEnabled()
+    await mock.console('caller', { personId: seed.me.id, role: 'Editor' })
+    await expect(create).toBeDisabled({ timeout: 12_000 })
+    await expect(page.getByText(/公開範囲を選び直してください/)).toBeVisible()
+    await page.reload()
+    await expect(create).toBeDisabled()
+    await page.getByRole('button', { name: '戻る', exact: true }).click()
+    await expect(page.getByRole('button', { name: '次へ', exact: true })).toBeDisabled()
+    await pickShareScope(page, '自分だけ')
+    await expect(create).toBeEnabled()
+  })
+
   test('creates the suggested inventory app for its group, publishes it, and finds it in mine @mock @story', async ({ page, mock, request }) => {
     // The wizard, six dependent create calls, two 5 s overview polls before v1 shows as running (about 11 s
     // alone) and three app-page loads: 21–30 s on GitHub runners on main (29.8 s on run 43599832937), 31.5 s
