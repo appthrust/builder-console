@@ -1,5 +1,31 @@
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
+test('proposal scope follows the saved audience without reviving another save notice @mock @story', async ({ page, request, mock }) => {
+  const app = seed.apps.mitsumori
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings#contribution`)
+  const section = page.getByRole('region', { name: '提案の受け付け' })
+  const toggle = section.getByRole('switch', { name: '改善提案を受け付ける', exact: true })
+  await expect(toggle).toHaveAccessibleDescription(/営業1課 と上位グループ/)
+  await toggle.click()
+  await section.getByRole('button', { name: '保存', exact: true }).click()
+  const success = section.getByText('保存しました。', { exact: true })
+  await expect(success).toBeVisible()
+  for (const scope of ['group', 'off']) {
+    const response = await request.patch(`/api/console/apps/${app.id}`, { data: { contribution: { scope } } })
+    expect(response.ok()).toBe(true)
+    await expect(toggle).toHaveAttribute('aria-checked', String(scope === 'group'), { timeout: 10_000 })
+    await expect(success).toHaveCount(0)
+  }
+  await mock.console('caller', { personId: 'p-tanaka' })
+  const company = seed.apps.kintai
+  await page.goto(`/${company.groupPath}/${company.slug}/-/settings#contribution`)
+  await expect(toggle).toHaveAccessibleDescription(/このアプリを使える人のうち、アプリを作れる人/)
+  await toggle.click()
+  await toggle.click()
+  await expect(section.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await expect(toggle).toHaveAccessibleDescription(/このアプリを使える人のうち、アプリを作れる人/)
+})
+
 test('equivalent edits do not conflict or send redundant settings @mock @story', async ({ page, request }) => {
   const app = seed.apps.mitsumori
   const path = `/api/console/apps/${app.id}`

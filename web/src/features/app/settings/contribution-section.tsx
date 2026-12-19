@@ -27,9 +27,11 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
   const [accepting, setAccepting] = useState(saved !== 'off')
   // The record changed under the form (saved here, or read back): the switch follows it.
   const [shownSaved, setShownSaved] = useState(saved)
+  const [savedHere, setSavedHere] = useState<ContributionScope>()
   if (shownSaved !== saved) {
     setShownSaved(saved)
     setAccepting(saved !== 'off')
+    if (savedHere !== saved) setSavedHere(undefined)
   }
   const next = saved ? contributionScopeFor(accepting, saved) : undefined
   const dirty = next !== undefined && next !== saved
@@ -48,7 +50,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
         className="space-y-5"
         onSubmit={(event) => {
           event.preventDefault()
-          if (next && dirty && !disabled) mutation.mutate(next)
+          if (next && dirty && !disabled) mutation.mutate(next, { onSuccess: () => setSavedHere(next) })
         }}
       >
         {!saved ? <Notice tone="warning">{text.unsupported.contribution}</Notice> : null}
@@ -56,9 +58,12 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
           <Switch.Root
             id={switchId}
             checked={accepting}
-            onCheckedChange={setAccepting}
+            onCheckedChange={(checked) => {
+              setSavedHere(undefined)
+              setAccepting(checked)
+            }}
             disabled={disabled || (noGroup && !accepting)}
-            aria-describedby={`${switchId}-help`}
+            aria-describedby={accepting ? `${switchId}-who ${switchId}-help` : `${switchId}-help`}
             className="relative mt-0.5 inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full bg-stone-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:bg-accent"
           >
             <Switch.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-[1.125rem]" />
@@ -76,7 +81,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
           <dl className="divide-y divide-stone-100 border-t border-stone-100 text-sm" data-testid="contribution-rule">
             <div className="grid gap-1 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
               <dt className="text-stone-500">{text.settings.contributionWho}</dt>
-              <dd className="break-words text-stone-900">
+              <dd id={`${switchId}-who`} className="break-words text-stone-900">
                 {next === 'company' ? text.settings.contributionWhoCompany : managing ? text.settings.contributionWhoGroup(managing) : text.settings.contributionWhoManaging}
               </dd>
             </div>
@@ -87,7 +92,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
           </dl>
         ) : null}
         <div>
-          <SaveRow pending={mutation.isPending} disabled={disabled || !dirty} saved={mutation.isSuccess && !dirty} />
+          <SaveRow pending={mutation.isPending} disabled={disabled || !dirty} saved={savedHere !== undefined && savedHere === saved && !dirty} />
           {confirmation.unconfirmed ? (
             <div className="mt-3">
               <UnconfirmedNotice onConfirm={() => void confirmation.confirm()} confirming={confirmation.confirming} />

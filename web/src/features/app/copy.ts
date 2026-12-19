@@ -237,7 +237,7 @@ export const textJa = {
     dangerLead: '元に戻せない操作です。',
     deleteDialogTitle: (name: string) => `「${name}」を削除しますか？`,
     contribution: '提案の受け付け',
-    contributionSwitch: '同じ部署の、アプリを作れる人からの提案を受け付ける',
+    contributionSwitch: '改善提案を受け付ける',
     contributionHelp: '提案は、担当者が確認して「反映する」を押すまで、アプリに反映されません。',
     contributionOff: '提案は受け付けていません。直せるのは、担当者とグループの管理者だけです。',
     contributionNoGroup: '所属グループなしで作ったアプリには、提案を受け付ける管理グループがありません。あとで所属グループを決めても、提案は受け付けられません。',

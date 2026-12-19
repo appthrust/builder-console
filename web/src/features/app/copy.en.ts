@@ -230,7 +230,7 @@ export const textEn: typeof textJa = {
     dangerLead: 'These actions cannot be undone.',
     deleteDialogTitle: (name: string) => `Delete “${name}”?`,
     contribution: 'Accepting proposals',
-    contributionSwitch: 'Accept proposals from people in the same department who can build apps',
+    contributionSwitch: 'Accept improvement proposals',
     contributionHelp: 'A proposal reaches the app only after an owner reviews it and selects “Apply”.',
     contributionOff: 'Not accepting proposals. Only owners and group managers can change this app.',
     contributionNoGroup: 'This app was created without a group, so no managing group can review proposals for it. Setting a group later does not change this.',
