@@ -1,6 +1,26 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('guide validation follows a language change without reloading @mock @story', async ({ page }) => {
+    await page.goto('/-/account')
+    await expect(page.getByRole('radio', { name: '日本語' })).toBeChecked()
+    await page.getByRole('radio', { name: 'English' }).click()
+    await page.getByRole('link', { name: /^Home/ }).first().click()
+    await page.getByRole('link', { name: `Manage ${seed.apps.mitsumori.name}`, exact: true }).click()
+    await page.getByRole('link', { name: 'How to use', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const guide = page.getByRole('textbox', { name: 'How to use', exact: true })
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    const limit = 'a'.repeat(4000)
+    await guide.fill(`${limit}b`)
+    const warning = page.getByText('Keep the guide within 4,000 characters.', { exact: true })
+    await expect(warning).toBeVisible()
+    await expect(save).toBeDisabled()
+    await guide.fill(limit)
+    await expect(warning).toBeHidden()
+    await expect(save).toBeEnabled()
+  })
+
   test('a preview comment survives cancelling departure and is discarded only on confirmation @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`

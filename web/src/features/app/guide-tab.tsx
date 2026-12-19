@@ -32,7 +32,7 @@ const schema = z.object({
     const message = capabilitiesError(value)
     if (message) context.addIssue({ code: 'custom', message })
   }),
-  guide: z.string().refine((value) => Array.from(value).length <= MAX_GUIDE_LENGTH, text.app.guideTooLong),
+  guide: z.string().refine((value) => Array.from(value).length <= MAX_GUIDE_LENGTH, { error: () => text.app.guideTooLong }),
 })
 
 export function GuideTab({ app, view, canEdit }: { app: BusinessApp; view: AppView; canEdit: boolean }) {
