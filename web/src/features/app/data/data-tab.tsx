@@ -85,6 +85,7 @@ export function DataTab(props: DataTabProps) {
       catalogQuery={catalog}
       collections={visible}
       collection={selected ?? visible[0]!}
+      missingTable={missingTable}
       search={missingTable ? {} : search}
       go={go}
       canEdit={canEdit}
@@ -104,7 +105,7 @@ function usePerCollection<T>(collectionId: string, initial: T) {
   return [switched ? initial : state.value, set] as const
 }
 
-function CollectionView({ projectId, databaseId, href, blocked, catalog, catalogQuery, collections, collection, search, go, canEdit }: {
+function CollectionView({ projectId, databaseId, href, blocked, catalog, catalogQuery, collections, collection, missingTable, search, go, canEdit }: {
   projectId: string
   databaseId: string
   href: (search: AppDataSearch) => string
@@ -114,6 +115,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   /** Visible collections, for the 表 Select. */
   collections: readonly Collection[]
   collection: Collection
+  missingTable: boolean
   search: AppDataSearch
   go: (next: AppDataSearch, replace?: boolean) => void
   canEdit: boolean
@@ -197,6 +199,11 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
 
   return (
     <section aria-labelledby="data-collection-title" className="space-y-4">
+      {missingTable ? (
+        <Notice tone="warning" title={dataText.missingTable(collection.label)} actions={
+          <Button onClick={() => go({ table: collection.id }, true)}>{dataText.showList}</Button>
+        } />
+      ) : null}
       <Card className="px-5 py-4">
         <h2 id="data-collection-title" className="sr-only">{collection.label}</h2>
         <div className="flex flex-wrap items-center gap-2">

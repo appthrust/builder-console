@@ -27,6 +27,7 @@ export const dataTextJa = {
   emptyPage: 'このページには行がありません',
   firstPage: '最初のページに戻る',
   missingRow: 'リンク先の行はこのページにありません。検索条件や並び順を確認してください。',
+  missingTable: (label: string) => `リンク先の表を開けないため、代わりに「${label}」を表示しています。`,
   showList: '一覧に戻る',
   noMatches: (q: string) => `「${q}」に合う行はありません`,
   clearSearch: '検索をやめる',

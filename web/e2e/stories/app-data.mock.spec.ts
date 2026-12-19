@@ -122,6 +122,25 @@ test.describe('App data @app-data', () => {
     }
   })
 
+  test('a stale table link explains the fallback and replaces the entire obsolete query @mock @story', async ({ page }) => {
+    await page.goto(`/${app.groupPath}/${app.slug}/-/logs`)
+    await expect(page.getByTestId('logs')).toBeVisible()
+    await page.goto(`${dataUrl}?table=public.missing&row=1&q=old&offset=50&orderBy=id&direction=desc`)
+    const warning = page.getByText('リンク先の表を開けないため、代わりに「商品」を表示しています。')
+    await expect(warning).toBeVisible()
+    await expect(page.getByRole('table')).toContainText('ノートPC')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('searchbox')).toHaveValue('')
+    await page.getByRole('button', { name: '一覧に戻る' }).click()
+    await expect(page).toHaveURL(`${dataUrl}?table=public.products`)
+    await expect(warning).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('table')).toContainText('ノートPC')
+    await expect(warning).toHaveCount(0)
+    await page.goBack()
+    await expect(page.getByTestId('logs')).toBeVisible()
+  })
+
   test('a stale row link explains the missing detail without losing the list @mock @story', async ({ page }) => {
     await page.goto(`${dataUrl}?table=public.products&row=99999`)
     await expect(page.getByText(/リンク先の行はこのページにありません/)).toBeVisible()
