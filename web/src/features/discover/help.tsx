@@ -32,7 +32,10 @@ function HelpArticles({ view }: { view: keyof typeof copy.help.order }) {
   const [followedHash, setFollowedHash] = useState(hash)
   if (followedHash !== hash) {
     setFollowedHash(hash)
-    if (target) setOpen((current) => ({ ...current, [target.id]: true }))
+    // A linked article outside this view disappears on Back. Keep articles
+    // the reader opened, or restore the same default as a fresh /help visit.
+    const next = target ?? (articles.some((article) => open[article.id]) ? undefined : articles[0])
+    if (next && !open[next.id]) setOpen({ ...open, [next.id]: true })
   }
   useEffect(() => {
     if (target) document.getElementById(target.id)?.scrollIntoView({ block: 'start' })
