@@ -3,7 +3,8 @@ import { createRootRouteWithContext, Outlet, useRouter, useRouterState, type Err
 import { FileQuestion } from 'lucide-react'
 import { useEffect } from 'react'
 import { isConsoleError } from '../api/console'
-import { groupsQuery, meQuery } from '../api/queries/console'
+import { groupsQuery, meQuery, useMe } from '../api/queries/console'
+import { ownsTab } from '../shell/tab-owner'
 import { copy } from '../copy'
 import { Shell } from '../shell/shell'
 import { EmptyState, LinkButton, Loading, LoadFailed, UnsavedChangesProvider, useDocumentTitle } from '../ui'
@@ -87,19 +88,33 @@ function NotFoundRoute() {
   return <NotFound attemptedPath={attemptedPath} />
 }
 
-export const rootRoute = createRootRouteWithContext<RouterContext>()({
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery)
-    if (!me.notMember) await context.queryClient.ensureQueryData(groupsQuery)
-  },
-  component: () => (
+function AccountRoot() {
+  const { data: me } = useMe()
+  const changed = !ownsTab(me)
+  useEffect(() => {
+    if (!changed) return
+    // The old forms and their unsaved-work blockers have unmounted. Bootstrap
+    // a fresh router and query cache, not a new account on the old route data.
+    if (window.location.pathname === '/new') window.location.replace(paths.new())
+    else window.location.reload()
+  }, [changed])
+  if (changed) return <RootPending />
+  return (
     <>
       <RootTitle />
       <UnsavedChangesProvider>
         <Shell><Outlet /></Shell>
       </UnsavedChangesProvider>
     </>
-  ),
+  )
+}
+
+export const rootRoute = createRootRouteWithContext<RouterContext>()({
+  beforeLoad: async ({ context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery)
+    if (!me.notMember) await context.queryClient.ensureQueryData(groupsQuery)
+  },
+  component: AccountRoot,
   errorComponent: RootError,
   pendingComponent: RootPending,
   notFoundComponent: NotFoundRoute,

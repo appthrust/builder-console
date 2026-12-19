@@ -1,6 +1,19 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('an account switch discards unsent guide and comment text even for another administrator @mock @story', async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide`)
+    await page.getByRole('button', { name: '編集', exact: true }).click()
+    await page.getByRole('textbox', { name: 'つかいかた', exact: true }).fill('未保存ガイド')
+    await page.getByRole('textbox', { name: 'コメントの本文' }).fill('未送信コメント')
+    await mock.console('caller', { personId: 'p-suzuki', role: 'Admin' })
+    await expect(page.getByRole('banner')).toContainText('鈴木 一郎', { timeout: 15_000 })
+    await expect(page.getByRole('textbox', { name: 'コメントの本文' })).toHaveValue('')
+    await page.getByRole('button', { name: '編集', exact: true }).click()
+    await expect(page.getByRole('textbox', { name: 'つかいかた', exact: true })).not.toHaveValue('未保存ガイド')
+  })
+
   test('moved and permanent links preserve the requested view and section @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const canonical = `/${app.groupPath}/${app.slug}`

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { accountStorage } from '../../shell/tab-owner'
 import { knownValue } from '../../model/contracts/build'
 import type { LifecyclePlan } from '../../api/lifecycle'
 import type { SourceRepositoryRequest, StackRequest } from '../../model/contracts/catalog'
@@ -90,7 +91,7 @@ const sessionSchema = z.object({
 /** Session storage can be unavailable (privacy settings); creation itself must still work. */
 export function readCreateSession(draftId?: string, storage?: Pick<Storage, 'getItem'>): CreateSession | undefined {
   try {
-    const raw = (storage ?? sessionStorage).getItem(`builder-console:create:${draftId ?? 'new'}`)
+    const raw = (storage ?? accountStorage).getItem(`builder-console:create:${draftId ?? 'new'}`)
     const parsed = raw ? sessionSchema.safeParse(JSON.parse(raw)) : undefined
     return parsed?.success ? parsed.data as CreateSession : undefined
   } catch { return undefined }
@@ -102,7 +103,7 @@ export function readCreateSession(draftId?: string, storage?: Pick<Storage, 'get
  */
 export function saveCreateSession(session: CreateSession, storage?: Pick<Storage, 'setItem'>): boolean {
   try {
-    const target = storage ?? sessionStorage
+    const target = storage ?? accountStorage
     const raw = JSON.stringify(session)
     target.setItem(`builder-console:create:${session.progress.draft?.id ?? 'new'}`, raw)
     // Reloading /new without ?resume must recover the current attempt too.
@@ -115,7 +116,7 @@ export function saveCreateSession(session: CreateSession, storage?: Pick<Storage
 
 export function clearCreateSession(draftId?: string, storage?: Pick<Storage, 'removeItem'>): void {
   try {
-    const target = storage ?? sessionStorage
+    const target = storage ?? accountStorage
     target.removeItem(`builder-console:create:${draftId ?? 'new'}`)
     target.removeItem('builder-console:create:new')
   } catch { /* Nothing to clear when browser storage is disabled. */ }

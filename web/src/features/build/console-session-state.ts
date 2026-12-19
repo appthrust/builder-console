@@ -5,6 +5,7 @@
 // Never the session, its turns or its specification, which only the server owns;
 // nothing here decides which engine opens a draft.
 import { z } from 'zod'
+import { accountStorage } from '../../shell/tab-owner'
 import type { BuildPublishInput, BuildResolutionInput, BuildTurnInput } from '../../model/contracts/console'
 import type { CreationTab } from './use-draft-creation'
 
@@ -45,7 +46,7 @@ const SESSION_PREFIX = 'builder-console:build-session:'
 /** Storage can be unavailable (privacy settings): the in-memory intent still guards the write for this page. */
 export function readConsoleIntent(sessionId: string, storage?: Pick<Storage, 'getItem'>): ConsoleWriteIntent | undefined {
   try {
-    const raw = (storage ?? sessionStorage).getItem(SESSION_PREFIX + sessionId)
+    const raw = (storage ?? accountStorage).getItem(SESSION_PREFIX + sessionId)
     const parsed = raw ? intentSchema.safeParse(JSON.parse(raw)) : undefined
     return parsed?.success ? parsed.data : undefined
   } catch { return undefined }
@@ -53,7 +54,7 @@ export function readConsoleIntent(sessionId: string, storage?: Pick<Storage, 'ge
 
 export function saveConsoleIntent(sessionId: string, intent: ConsoleWriteIntent | undefined, storage?: Pick<Storage, 'setItem' | 'removeItem'>): void {
   try {
-    const target = storage ?? sessionStorage
+    const target = storage ?? accountStorage
     if (intent) target.setItem(SESSION_PREFIX + sessionId, JSON.stringify(intent))
     else target.removeItem(SESSION_PREFIX + sessionId)
   } catch { /* The in-memory intent remains authoritative for this page. */ }
@@ -79,7 +80,7 @@ const START_KEY = 'builder-console:build-start'
 
 export function readConsoleStart(storage?: Pick<Storage, 'getItem'>): ConsoleStart | undefined {
   try {
-    const raw = (storage ?? sessionStorage).getItem(START_KEY)
+    const raw = (storage ?? accountStorage).getItem(START_KEY)
     const parsed = raw ? startSchema.safeParse(JSON.parse(raw)) : undefined
     return parsed?.success ? parsed.data : undefined
   } catch { return undefined }
@@ -87,7 +88,7 @@ export function readConsoleStart(storage?: Pick<Storage, 'getItem'>): ConsoleSta
 
 export function saveConsoleStart(start: ConsoleStart | undefined, storage?: Pick<Storage, 'setItem' | 'removeItem'>): void {
   try {
-    const target = storage ?? sessionStorage
+    const target = storage ?? accountStorage
     if (start) target.setItem(START_KEY, JSON.stringify(start))
     else target.removeItem(START_KEY)
   } catch { /* Without storage the start still runs; only a reload cannot resume it. */ }
@@ -106,12 +107,12 @@ const CREATION_PREFIX = 'builder-console:build-creation:'
 
 export function readConsoleCreation(draftId: string, storage?: Pick<Storage, 'getItem'>): CreationTab | undefined {
   try {
-    const raw = (storage ?? sessionStorage).getItem(CREATION_PREFIX + draftId)
+    const raw = (storage ?? accountStorage).getItem(CREATION_PREFIX + draftId)
     const parsed = raw ? creationSchema.safeParse(JSON.parse(raw)) : undefined
     return parsed?.success ? parsed.data : undefined
   } catch { return undefined }
 }
 
 export function saveConsoleCreation(draftId: string, tab: CreationTab, storage?: Pick<Storage, 'setItem'>): void {
-  try { (storage ?? sessionStorage).setItem(CREATION_PREFIX + draftId, JSON.stringify(tab)) } catch { /* The in-memory tab state still guards this page. */ }
+  try { (storage ?? accountStorage).setItem(CREATION_PREFIX + draftId, JSON.stringify(tab)) } catch { /* The in-memory tab state still guards this page. */ }
 }

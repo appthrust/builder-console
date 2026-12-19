@@ -1,5 +1,9 @@
 import { afterEach } from 'bun:test'
 import { Window } from 'happy-dom'
+import { ownsTab } from '../src/shell/tab-owner'
+
+// Component tests mount individual pages without the authenticated root.
+ownsTab({ projectId: 'unit', person: { id: 'unit', subject: 'unit' } })
 
 const window = new Window({ url: 'http://localhost:32122' })
 // happy-dom 20.8 leaves some ECMAScript globals undefined under Bun 1.3.

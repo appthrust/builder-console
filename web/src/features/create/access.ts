@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { accountStorage } from '../../shell/tab-owner'
 import { isResponseContractError } from '../../api/boundary'
 import { createdAppAccessRetryDelay, putAppAccess, retryCreatedAppAccess } from '../../api/access'
 import { keys } from '../../api/queries/shared'
@@ -20,14 +21,16 @@ const CONVENTIONAL = 'conventional-v1'
 /** Mark before binding: a failed/reloaded bind must not lose the access operation. */
 export function queueCreatedAppAccess(id: string): void {
   pendingApps.add(id)
-  try { sessionStorage.setItem(key(id), CONVENTIONAL) } catch { /* In-memory state still owns the operation. */ }
+  try { accountStorage.setItem(key(id), CONVENTIONAL) } catch { /* In-memory state still owns the operation. */ }
 }
 
 export function hasCreatedAppAccess(id: string): boolean {
   if (pendingApps.has(id)) return true
   try {
-    const stored = sessionStorage.getItem(key(id))
-    if (stored !== null && stored !== CONVENTIONAL) sessionStorage.removeItem(key(id))
+    // An unscoped marker cannot prove who initiated an access change.
+    sessionStorage.removeItem(key(id))
+    const stored = accountStorage.getItem(key(id))
+    if (stored !== null && stored !== CONVENTIONAL) accountStorage.removeItem(key(id))
     return stored === CONVENTIONAL
   } catch { return false }
 }
@@ -84,7 +87,7 @@ export function useCreatedAppAccess(projectId: string, app: CreatedApp | undefin
     // policy, not the cached old error, decides when creation has finished.
     if (!app || !queued || !applied || !settledAt || observedAt <= settledAt) return
     pendingApps.delete(app.id)
-    try { sessionStorage.removeItem(key(app.id)) } catch { /* Already cleared in memory. */ }
+    try { accountStorage.removeItem(key(app.id)) } catch { /* Already cleared in memory. */ }
   }, [queued, applied, settledAt, observedAt, app?.id])
   const preparing = isPublishPreparationPending(request.failureReason ?? request.error)
   return {

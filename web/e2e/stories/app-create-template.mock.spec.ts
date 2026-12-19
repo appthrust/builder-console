@@ -9,6 +9,23 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('a wizard resumes for its author but not a different signed-in person @mock @story', async ({ page, mock }) => {
+    await openCreateWizard(page)
+    const name = page.getByRole('textbox', { name: 'アプリの名前 必須', exact: true })
+    await withExpectedFailures([freeUrlNameChecks(3)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await name.fill('個人専用見積')
+      await expect(name).toHaveValue('個人専用見積')
+      await mock.console('caller', { personId: 'p-suzuki', role: 'Admin' })
+      await expect(page.getByRole('banner')).toContainText('鈴木 一郎', { timeout: 15_000 })
+      await expect(page.getByRole('heading', { name: 'どんなアプリを作りますか？' })).toBeVisible()
+      await expect(name).toHaveCount(0)
+      await mock.console('caller', { personId: seed.me.id, role: 'Admin' })
+      await expect(page.getByRole('banner')).toContainText(seed.me.name, { timeout: 15_000 })
+      await expect(name).toHaveValue('個人専用見積')
+    })
+  })
+
   test('a saved public choice cannot be submitted after losing administrator access @mock @story', async ({ page, mock }) => {
     await openCreateWizard(page)
     await withExpectedFailures([freeUrlNameChecks(2)], async () => {
