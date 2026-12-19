@@ -5,13 +5,14 @@
 import type { BuildDraft } from '../contracts/build'
 import { sameBuildOpening } from './questions'
 
-export async function findResumableDraft(drafts: readonly BuildDraft[], intent: string): Promise<BuildDraft | undefined> {
+export async function findResumableDraft(drafts: readonly BuildDraft[], intent: string, belongsToStart: (id: string) => boolean): Promise<BuildDraft | undefined> {
   const wanted = intent.trim()
   if (!wanted) return undefined
   let newest: BuildDraft | undefined
   for (const draft of drafts) {
     if (draft.phase.kind !== 'known' || draft.phase.value === 'created' || draft.phase.value === 'archived' || draft.createdApplicationStackId) continue
-    if ((!newest || Date.parse(draft.updatedAt) > Date.parse(newest.updatedAt)) && await sameBuildOpening(draft.intent, wanted)) newest = draft
+    if (newest && Date.parse(draft.updatedAt) <= Date.parse(newest.updatedAt)) continue
+    if (await sameBuildOpening(draft.intent, wanted) && belongsToStart(draft.id)) newest = draft
   }
   return newest
 }

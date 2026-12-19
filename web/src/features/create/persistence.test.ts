@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { appOf, appWireDefaults } from '../../api/testing/catalog-domain'
 import { initialValues } from './form'
-import { clearCreateSession, readCreateSession, restoreCreateDraft, saveCreateSession, type CreateSession } from './persistence'
+import { clearCreateSession, readCreateSession, readGroupSession, restoreCreateDraft, saveCreateSession, type CreateSession } from './persistence'
 
 const person = { id: 'p1', subject: 's1', pending: false, displayName: '山田', email: 'yamada@example.test', avatarVersion: null }
 /** The console app as `GET /api/console/apps/{id}` answers it. */
@@ -34,6 +34,38 @@ describe('create session', () => {
     expect(readCreateSession(draft.id, target)).toBeUndefined()
     expect(readCreateSession(undefined, target)).toBeUndefined()
   })
+  test('department forms stay separate and an explicit draft resume updates the original link', () => {
+    const target = storage()
+    const other = { ...session, values: { ...session.values, groupId: 'other' }, progress: {} }
+    saveCreateSession(session, target, 'sales')
+    expect(readCreateSession(undefined, target, 'other')).toBeUndefined()
+    saveCreateSession(other, target, 'other')
+    saveCreateSession(unconfirmedSession, target, null)
+    expect(readCreateSession(undefined, target, 'sales')).toEqual(unconfirmedSession)
+    clearCreateSession(draft.id, target, null)
+    expect(readCreateSession(undefined, target, 'sales')).toBeUndefined()
+    expect(readCreateSession(undefined, target, 'other')).toEqual(other)
+  })
+
+  test('a legacy hold moves only to its own department and survives a reload', () => {
+    const target = storage()
+    const held = { ...session, progress: { draftUnknown: true } }
+    target.setItem('builder-console:create:new', JSON.stringify(held))
+    expect(readGroupSession('other', target)).toBeUndefined()
+    expect(readGroupSession('sales', target)).toEqual(held)
+    expect(readGroupSession('sales', target)).toEqual(held)
+    expect(readCreateSession(undefined, target)).toBeUndefined()
+  })
+
+  test('a legacy pending execution follows the draft department, not an unrelated form choice', () => {
+    const target = storage()
+    const pending = { ...session, values: { ...session.values, groupId: 'other' }, progress: { draft, lifecycle: { appName: 'stock', key: 'same-request' } } }
+    target.setItem('builder-console:create:new', JSON.stringify(pending))
+    expect(readGroupSession('other', target)).toBeUndefined()
+    expect(readGroupSession('sales', target)?.progress.lifecycle?.key).toBe('same-request')
+    expect(readCreateSession(draft.id, target)?.progress.lifecycle?.key).toBe('same-request')
+  })
+
   test('a new attempt saves under new before a console draft exists', () => {
     const target = storage()
     const fresh: CreateSession = { ...session, step: 'details', progress: {} }

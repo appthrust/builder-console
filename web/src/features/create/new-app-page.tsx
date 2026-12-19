@@ -40,7 +40,7 @@ import { text as buildText } from '../build/copy'
 import { newSessionEngine } from '../build/new-session-engine'
 import { BuildStartFailure } from '../build/start-failure'
 import { consoleConfigQuery } from '../../api/queries/console'
-import { clearCreateSession, createSteps, readCreateSession, restoreCreateDraft, saveCreateSession, type Step } from './persistence'
+import { clearCreateSession, createSteps, readCreateSession, readGroupSession, restoreCreateDraft, saveCreateSession, type Step } from './persistence'
 import { businessTemplateById, joinBusinessTemplates } from './templates'
 import { ConfirmStep, type AdoptionImage, type KeptSourceState } from './steps/confirm-step'
 import { DetailsStep, type TakenUrlName } from './steps/details-step'
@@ -119,7 +119,7 @@ export function NewAppPage({ defaultGroupPath }: { defaultGroupPath?: string }) 
   })
   if (search.resume && draft.isPending) return <Notice>{text.loadingDraft}</Notice>
   if (search.resume && draft.isError) return <LoadFailed onRetry={() => void draft.refetch()} error={draft.error} />
-  return <CreateWizard key={JSON.stringify([search.resume, search.template, search.intent])} defaultGroupPath={defaultGroupPath} search={search} draft={search.resume ? draft.data : undefined} />
+  return <CreateWizard key={JSON.stringify([search.resume, search.template, search.intent, defaultGroupPath])} defaultGroupPath={defaultGroupPath} search={search} draft={search.resume ? draft.data : undefined} />
 }
 
 function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: string; search: CreateSearch; draft?: BusinessApp }) {
@@ -156,8 +156,9 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const noMembership = memberGroups.length === 0
   const groupBlock = noMembership && me.requireDepartment ? buildText.page.noGroup.body : undefined
   const personalOnly = noMembership && !me.requireDepartment ? text.personal.templateOnly : undefined
+  const [wizardGroup] = useState(() => search.resume ? null : requestedGroupId)
   const [saved] = useState(() => {
-    const stored = readCreateSession(search.resume)
+    const stored = wizardGroup ? readGroupSession(wizardGroup) : readCreateSession(search.resume)
     const restored = draft ? restoreCreateDraft(draft, stored) : stored
     if (!restored || ownerChoiceAllowed(restored.values.groupId, restored.values.entry, ownerContext)) return restored
     // An app this attempt already made stays where it is (in its group, or in none): going on never moves it
@@ -167,7 +168,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     return { ...restored, values: { ...restored.values, groupId: made ? made.group?.id ?? '' : defaultGroupId } }
   })
   const form = useCreateForm(defaultGroupId, saved?.values)
-  // `?group=` can change while the wizard is open; follow it until the user picks a group.
+  // Follow membership updates until the user picks a group.
   useEffect(() => {
     if (!saved && !form.getFieldMeta('groupId')?.isDirty) form.setFieldValue('groupId', defaultGroupId, { dontUpdateMeta: true })
   }, [form, defaultGroupId, saved])
@@ -207,7 +208,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       seed: { template: search.template, intent: search.intent },
       progress: current.resume, phase: current.phase,
       failure: current.failure ? { message: current.failure.message } : undefined,
-    })
+    }, undefined, wizardGroup)
   }
   const patch = (next: Partial<RunState>) => {
     run.setState((current) => ({ ...current, ...next }))
@@ -578,7 +579,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const finish = async (app: { id: string; path: string }) => {
     completedRef.current = true
     setCompleted(true)
-    clearCreateSession(app.id)
+    clearCreateSession(app.id, undefined, wizardGroup)
     await queryClient.invalidateQueries()
     await navigate({ href: paths.app(app.path) })
   }
@@ -622,7 +623,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   /** Leaves a launch Platform says is cancelled: nothing of it is kept, and the next 作る starts anew. */
   const leaveCancelled = (next: CreateProgress) => {
     const draftId = run.state.resume.draft?.id
-    clearCreateSession(draftId)
+    clearCreateSession(draftId, undefined, wizardGroup)
     patch({ resume: next, failure: undefined })
     if (search.resume) {
       cancelledBeforeReopen = true

@@ -29,18 +29,20 @@ export function resolveBuildGroup(me: Pick<Me, 'effectiveGroupIds'>, groups: rea
 
 /**
  * Starts building from `intent` and answers the draft to open (`paths.build(id)`).
- * platform-v1 (the default): resumes the caller's unfinished draft with these exact words, otherwise creates one.
+ * platform-v1 (the default): resumes the caller's unfinished draft with these exact words in the same group.
  * console-v1: creates a console session (see `startConsoleBuild`); legacy drafts are not looked up or adopted.
  */
 export async function beginBuild(projectId: string, intent: string, options: { groupId: string; ownerSubject: string; newSessionEngine?: NewSessionEngine }): Promise<{ id: string }> {
   if (!options.groupId) throw new Error(text.page.noGroup.body)
   if (options.newSessionEngine === 'console-v1') return startConsoleBuild(intent, options.groupId)
   const drafts = await listDrafts(projectId)
-  const existing = await findResumableDraft(drafts.data, intent)
-  if (existing) {
-    if (!readBuildSession(existing.id)) saveBuildSession(existing.id, initialSession({ projectId, ownerSubject: options.ownerSubject, groupId: options.groupId, baseIntent: existing.intent }))
-    return existing
-  }
+  // Platform drafts do not record the Console department. Without a matching
+  // tab session the draft can still be opened explicitly, never adopted by text.
+  const existing = await findResumableDraft(drafts.data, intent, (id) => {
+    const saved = readBuildSession(id)
+    return saved?.projectId === projectId && saved.ownerSubject === options.ownerSubject && saved.groupId === options.groupId
+  })
+  if (existing) return existing
   const draft = await createDraft(projectId, { title: titleFromIntent(intent), intent: await boundBuildOpening(intent.trim()) })
   saveBuildSession(draft.id, initialSession({ projectId, ownerSubject: options.ownerSubject, groupId: options.groupId, baseIntent: intent.trim() }))
   return draft

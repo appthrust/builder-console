@@ -167,6 +167,19 @@ describe('the new-session engine (server flag) at beginBuild', () => {
     expect(mock.requests.filter((item) => item.path.startsWith('/api/console/v1/'))).toEqual([])
     expect((await api.resolve(draft.id)).engine).toBe('platform-v1')
   })
+  test('identical openings resume only the matching department and author, never an unscoped draft', async () => {
+    const start = (groupId: string, ownerSubject = 'sub-sato') => beginBuild('commerce', INTENT, { groupId, ownerSubject })
+    const a = await start('g-team-a')
+    const b = await start('g-team-b')
+    expect(b.id).not.toBe(a.id)
+    expect((await start('g-team-a')).id).toBe(a.id)
+    expect((await start('g-team-b')).id).toBe(b.id)
+    expect((await start('g-team-a', 'sub-yamada')).id).not.toBe(a.id)
+    sessionStorage.clear()
+    expect((await start('g-team-a')).id).not.toBe(a.id)
+    expect(mock.count('POST', /\/application-drafts$/)).toBe(4)
+  })
+
   test('an oversized original creates one bounded Platform draft and resumes it by its complete words', async () => {
     const opening = '在庫管理'.repeat(400)
     const options = { groupId: 'g-team-a', ownerSubject: 'sub-yamada' }

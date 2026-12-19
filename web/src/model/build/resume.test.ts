@@ -6,7 +6,7 @@ import { composeBuildIntent } from './questions'
 
 /** The fixture the production reader resumed (fixtures carry distinct ids per call). */
 const findResumableDraft = async <T extends { id: string }>(drafts: readonly T[], intent: string) => {
-  const found = await model.findResumableDraft(drafts.map(draftOf), intent)
+  const found = await model.findResumableDraft(drafts.map(draftOf), intent, () => true)
   return found && drafts.find((draft) => draft.id === found.id)
 }
 import { textJa } from './copy'

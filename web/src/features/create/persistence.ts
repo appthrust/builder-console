@@ -88,10 +88,33 @@ const sessionSchema = z.object({
   failure: z.object({ message: z.string() }).optional(),
 })
 
-/** Session storage can be unavailable (privacy settings); creation itself must still work. */
-export function readCreateSession(draftId?: string, storage?: Pick<Storage, 'getItem'>): CreateSession | undefined {
+// A department link owns its own unfinished form. Once a draft exists, keep
+// only its id here so an explicit resume or completion cannot leave a stale copy.
+const draftPrefix = 'builder-console:create:'
+const wizardKey = (groupId?: string) => groupId ? `builder-console:create-group:${groupId}` : `${draftPrefix}new`
+
+// Older tabs saved every launch in the same slot. Move only an attempt whose
+// department is known, writing the new slot before giving up the original.
+export function readGroupSession(groupId: string, storage = accountStorage): CreateSession | undefined {
   try {
-    const raw = (storage ?? accountStorage).getItem(`builder-console:create:${draftId ?? 'new'}`)
+    const key = wizardKey(groupId)
+    if (storage.getItem(key) === null) {
+      const previous = readCreateSession(undefined, storage)
+      if (!previous) return undefined
+      const draft = previous.progress.draft
+      if ((draft ? draft.group?.id : previous.values.groupId) !== groupId) return undefined
+      if (saveCreateSession(previous, storage, groupId)) storage.removeItem(wizardKey())
+      return previous
+    }
+    return readCreateSession(undefined, storage, groupId)
+  } catch { return undefined }
+}
+
+/** Session storage can be unavailable (privacy settings); creation itself must still work. */
+export function readCreateSession(draftId?: string, storage: Pick<Storage, 'getItem'> = accountStorage, groupId?: string): CreateSession | undefined {
+  try {
+    const value = storage.getItem(draftId ? draftPrefix + draftId : wizardKey(groupId))
+    const raw = !draftId && value?.startsWith(draftPrefix) ? storage.getItem(value) : value
     const parsed = raw ? sessionSchema.safeParse(JSON.parse(raw)) : undefined
     return parsed?.success ? parsed.data as CreateSession : undefined
   } catch { return undefined }
@@ -101,24 +124,25 @@ export function readCreateSession(draftId?: string, storage?: Pick<Storage, 'get
  * Whether the session was saved. Storage is optional for most attempts (the in-memory one still owns its progress);
  * a lifecycle launch sends a write only once what makes it safe to repeat is saved (launch.ts `save`).
  */
-export function saveCreateSession(session: CreateSession, storage?: Pick<Storage, 'setItem'>): boolean {
+// null means an explicit ?resume: update only the draft, not another wizard's slot.
+export function saveCreateSession(session: CreateSession, storage?: Pick<Storage, 'setItem'>, groupId?: string | null): boolean {
   try {
     const target = storage ?? accountStorage
     const raw = JSON.stringify(session)
-    target.setItem(`builder-console:create:${session.progress.draft?.id ?? 'new'}`, raw)
-    // Reloading /new without ?resume must recover the current attempt too.
-    target.setItem('builder-console:create:new', raw)
+    const id = session.progress.draft?.id
+    if (id) target.setItem(draftPrefix + id, raw)
+    if (groupId !== null) target.setItem(wizardKey(groupId), id ? draftPrefix + id : raw)
     return true
   } catch {
     return false
   }
 }
 
-export function clearCreateSession(draftId?: string, storage?: Pick<Storage, 'removeItem'>): void {
+export function clearCreateSession(draftId?: string, storage?: Pick<Storage, 'removeItem'>, groupId?: string | null): void {
   try {
     const target = storage ?? accountStorage
-    target.removeItem(`builder-console:create:${draftId ?? 'new'}`)
-    target.removeItem('builder-console:create:new')
+    if (draftId) target.removeItem(draftPrefix + draftId)
+    if (groupId !== null) target.removeItem(wizardKey(groupId))
   } catch { /* Nothing to clear when browser storage is disabled. */ }
 }
 

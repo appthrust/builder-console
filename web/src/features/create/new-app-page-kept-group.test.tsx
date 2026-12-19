@@ -156,7 +156,8 @@ test('a wizard rebuilt from the server\'s draft (?resume=) is held the same way,
     for (const button of buttons(label)) expect(button.disabled).toBe(true)
   }
   expect(appWrites()).toEqual([])
-  expect(savedGroupId()).toBe(draft.group!.id)
+  expect(readCreateSession(draft.id)?.values.groupId).toBe(draft.group!.id)
+  expect(savedGroupId()).toBeUndefined()
 })
 
 test('a saved session with nothing made yet takes the default membership instead of a group the caller left', async () => {
