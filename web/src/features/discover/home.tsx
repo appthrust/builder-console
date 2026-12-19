@@ -20,7 +20,7 @@ import { AppLaunchGrid, AppLaunchGridSkeleton, entryHref } from './app-store-car
 import { ClearSearchLink } from './clear-search-link'
 import { SearchBox } from './search-box'
 import { text } from './copy'
-import { matchesAppSearch, matchesDirectoryEntrySearch } from './search'
+import { ancestorNames, matchesAppSearch, matchesDirectoryEntrySearch } from './search'
 
 /** Cards shown before 「もっと見る」, and how many more each press adds. */
 export const PAGE_SIZE = 24
@@ -197,16 +197,18 @@ function UsableApps({ lookup }: { lookup: AppViews }) {
 }
 
 function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
+  const { groups } = useShell()
+  const ancestors = useMemo(() => ancestorNames(groups), [groups])
   // The API has no owner filter. Match the authorized, fully loaded list so
   // searching a person's name never loses apps to the server's narrower `q`.
   const results = useQuery(appsQuery({ scope: 'all' }))
   const matches = (results.data ?? [])
-    .filter((app) => app.stackId && matchesAppSearch(app, q))
+    .filter((app) => app.stackId && matchesAppSearch(app, q, ancestors))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, locale()))
   // Nothing usable matched: offer what the directory knows, with 「使いたい」 (WF-07 C).
   const needsDirectory = results.data !== undefined && matches.length === 0
   const directory = useQuery({ ...directoryAppsQuery(), enabled: results.isSuccess && needsDirectory })
-  const others = needsDirectory ? directory.data?.filter((entry) => !entry.canOpen && matchesDirectoryEntrySearch(entry, q)) : undefined
+  const others = needsDirectory ? directory.data?.filter((entry) => !entry.canOpen && matchesDirectoryEntrySearch(entry, q, ancestors)) : undefined
   const searching = results.isFetching || (needsDirectory && directory.isFetching)
   const count = needsDirectory ? others?.length : results.data ? matches.length : undefined
   return (

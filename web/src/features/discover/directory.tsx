@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Building2, Search } from 'lucide-react'
+import { useMemo } from 'react'
 import { directoryLinks } from '../../api/console'
 import { type DirectoryEntry } from '../../model/contracts/console'
 import { type Group } from '../../model/contracts/console'
@@ -17,7 +18,7 @@ import { ClearSearchLink } from './clear-search-link'
 import { SearchBox } from './search-box'
 import { text } from './copy'
 import { StaleNotice } from '../app/notices'
-import { matchesDirectoryEntrySearch } from './search'
+import { ancestorNames, matchesDirectoryEntrySearch } from './search'
 
 export function DirectoryPage({ q }: { q: string }) {
   useDocumentTitle(copy.directory.title)
@@ -124,7 +125,9 @@ function GroupCard({ card }: { card: DirectoryGroupCard }) {
 }
 
 function DirectorySearchResults({ entries, q, lookup }: { entries: DirectoryEntry[]; q: string; lookup: AppViews }) {
-  const matches = storeOrder(entries.filter((entry) => isFinished(lookup.viewFor(entry)) && matchesDirectoryEntrySearch(entry, q)))
+  const { groups } = useShell()
+  const ancestors = useMemo(() => ancestorNames(groups), [groups])
+  const matches = storeOrder(entries.filter((entry) => isFinished(lookup.viewFor(entry)) && matchesDirectoryEntrySearch(entry, q, ancestors)))
   // Apps without a group gather in one section after the groups, under no group's name.
   const byGroup = new Map<string, { group: DirectoryEntry['group']; entries: DirectoryEntry[] }>()
   for (const entry of matches) {

@@ -1,20 +1,33 @@
-import { isUnknownPerson, type BusinessApp, type DirectoryEntry } from '../../model/contracts/console'
+import { isUnknownPerson, pathPrefixes, type BusinessApp, type DirectoryEntry, type Group } from '../../model/contracts/console'
 
 type SearchableApp = Pick<BusinessApp, 'displayName' | 'description' | 'path' | 'group' | 'tags' | 'capabilities' | 'owners'>
 
+// Match the directory cards' subtree counts using only groups visible to this caller.
+export function ancestorNames(groups: readonly Pick<Group, 'path' | 'name'>[]) {
+  const names = new Map(groups.map(group => [group.path, group.name]))
+  const ancestors = new Map<string, string>()
+  for (const { path } of groups) {
+    if (!path.includes('/')) continue
+    const parents = pathPrefixes(path).slice(0, -1)
+    ancestors.set(path, parents.map(parent => names.get(parent)).join('\n'))
+  }
+  return ancestors
+}
+
 /** Match only authorized apps already returned by scope=all; owner names are not an API filter. */
-export function matchesAppSearch(app: BusinessApp, query: string): boolean {
-  return matchesSearch(app, query, app.slug)
+export function matchesAppSearch(app: BusinessApp, query: string, ancestors?: ReadonlyMap<string, string>): boolean {
+  return matchesSearch(app, query, ancestors, app.slug)
 }
 
 /** Directory entries deliberately contain neither the guide nor the sharing policy. */
-export function matchesDirectoryEntrySearch(entry: DirectoryEntry, query: string): boolean {
-  return matchesSearch(entry, query)
+export function matchesDirectoryEntrySearch(entry: DirectoryEntry, query: string, ancestors?: ReadonlyMap<string, string>): boolean {
+  return matchesSearch(entry, query, ancestors)
 }
 
-function matchesSearch(app: SearchableApp, query: string, slug = ''): boolean {
+function matchesSearch(app: SearchableApp, query: string, ancestors?: ReadonlyMap<string, string>, slug = ''): boolean {
   const words = query.normalize('NFKC').toLocaleLowerCase('ja').trim().split(/\s+/).filter(Boolean)
-  const searchable = [app.displayName, app.description, `/${app.path}`, slug, app.group?.name ?? '', app.group?.path ?? '', ...app.tags,
+  const searchable = [app.displayName, app.description, `/${app.path}`, slug, app.group?.name, app.group?.path,
+    app.group && ancestors?.get(app.group.path), ...app.tags,
     ...app.capabilities, ...app.owners.flatMap((owner) => (isUnknownPerson(owner) ? [] : [owner.displayName, owner.email]))]
     .join('\n').normalize('NFKC').toLocaleLowerCase('ja')
   return words.every((word) => searchable.includes(word))

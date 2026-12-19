@@ -1,6 +1,25 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('parent department search includes child apps without granting access @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/company')
+    const search = page.getByRole('searchbox')
+    await search.fill('営業本部')
+    await search.press('Enter')
+    const main = page.getByRole('main')
+    await expect(main.getByRole('article')).toHaveCount(3)
+    await expect(main.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await expect(main.getByRole('link', { name: '見積作成を開く' })).toHaveCount(0)
+    await page.goto('/')
+    await search.fill('営業１部　ＰＤＦ')
+    await search.press('Enter')
+    await expect(main.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await main.getByRole('link', { name: /ディレクトリで探す/ }).click()
+    await expect(main.getByRole('article')).toHaveCount(1)
+    await expect(main.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+  })
+
   test('the folded menu keeps all apps and problem apps as separate destinations @mock @story', async ({ page, mock }) => {
     await page.setViewportSize({ width: 768, height: 800 })
     await page.goto('/')

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { DirectoryEntry } from '../../model/contracts/console'
 import { businessAppOf } from '../../api/testing/app-domain'
-import { matchesAppSearch, matchesDirectoryEntrySearch } from './search'
+import { ancestorNames, matchesAppSearch, matchesDirectoryEntrySearch } from './search'
 
 const owner = { id: 'owner', subject: 's', pending: false, displayName: 'Storage Proof', email: 'storage@example.com', avatarVersion: null }
 const app = businessAppOf({
@@ -44,6 +44,17 @@ const entry: DirectoryEntry = {
 }
 
 describe('matchesDirectoryEntrySearch', () => {
+  test('matches exact parent paths, not similarly named siblings or personal apps', () => {
+    const ancestors = ancestorNames([
+      { path: 'sales/team-a', name: '営業1課' },
+      { path: 'sale', name: '特販部' },
+      { path: 'sales', name: '営業本部' },
+    ])
+    expect(matchesAppSearch(app, '営業本部 ＰＤＦ', ancestors)).toBe(true)
+    expect(matchesDirectoryEntrySearch(entry, '営業本部　営業１課', ancestors)).toBe(true)
+    expect(matchesDirectoryEntrySearch(entry, '特販部', ancestors)).toBe(false)
+    expect(matchesAppSearch({ ...app, group: undefined }, '営業本部', ancestors)).toBe(false)
+  })
   test('finds the same path with or without its leading slash and preserves personal URL names', () => {
     for (const term of [app.path, `/${app.path}`, '/ＳＡＬＥＳ/team-a/inventory　備品']) {
       expect(matchesAppSearch(app, term)).toBe(true)
