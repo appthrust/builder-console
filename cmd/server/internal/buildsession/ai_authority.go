@@ -16,8 +16,12 @@ var stackIDPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 // Console for its own routes.
 func ValidStackID(id string) bool { return stackIDPattern.MatchString(id) }
 
-// FreshProjectClient avoids cached Project roles when evaluating a legacy contribution.
+// FreshProjectClient isolates the SDK role cache while reusing the transport.
 func (c *Client) FreshProjectClient() *platformclient.Client {
+	if c.http.Transport == nil {
+		// WithHTTPClient would clone the default transport for every request.
+		return platformclient.New(c.origin, c.project)
+	}
 	return platformclient.New(c.origin, c.project, platformclient.WithHTTPClient(c.http))
 }
 

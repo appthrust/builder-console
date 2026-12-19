@@ -17,6 +17,11 @@ requires current Directory membership, including inherited membership in
 descendants, not ancestors. There is no Console-admin exception. AI, existing
 code, image and Excel entry points still require a group.
 
+Console checks Project access with Platform on each request that needs it.
+An open, visible tab refreshes the caller's permissions every five seconds
+and when the tab becomes visible again or the connection returns. Changes
+to Directory group membership have a separate refresh cycle.
+
 Template creation requires a Platform version serving the Application
 lifecycle API. The Console saves the operation ID on the draft, resumes that
 operation after an interruption and binds only the confirmed Application and

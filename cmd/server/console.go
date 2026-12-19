@@ -111,7 +111,7 @@ func consoleHandler(upstreamURL, projectID string) (*consoleAPI, func(), error) 
 			_ = database.Close()
 			return nil, err
 		}
-		connected := api.New(database, auth, upstream, links, publicURL)
+		connected := api.New(database, auth, conversationPlatform.FreshProjectClient, links, publicURL)
 		connected.ConfigureDepartmentPolicy(department == "true")
 		connected.ConfigureBuildSessions(conversations, installationID)
 		connected.ConfigureConsoleAuthority(conversationPlatform)

@@ -77,7 +77,13 @@ export const consoleKeys = {
 const retryUnlessNotFound = (failureCount: number, error: unknown) =>
   !isResponseContractError(error) && (isTransientError(error) ? failureCount < TRANSIENT_RETRIES : !isConsoleError(error, 'not_found') && failureCount < 2)
 
-export const meQuery = queryOptions({ queryKey: consoleKeys.me, queryFn: () => apiGateway.console(meContract, undefined), staleTime: 60_000 })
+export const meQuery = queryOptions({
+  queryKey: consoleKeys.me,
+  queryFn: () => apiGateway.console(meContract, undefined),
+  staleTime: POLL_INTERVAL_MS,
+  refetchOnWindowFocus: 'always',
+  refetchOnReconnect: 'always',
+})
 
 /** Directory groups (the whole tree), through the console's proxy. */
 export const groupsQuery = queryOptions({ queryKey: consoleKeys.groups, queryFn: () => apiGateway.console(groupsContract, undefined) })

@@ -37,7 +37,9 @@ func TestConfigReadsConversationSettingWithoutRestart(t *testing.T) {
 	require.NoError(t, err)
 	service, err := buildsession.NewService(t.Context(), db, client, catalog)
 	require.NoError(t, err)
-	console := api.New(db, auth, platform.New(upstream.URL, "pj-test"), testDirectoryLinks(upstream.URL), "")
+	console := api.New(db, auth, func() *platform.Client {
+		return platform.New(upstream.URL, "pj-test")
+	}, testDirectoryLinks(upstream.URL), "")
 	console.ConfigureBuildSessions(service, "installation")
 	handler, err := newHandler(t.TempDir(), upstream.URL, "pj-test", console, nil)
 	require.NoError(t, err)

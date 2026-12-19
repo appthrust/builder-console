@@ -187,6 +187,6 @@ func (a *API) admitImprovement(ctx context.Context, claims identity.Identity, r 
 		body["reviewers"], err = json.Marshal(reviewers)
 		return err
 	})
-	err = a.resolveWithClient(ctx, claims, bearer, a.authorityPlatform.FreshProjectClient(), true, false, true, authorize)
+	err = a.resolveWithClient(ctx, claims, bearer, a.authorityPlatform.FreshProjectClient, true, false, true, authorize)
 	return aiError(err, false)
 }

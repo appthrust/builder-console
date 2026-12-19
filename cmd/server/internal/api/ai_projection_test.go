@@ -22,7 +22,9 @@ func TestAIProxyNeverPublishesUnresolvedTargets(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			auth, err := identity.New(identity.Trust{})
 			require.NoError(t, err)
-			a := New(nil, auth, platformclient.New("http://127.0.0.1", "pj-test"), nil, "")
+			a := New(nil, auth, func() *platformclient.Client {
+				return platformclient.New("http://127.0.0.1", "pj-test")
+			}, nil, "")
 			installAIPlatform(t, a, &aiPlatform{documents: map[string]string{tc.path: tc.document}})
 			proxy := WithConsoleAuthority(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				t.Fatal("unresolved target reached the proxy")

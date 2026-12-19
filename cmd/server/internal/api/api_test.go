@@ -100,7 +100,9 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.server = httptest.NewServer(New(database, auth, platform.New(upstream.URL, "pj-test"), h.directory.client(t), ""))
+	h.server = httptest.NewServer(New(database, auth, func() *platform.Client {
+		return platform.New(upstream.URL, "pj-test")
+	}, h.directory.client(t), ""))
 	t.Cleanup(h.server.Close)
 	return h
 }
@@ -188,6 +190,33 @@ func TestRoutesFailuresAndPlatformIntegration(t *testing.T) {
 	failure := call[httpx.Error](h, "uncached", "GET", "/apps", nil, 502)
 	if failure.Code != "upstream_unavailable" {
 		t.Fatal(failure)
+	}
+}
+
+func TestProjectAccessChangesWithoutRestart(t *testing.T) {
+	h := newHarness(t)
+	for _, subject := range []string{"builder", "admin"} {
+		me := call[meResponse](h, subject, "GET", "/me", nil, 200)
+		if !me.CanCreateApps || me.IsConsoleAdmin != (subject == "admin") {
+			t.Fatalf("unexpected initial roles: %+v", me.Roles)
+		}
+		h.projectStatus.Store(http.StatusForbidden)
+		call[httpx.Error](h, subject, "POST", "/apps", map[string]string{"displayName": "Revoked"}, 403)
+		me = call[meResponse](h, subject, "GET", "/me", nil, 200)
+		if !me.NotMember || me.CanCreateApps || me.IsConsoleAdmin {
+			t.Fatalf("revoked roles still visible: %+v", me.Roles)
+		}
+		h.projectStatus.Store(0)
+		me = call[meResponse](h, subject, "GET", "/me", nil, 200)
+		if me.NotMember || !me.CanCreateApps {
+			t.Fatal("restored membership was hidden by a stale denial")
+		}
+		h.projectStatus.Store(http.StatusServiceUnavailable)
+		me = call[meResponse](h, subject, "GET", "/me", nil, 200)
+		if !me.PlatformUnavailable || me.CanCreateApps || me.IsConsoleAdmin {
+			t.Fatal("unavailable Platform reused an old grant")
+		}
+		h.projectStatus.Store(0)
 	}
 }
 

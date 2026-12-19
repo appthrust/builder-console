@@ -30,7 +30,7 @@ func (a *API) openAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	access, err := a.platform.Access(ctx, claims.Principal.Subject, bearer)
+	access, err := a.projectClient().Access(ctx, claims.Principal.Subject, bearer)
 	if err != nil {
 		httpx.WriteError(w, upstreamError(), "console")
 		return

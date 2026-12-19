@@ -28,6 +28,7 @@ type API struct {
 	store             *store.Store
 	identity          *identity.Authenticator
 	platform          *platform.Client
+	projectClient     func() *platform.Client
 	directory         *directoryview.View
 	links             *link.Client
 	publicURL         string
@@ -72,8 +73,13 @@ type rawBody struct {
 	cacheControl string
 }
 
-func New(database *store.Store, auth *identity.Authenticator, upstream *platform.Client, links *link.Client, publicURL string) *API {
-	a := &API{store: database, identity: auth, platform: upstream, directory: directoryview.New(links), links: links, publicURL: publicURL, mux: http.NewServeMux()}
+// Project access is cached per SDK client. Share the HTTP transport, never a
+// role decision between requests, including reads that drive Console actions.
+func New(database *store.Store, auth *identity.Authenticator, projectClient func() *platform.Client, links *link.Client, publicURL string) *API {
+	a := &API{store: database, identity: auth, projectClient: projectClient, directory: directoryview.New(links), links: links, publicURL: publicURL, mux: http.NewServeMux()}
+	if projectClient != nil {
+		a.platform = projectClient()
+	}
 	a.registerAuthz()
 	a.mux.Handle("GET /launcher/entries", launcher.NewEntriesHandler(appEntrySource{api: a}, a.identity.Authenticate))
 	a.mux.HandleFunc("GET /api/console/openapi.json", a.openAPI)
@@ -263,10 +269,10 @@ func (a *API) inTransaction(ctx context.Context, mutation bool, handler func(*re
 }
 
 func (a *API) withResolvedRequest(ctx context.Context, claims identity.Identity, bearer string, needsRoles, me, fresh bool, handler func(*request) error) error {
-	return a.resolveWithClient(ctx, claims, bearer, a.platform, needsRoles, me, fresh, handler)
+	return a.resolveWithClient(ctx, claims, bearer, a.projectClient, needsRoles, me, fresh, handler)
 }
 
-func (a *API) resolveWithClient(ctx context.Context, claims identity.Identity, bearer string, client *platform.Client, needsRoles, me, fresh bool, handler func(*request) error) error {
+func (a *API) resolveWithClient(ctx context.Context, claims identity.Identity, bearer string, projectClient func() *platform.Client, needsRoles, me, fresh bool, handler func(*request) error) error {
 	view := a.directory
 	if fresh {
 		view = directoryview.New(a.links)
@@ -290,7 +296,7 @@ func (a *API) resolveWithClient(ctx context.Context, claims identity.Identity, b
 		return directoryError(err)
 	}
 	if needsRoles {
-		state.access, err = client.Access(ctx, claims.Principal.Subject, bearer)
+		state.access, err = projectClient().Access(ctx, claims.Principal.Subject, bearer)
 		if err != nil {
 			if me {
 				state.platformUnavailable = true

@@ -1,5 +1,18 @@
 import { captureWrite, test, expect, seed, withExpectedFailures, type ExpectedFailure } from '../support/fixtures'
 
+test('updates the create action when the same member loses and regains creation rights @mock @story', async ({ page, mock }) => {
+  await mock.console('role', { role: 'Editor' })
+  await page.goto('/')
+  const create = page.getByRole('link', { name: '＋ 新しいアプリ', exact: true })
+  await expect(create).toBeVisible()
+
+  await mock.console('role', { role: 'Viewer' })
+  await expect(create).toHaveCount(0, { timeout: 10_000 })
+
+  await mock.console('role', { role: 'Editor' })
+  await expect(create).toBeVisible({ timeout: 10_000 })
+})
+
 /** A deep link resolves its path; the console answers a non-member with 403 not_project_member. */
 const refusedResolve: ExpectedFailure = { method: 'GET', path: '/api/console/resolve', status: 403, count: 1, reason: 'a non-member cannot resolve app paths' }
 

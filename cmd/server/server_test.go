@@ -287,7 +287,7 @@ func TestProxyStreamNDJSON(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			service := api.New(nil, auth, platform.New(upstream.URL, "pj-demo"), nil, "")
+			service := api.New(nil, auth, client.FreshProjectClient, nil, "")
 			service.ConfigureConsoleAuthority(client)
 			handler, err := newHandler(t.TempDir(), upstream.URL, "pj-demo", service, nil)
 			if err != nil {
@@ -586,7 +586,9 @@ func TestServedOpenAPIEqualsCommittedContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			handler := api.New(nil, auth, platform.New(upstream.URL, "pj-test"), nil, "")
+			handler := api.New(nil, auth, func() *platform.Client {
+				return platform.New(upstream.URL, "pj-test")
+			}, nil, "")
 			r := httptest.NewRequest(http.MethodGet, "/api/console/openapi.json", nil)
 			if tc.authorization {
 				token := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`)) + "." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"viewer","email":"viewer@example.test"}`)) + "."

@@ -15,7 +15,6 @@ import (
 	"github.com/appthrust/appserver-go/appserver/httpx"
 	"github.com/appthrust/appserver-go/appserver/identity"
 	"github.com/appthrust/appserver-go/appserver/pgstore/testutil"
-	platform "github.com/appthrust/appserver-go/appserver/platformclient"
 	"github.com/appthrust/builder-console/cmd/server/internal/buildsession"
 	"github.com/appthrust/builder-console/cmd/server/internal/conversation/prompts"
 	"github.com/appthrust/builder-console/cmd/server/internal/domain"
@@ -204,7 +203,7 @@ func buildHTTPHarness(t *testing.T) *buildHTTPFixture {
 	}))
 	auth, err := identity.New(identity.Trust{})
 	require.NoError(t, err)
-	f.api = New(database, auth, platform.New(upstream.URL, "project"), f.directory.client(t), "")
+	f.api = New(database, auth, client.FreshProjectClient, f.directory.client(t), "")
 	f.api.ConfigureBuildSessions(f.service, "installation")
 	return f
 }
