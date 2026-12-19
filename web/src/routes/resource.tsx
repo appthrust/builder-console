@@ -53,7 +53,8 @@ export const resourceRoute = createRoute({
     if (currentPath !== parsed.path) {
       queryClient.setQueryData(resolveQuery(`/${currentPath}`).queryKey, answer)
       const sub = parsed.sub ? `/-/${encodeURIComponent(parsed.sub)}` : ''
-      throw redirect({ href: `${paths.group(currentPath)}${sub}${location.searchStr}`, replace: true })
+      const hash = location.hash ? `#${location.hash}` : ''
+      throw redirect({ href: `${paths.group(currentPath)}${sub}${location.searchStr}${hash}`, replace: true })
     }
     if (resolved.kind === 'group') {
       const tab = parsed.sub === null ? 'front' : Object.hasOwn(GROUP_TABS, parsed.sub) ? GROUP_TABS[parsed.sub] : null

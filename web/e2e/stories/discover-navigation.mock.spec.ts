@@ -1,6 +1,19 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('moved and permanent links preserve the requested view and section @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const canonical = `/${app.groupPath}/${app.slug}`
+    await page.goto(`/sales/tokyo/team-a/${app.slug}/-/settings#share`)
+    await expect(page).toHaveURL(`${canonical}/-/settings#share`)
+    await expect(page.locator('#share')).toBeInViewport()
+
+    await page.goto(`/-/apps/${app.id}?as=user#comments`)
+    await expect(page).toHaveURL(`${canonical}?as=user#comments`)
+    await expect(page.getByTestId('user-preview-banner')).toBeVisible()
+    await expect(page.locator('#comments')).toBeInViewport()
+  })
+
   test('help follows the current view and keeps a linked article open @mock @story', async ({ page, mock }) => {
     await page.setViewportSize({ width: 375, height: 640 })
     await page.goto('/help')
