@@ -54,6 +54,22 @@ test.describe('Excel ledger to AI build @excel2app', () => {
     await mock.platform('plan-generation', { autoAdvance: false })
   })
 
+  test('a viewer cannot start Excel creation or resume a workbook by link @mock @story', async ({ page, mock, request }) => {
+    const { draftId, draftPath } = await prepareDraft(request, mock)
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    const reads: string[] = []
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith(draftPath)) reads.push(req.url())
+    })
+    for (const url of ['/-/excel2app', `/-/excel2app?draft=${draftId}`]) {
+      await page.goto(url)
+      await expect(page.getByText('あなたはまだアプリを作れません。管理者に依頼してください。')).toBeVisible()
+      await expect(page.getByTestId('excel2app-files-input')).toHaveCount(0)
+      await expect(page.getByText('不具合管理台帳.xlsx', { exact: true })).toHaveCount(0)
+    }
+    expect(reads).toEqual([])
+  })
+
   test('saves a ledger analysis, resumes its edited specification, and hands the designed screens to the same AI build @mock @story', async ({ page, mock, request }, testInfo) => {
     test.setTimeout(120_000)
     const createdDrafts: string[] = []

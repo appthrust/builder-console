@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, Calculator, CalendarClock, Check, CircleDashed, ClipboardList, Database, Download, Eye, FileSpreadsheet, GitBranch, ListChecks, Loader2, Pencil, PieChart, RotateCcw, Search, Sparkles, Table2, Upload, Users } from 'lucide-react'
 import type { OpenValue } from '../../api/boundary'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { copy } from '../../copy'
 import { aiPolicyCopy, aiPolicyExplanation } from '../../copy/ai-policy'
 import { shareScopeLabel, type DraftShareScope } from '../../model/access'
 import { buildCopy } from '../../model/build/copy'
@@ -90,9 +91,20 @@ export function Excel2AppPage({ draftId }: { draftId?: string }) {
     createdDraftId.current = undefined
     setRoute({ draftId, flowKey: route.flowKey + (bindingCreatedDraft ? 0 : 1) })
   }
+  if (!me.canCreateApps) return <CreationUnavailable />
   // The first upload makes the draft: without a group (the AI build rule) the flow never opens, so none is made.
   if (!resolveBuildGroup(me, groups, currentGroup)) return <NoGroup />
   return <Excel2AppFlow key={route.flowKey} draftId={draftId} onCreatedDraft={(id) => { createdDraftId.current = id }} />
+}
+
+function CreationUnavailable() {
+  useDocumentTitle(text.title)
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title={text.title} />
+      <Notice tone="error">{copy.create.forbidden}</Notice>
+    </div>
+  )
 }
 
 function NoGroup() {
