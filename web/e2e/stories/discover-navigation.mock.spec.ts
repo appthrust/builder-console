@@ -1,6 +1,32 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  for (const source of ['application-drafts', 'source-change-proposals?proposer=me', 'source-change-proposals?reviewer=me&phase=Proposed']) {
+    test(`drafts do not claim an empty list when ${source} fails @mock @story`, async ({ page, mock }) => {
+      const path = `/api/v1/projects/${seed.projectId}/${source}`
+      const match = (url: URL) => url.pathname + url.search === path
+      await page.route(match, route => route.fulfill({ json: { unexpected: true } }))
+      await page.goto('/-/drafts')
+      const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+      const empty = page.getByText('作りかけのアプリはありません', { exact: true })
+      await expect(retry).toBeVisible()
+      await expect(empty).toHaveCount(0)
+      await page.unroute(match)
+      await retry.click()
+      await expect(empty).toBeVisible()
+      await mock.console('app-draft', {})
+      await page.route(match, route => route.fulfill({ json: { unexpected: true } }))
+      await page.reload()
+      await expect(retry).toBeVisible()
+      await expect(page.getByRole('link', { name: '備品予約', exact: true })).toBeVisible()
+      await expect(empty).toHaveCount(0)
+      await page.unroute(match)
+      await retry.click()
+      await expect(retry).toHaveCount(0)
+      await expect(page.getByRole('link', { name: '続きから作る', exact: true })).toBeVisible()
+    })
+  }
+
   test('parent department search includes child apps without granting access @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.goto('/company')

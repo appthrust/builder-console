@@ -9,7 +9,7 @@
 //   - Wizard apps: the caller's console apps that never got a platform binding.
 import type { Proposal } from '../../model/contracts/proposal'
 import { isOneOf, type BuildDraft } from '../../model/contracts/build'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { PencilLine } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { draftsOptions } from '../../api/queries/build'
@@ -106,11 +106,18 @@ export function useUnfinished(me: Me, { poll = true }: { poll?: boolean } = {}) 
   return { items, apps, drafts, sent, incoming, loading: apps.isPending || drafts.isPending || sent.isPending || incoming.isPending }
 }
 
+function DraftSourceNotice({ query }: { query: UseQueryResult<unknown, unknown> }) {
+  if (query.isLoadingError) return <LoadFailed error={query.error} onRetry={() => void query.refetch()} />
+  if (query.isRefetchError) return <StaleNotice updatedAt={query.dataUpdatedAt} refetching={query.isFetching} onRetry={() => void query.refetch()} />
+  return null
+}
+
 export function DraftsPage() {
   useDocumentTitle(text.drafts.title)
   const { me } = useShell()
   const lookup = useAppViews(me.projectId)
   const { items, apps, drafts, sent, incoming, loading } = useUnfinished(me)
+  const complete = apps.isSuccess && drafts.isSuccess && sent.isSuccess && incoming.isSuccess
   const page = useRef<HTMLDivElement>(null)
   const focusedRow = useRef<{ row: HTMLLIElement; index: number } | null>(null)
   // Dialog focus events bubble through the originating row even though the
@@ -129,11 +136,11 @@ export function DraftsPage() {
   return (
     <div ref={page} tabIndex={-1} className="space-y-6 scroll-mt-24">
       <PageHeader title={text.drafts.title} lead={text.drafts.lead} actions={items.length ? start : undefined} />
-      {items.some((item) => item.kind === 'app') ? <StatusLoadNotice lookup={lookup} /> : null}
-      {drafts.isLoadingError ? <LoadFailed error={drafts.error} onRetry={() => void drafts.refetch()} /> : null}
-      {apps.isLoadingError ? <LoadFailed error={apps.error} onRetry={() => void apps.refetch()} /> : apps.isRefetchError ? <StaleNotice updatedAt={apps.dataUpdatedAt} refetching={apps.isFetching} onRetry={() => void apps.refetch()} /> : null}
-      {sent.isError ? <LoadFailed error={sent.error} onRetry={() => void sent.refetch()} /> : null}
-      {incoming.isError ? <LoadFailed error={incoming.error} onRetry={() => void incoming.refetch()} /> : null}
+      {/* The status lookup includes drafts; offer just one retry for that failure. */}
+      {drafts.isError ? <DraftSourceNotice query={drafts} /> : items.some((item) => item.kind === 'app') ? <StatusLoadNotice lookup={lookup} /> : null}
+      <DraftSourceNotice query={apps} />
+      <DraftSourceNotice query={sent} />
+      <DraftSourceNotice query={incoming} />
       {loading ? <AppListSkeleton /> : items.length ? (
         <ul aria-label={text.drafts.title} className="divide-y divide-stone-100 rounded-lg border border-line bg-white">
           {items.map((item, index) => {
@@ -159,7 +166,7 @@ export function DraftsPage() {
             </li>
           })}
         </ul>
-      ) : apps.isLoadingError ? null : (
+      ) : !complete ? null : (
         <EmptyState
           icon={<PencilLine aria-hidden />}
           title={text.drafts.empty}
