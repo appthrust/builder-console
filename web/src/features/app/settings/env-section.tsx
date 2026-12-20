@@ -191,6 +191,16 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   const [editing, setEditing] = useState<{ key: string; value: string }>()
   const tableRoot = useRef<HTMLDivElement>(null)
   const addName = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const revealInput = () => {
+      const input = document.activeElement
+      if (input instanceof HTMLInputElement && input.form && input.form === addName.current?.form) {
+        input.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    window.addEventListener('resize', revealInput)
+    return () => window.removeEventListener('resize', revealInput)
+  }, [])
   const returnTo = useRef<string | undefined>(undefined)
   useLayoutEffect(() => {
     const key = returnTo.current
@@ -367,7 +377,10 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
             event.preventDefault()
             void form.handleSubmit()
           }}
-          className="mt-5 rounded-lg border border-dashed border-stone-300 p-4"
+          className="mt-5 rounded-lg border border-dashed border-stone-300 p-4 [&_input]:scroll-mt-48 md:[&_input]:scroll-mt-24 [&_input]:scroll-mb-4"
+          onFocus={({ target }) => {
+            if (target instanceof HTMLInputElement) target.scrollIntoView({ block: 'nearest' })
+          }}
           aria-label={text.settings.envAdding}
         >
           <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

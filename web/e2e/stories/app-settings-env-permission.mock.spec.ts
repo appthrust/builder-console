@@ -9,6 +9,31 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('the focused add field stays visible after resizing and cancelling Back @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(`/${app.groupPath}/${app.slug}`)
+    await page.getByRole('link', { name: '設定', exact: true }).click()
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const key = env.getByLabel('名前', { exact: true })
+    const value = env.getByLabel('値', { exact: true })
+    await key.fill('DISPLAY_LABEL')
+    await value.fill('営業部')
+    await value.press('Enter')
+    await expect(key).toBeFocused()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(key).toBeInViewport({ ratio: 1 })
+    await page.goBack()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(key).toBeFocused()
+    await expect(key).toBeInViewport({ ratio: 1 })
+    await expect(env.getByRole('button', { name: 'DISPLAY_LABEL を削除' })).toBeVisible()
+    await value.fill('次の値')
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await expect(value).toBeFocused()
+    await expect(value).toBeInViewport({ ratio: 1 })
+    await expect(value).toHaveValue('次の値')
+  })
+
   test('adding and removing settings keeps keyboard focus on the next available action @mock @story', async ({ page }) => {
     await page.goto(`${settingsPath}#env`)
     const env = page.getByRole('region', { name: '設定値', exact: true })
