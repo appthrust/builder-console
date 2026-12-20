@@ -21,7 +21,8 @@ function answerOf(request: AudienceRequest): MyAudienceRequest {
   return state ? { exists: true, state: { kind: 'known', value: state }, id: request.id } : { exists: true, state: { kind: 'unknown' }, id: request.id }
 }
 
-export function PlatformRequest({ appName, target, mine, dashboardUrl, personId }: {
+export function PlatformRequest({ appName, target, mine, dashboardUrl, personId, onRetry: retry }: {
+  onRetry: () => void
   personId: string
   appName: string
   target: string
@@ -94,7 +95,7 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
   const writeError = submit.error ?? withdraw.error
   return (
     <>
-      {stale ? <StaleNotice updatedAt={mine.dataUpdatedAt} refetching={mine.isFetching} onRetry={() => void mine.refetch()} /> : null}
+      {stale ? <StaleNotice updatedAt={mine.dataUpdatedAt} refetching={mine.isFetching} onRetry={retry} /> : null}
       <div className="text-center" aria-live="polite">
         <Icon aria-hidden className="mx-auto mb-4 size-8 text-stone-500" />
         <RequestHeading title={title} submitted={submit.isSuccess} withdrawn={withdraw.isSuccess} />
@@ -126,11 +127,11 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
       {!notFound && view.kind === 'pending' && view.id ? (
         <Button className="w-full" loading={withdraw.isPending} disabled={busy} onClick={() => { if (view.id) withdraw.mutate(view.id) }}>{words.withdraw}</Button>
       ) : null}
-      {!notFound && (view.kind === 'applying' || view.kind === 'approved' || (view.kind === 'granted' && !view.returnUrl)) ? <Button className="w-full" loading={mine.isFetching} onClick={() => void mine.refetch()}>{words.recheck}</Button> : null}
+      {!notFound && !stale && (view.kind === 'applying' || view.kind === 'approved' || (view.kind === 'granted' && !view.returnUrl)) ? <Button className="w-full" loading={mine.isFetching} onClick={retry}>{words.recheck}</Button> : null}
       {/* Open only where the Platform verified the return URL: an approval or an unverified answer is not access. */}
       {!notFound && view.kind === 'granted' && view.returnUrl ? <Button asChild tone="primary" className="w-full"><a href={view.returnUrl}>{words.openApp}</a></Button> : null}
       {!notFound && view.kind === 'unknown' && dashboardUrl ? <Button asChild className="w-full"><a href={dashboardUrl}>{words.openDashboard}</a></Button> : null}
-      {!notFound && view.kind === 'unknown' ? <Button className="w-full" tone="ghost" loading={mine.isFetching} onClick={() => void mine.refetch()}>{copy.common.retry}</Button> : null}
+      {!notFound && !stale && view.kind === 'unknown' ? <Button className="w-full" tone="ghost" loading={mine.isFetching} onClick={retry}>{copy.common.retry}</Button> : null}
     </>
   )
 }

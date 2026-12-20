@@ -2,6 +2,46 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('request retry follows a Platform lookup into the Console form @mock @story', async ({ page, mock }) => {
+  await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+  const path = '**/api/v1/application-access-requests?*'
+  await page.route(path, route => route.fulfill({ json: { unexpected: true } }))
+  await page.goto('/-/request-access/mitsumori?reason=not_visible')
+  const retry = page.getByRole('button', { name: '再読み込み' })
+  await expect(retry).toBeVisible({ timeout: 12_000 })
+  await page.unroute(path)
+  await retry.click()
+  await expect(page.getByRole('textbox', { name: /メッセージ/ })).toBeFocused()
+})
+
+test('request retry restores the editable message or the pending result @mock @story', async ({ page, mock }) => {
+  await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+  const path = '**/api/console/access-requests/mine?*'
+  const fail = () => page.route(path, route => route.fulfill({ json: { unexpected: true } }))
+  const retry = page.getByRole('button', { name: '再読み込み' })
+  const message = page.getByRole('textbox', { name: /メッセージ/ })
+  const recover = async () => {
+    await expect(retry).toBeVisible({ timeout: 12_000 })
+    await page.unroute(path)
+    await retry.press('Enter')
+  }
+  await fail()
+  await page.goto('/-/request-access/mitsumori?reason=not_visible')
+  await recover()
+  await expect(message).toBeFocused()
+  await message.fill('営業資料を作成します')
+  await fail()
+  await recover()
+  await expect(message).toBeFocused()
+  await expect(message).toHaveValue('営業資料を作成します')
+  await page.getByRole('button', { name: 'アクセスをリクエスト' }).click()
+  const sent = page.getByRole('heading', { name: 'リクエストを送りました' })
+  await expect(sent).toBeVisible()
+  await fail()
+  await recover()
+  await expect(sent).toBeFocused()
+})
+
 test('inbox retry preserves keyboard navigation on another failure and on empty recovery @mock @story', async ({ page, mock }) => {
   await mock.console('caller', { personId: 'p-tanaka', role: 'Admin' })
   await page.setViewportSize({ width: 320, height: 640 })

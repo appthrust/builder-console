@@ -1,8 +1,28 @@
-import { useLayoutEffect, useRef } from 'react'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { accessRequestCopy as words } from '../../copy/access-request'
 import { Field, TextArea, useUnsavedChangesGuard } from '../../ui'
 
 export const MAX_MESSAGE_LENGTH = 500
+
+/** Only a manual retry owns focus; background refreshes leave the reader alone. */
+export function useRequestRetry(query: UseQueryResult<unknown, unknown>, requested: RefObject<boolean>) {
+  useLayoutEffect(() => {
+    if (!requested.current || query.isFetching) return
+    // Platform may hand off to a still-loading Console read.
+    const heading = document.getElementById('access-request-title')
+    if (!heading) return
+    requested.current = false
+    if (document.activeElement !== document.body) return
+    const input = document.getElementById('access-request-message')
+    const target = query.isSuccess && input ? input : heading
+    target.focus()
+  }, [requested, query.isFetching, query.isSuccess, query.dataUpdatedAt, query.errorUpdatedAt])
+  return () => {
+    requested.current = true
+    void query.refetch()
+  }
+}
 
 /** A successful write removes its button. A poll or a direct visit must not move focus. */
 export function RequestHeading({ title, submitted, withdrawn = false }: {
@@ -17,7 +37,7 @@ export function RequestHeading({ title, submitted, withdrawn = false }: {
     previous.current = { submitted, withdrawn }
     if (completed && document.activeElement === document.body) heading.current?.focus()
   }, [submitted, withdrawn])
-  return <h1 ref={heading} tabIndex={-1} className="scroll-mt-24 text-xl font-semibold text-stone-900">{title}</h1>
+  return <h1 ref={heading} id="access-request-title" tabIndex={-1} className="scroll-mt-24 text-xl font-semibold text-stone-900">{title}</h1>
 }
 
 export function RequestMessage({ message, length, onChange, pending }: {

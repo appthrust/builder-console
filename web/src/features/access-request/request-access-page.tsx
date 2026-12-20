@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, Clock3, ExternalLink, FileQuestion, Lock } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { platformStatus } from '../../api/application-iam'
 import { isConsoleError } from '../../api/console'
 import { isAccessDenied } from '../../api/platform-error'
@@ -16,7 +16,7 @@ import { paths } from '../../routes/paths'
 import { locale } from '../../shell/language'
 import { ActionError, Button, Card, CardBody, CopyButton, Loading, Notice, useDocumentTitle } from '../../ui'
 import { PlatformRequest } from './platform-request'
-import { MAX_MESSAGE_LENGTH, RequestHeading, RequestMessage } from './request-message'
+import { MAX_MESSAGE_LENGTH, RequestHeading, RequestMessage, useRequestRetry } from './request-message'
 
 /**
  * One page for both kinds of app. The Platform is asked first about the app's
@@ -39,15 +39,17 @@ export function RequestAccessPage({ appName, reason }: { appName: string; reason
     retry: (failureCount, error) => failureCount < 2 && (platformStatus(error) ?? 500) >= 500,
     throwOnError: isAccessDenied,
   })
+  const retryRequested = useRef(false)
+  const retryPlatform = useRequestRetry(platform, retryRequested)
   const dashboard = dashboardRequestUrl(useDashboardSettingsUrl(), target ?? '')
   const status = platform.data === undefined && platform.isError ? platformStatus(platform.error) : undefined
   let content
   if (target === undefined || (platform.data !== undefined && myRequestView(platform.data, target).kind === 'none') || status === 404) {
-    content = <LegacyRequest key={me.person.id} personId={me.person.id} appName={appName} unknownApp={unknownApp} />
+    content = <LegacyRequest key={me.person.id} personId={me.person.id} appName={appName} unknownApp={unknownApp} retryRequested={retryRequested} />
   } else if (platform.data !== undefined) {
-    content = <PlatformRequest key={me.person.id} personId={me.person.id} appName={appName} target={target} mine={platform} dashboardUrl={dashboard} />
+    content = <PlatformRequest key={me.person.id} personId={me.person.id} appName={appName} target={target} mine={platform} dashboardUrl={dashboard} onRetry={retryPlatform} />
   } else if (platform.isError) {
-    content = <PlatformUnreachable refused={status === 403} dashboardUrl={dashboard} retrying={platform.isFetching} onRetry={() => void platform.refetch()} />
+    content = <PlatformUnreachable refused={status === 403} dashboardUrl={dashboard} retrying={platform.isFetching} onRetry={retryPlatform} />
   } else {
     content = <Loading className="justify-center" />
   }
@@ -78,7 +80,7 @@ function PlatformUnreachable({ refused, dashboardUrl, retrying, onRetry }: { ref
     <>
       <div className="text-center" aria-live="polite">
         <AlertCircle aria-hidden className="mx-auto mb-4 size-8 text-stone-500" />
-        <h1 className="text-xl font-semibold text-stone-900">{elsewhere ? words.elsewhere : words.unavailable}</h1>
+        <RequestHeading title={elsewhere ? words.elsewhere : words.unavailable} submitted={false} />
         <p className="mt-3 break-words text-sm leading-relaxed text-stone-600">{elsewhere ? words.elsewhereBody : words.unavailableBody}</p>
       </div>
       {dashboardUrl ? <Button asChild tone={elsewhere ? 'primary' : 'secondary'} className="w-full"><a href={dashboardUrl}><ExternalLink aria-hidden className="size-4" />{words.openDashboard}</a></Button> : null}
@@ -88,7 +90,9 @@ function PlatformUnreachable({ refused, dashboardUrl, retrying, onRetry }: { ref
 }
 
 /** The console's own request flow, for apps whose users the console still governs. */
-function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unknownApp: boolean; personId: string }) {
+function LegacyRequest({ appName, unknownApp, personId, retryRequested }: {
+  appName: string; unknownApp: boolean; personId: string; retryRequested: RefObject<boolean>
+}) {
   const queryClient = useQueryClient()
   const [message, setMessage] = useState('')
   const mine = useQuery({
@@ -96,6 +100,7 @@ function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unk
     enabled: !unknownApp,
     throwOnError: (error) => isConsoleError(error) && error.status === 401,
   })
+  const retry = useRequestRetry(mine, retryRequested)
   const create = useMutation({
     mutationFn: () => createAccessRequest({ appName, message }),
     throwOnError: (error) => isConsoleError(error) && error.status === 401,
@@ -138,7 +143,7 @@ function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unk
 
   return state === 'loading' ? <Loading className="justify-center" /> : (
             <>
-              {stale ? <StaleNotice updatedAt={mine.dataUpdatedAt} refetching={mine.isFetching} onRetry={() => void mine.refetch()} /> : null}
+              {stale ? <StaleNotice updatedAt={mine.dataUpdatedAt} refetching={mine.isFetching} onRetry={retry} /> : null}
               <div className="text-center" aria-live="polite">
                 <Icon aria-hidden className="mx-auto mb-4 size-8 text-stone-500" />
                 <RequestHeading title={title} submitted={create.isSuccess} />
@@ -173,7 +178,7 @@ function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unk
                 </div>
               ) : null}
               {state === 'granted' && origin ? <Button asChild tone="primary" className="w-full"><a href={origin}>{words.openApp}</a></Button> : null}
-              {state === 'unavailable' ? <Button className="w-full" loading={mine.isFetching} onClick={() => void mine.refetch()}>{copy.common.retry}</Button> : null}
+              {state === 'unavailable' && !stale ? <Button className="w-full" loading={mine.isFetching} onClick={retry}>{copy.common.retry}</Button> : null}
             </>
   )
 }
