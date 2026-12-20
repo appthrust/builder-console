@@ -16,6 +16,37 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('an open improvement dialog detects a session started elsewhere before sending', async ({ page, request }) => {
+    await page.goto(appPath(maintained))
+    await page.getByTestId('improve-with-ai').click()
+    const input = page.getByRole('textbox', { name: 'どこを直しますか？' })
+    await input.fill('一覧を部署で絞り込む')
+    await page.route(`**${drafts}`, route => route.fulfill({ json: { unexpected: true } }), { times: 1 })
+    await input.press('Control+Enter')
+    const failed = page.getByRole('dialog').getByText(/情報を読み込めませんでした/)
+    await expect(failed).toBeVisible()
+    await expect(input).toHaveValue('一覧を部署で絞り込む')
+    const other = await request.post(drafts, { data: {
+      kind: 'improvement', applicationStackId: maintained.slug, title: maintained.name, intent: '別タブで先に開始',
+    } })
+    expect(other.status()).toBe(201)
+    const id = (await other.json()).id
+    const writes: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith(drafts)) writes.push(req.url())
+    })
+    await input.press('Control+Enter')
+    const resume = page.getByRole('button', { name: '続きから直す' })
+    await expect(resume).toBeVisible()
+    await expect(failed).toHaveCount(0)
+    await expect(input).toHaveValue('一覧を部署で絞り込む')
+    await expect(page.getByRole('button', { name: '相談をはじめる' })).toBeDisabled()
+    await resume.click()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).toHaveURL(`/-/improve/${id}`)
+    expect(writes).toEqual([])
+  })
+
   test('improvement entry accepts typing immediately and appends to a restored request', async ({ page }) => {
     await page.goto(appPath(maintained))
     const open = page.getByTestId('improve-with-ai')

@@ -49,7 +49,11 @@ function useImproveStart({ app, stackId, projectId }: ImproveTarget, onCreated?:
     },
     // The session may have been created even though its answer could not be read: read the list back so
     // the entry resumes it instead of starting another one. Nothing is resent.
-    onError: (error) => { if (isResponseContractError(error)) void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(projectId) }) },
+    onError: (error) => {
+      if (isResponseContractError(error) || platformErrorEnvelope(error)?.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(projectId) })
+      }
+    },
   })
   const confirmLatest = async (onFound?: () => void) => {
     const latest = await queryClient.fetchQuery({ ...draftsOptions(projectId), staleTime: 0 }).catch(() => undefined)
@@ -136,26 +140,46 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
     if (open && draft !== undefined) setIntent(draft)
     if (!open) setDiscarding(false)
   }
-  const drafts = useQuery({ ...draftsOptions(projectId), enabled: open && draft !== undefined })
-  const existing = draft !== undefined ? improvementFor(drafts.data?.data, stackId) : undefined
+  const queryClient = useQueryClient()
+  const drafts = useQuery({ ...draftsOptions(projectId), enabled: open })
+  const existing = improvementFor(drafts.data?.data, stackId)
   const existingProposal = useQuery({ ...proposalOptions(projectId, existing?.proposalId), enabled: open && Boolean(existing?.proposalId) })
-  const resumable = existing && !(existingProposal.data && proposalTerminal(existingProposal.data.phase)) ? existing : undefined
+  const resumable = !unconfirmed && existing && !(existingProposal.data && proposalTerminal(existingProposal.data.phase)) ? existing : undefined
   const inputId = useId()
   const status = platformErrorEnvelope(start.error)?.status
   const trimmed = intent.trim()
   const changed = draft === undefined ? Boolean(trimmed) : intent !== draft
   useUnsavedChangesGuard(open && changed && !unconfirmed, text.entry.unsent, input)
   const excess = replyOverflow(trimmed)
-  const ready = trimmed.length > 0 && !excess && !start.isPending && !resumable
+  // Another tab may have started a session since this dialog opened. A failed read
+  // is not permission to create, nor is it an unconfirmed write.
+  const check = useMutation({
+    mutationFn: async () => {
+      const latest = await queryClient.fetchQuery({ ...draftsOptions(projectId), staleTime: 0, retry: false })
+      const current = improvementFor(latest.data, stackId)
+      if (!current) return true
+      if (!current.proposalId) return false
+      const proposal = await queryClient.fetchQuery({ ...proposalOptions(projectId, current.proposalId), staleTime: 0, retry: false })
+      return proposalTerminal(proposal.phase)
+    },
+  })
+  const pending = check.isPending || start.isPending
+  const ready = trimmed.length > 0 && !excess && !pending && !resumable && !unconfirmed
+  const submit = () => {
+    if (!ready) return
+    start.reset()
+    check.mutate(undefined, { onSuccess: available => { if (available) start.mutate(trimmed) } })
+  }
   const refused = refusal?.(start.error) ??
     (platformErrorEnvelope(start.error)?.code === 'source_change_proposal_reviewer_required' ? proposalText.reviewerRequired
       : status === 403 ? aiText.platform : undefined)
   const close = () => {
+    check.reset()
     start.reset()
     onOpenChange(false)
   }
   const change = (next: boolean) => {
-    if (start.isPending) return
+    if (pending) return
     if (next) onOpenChange(true)
     else if (draft !== undefined && changed) setDiscarding(true)
     else close()
@@ -167,12 +191,12 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
       title={wording?.title ?? text.entry.title}
       description={(wording?.description ?? text.entry.description)(app.displayName)}
       footer={<>
-        <Button onClick={() => change(false)} disabled={start.isPending}>{copy.common.cancel}</Button>
-        <Button tone="primary" type="submit" form={`${inputId}-form`} disabled={!ready || unconfirmed} loading={start.isPending}>{text.entry.submit}</Button>
+        <Button onClick={() => change(false)} disabled={pending}>{copy.common.cancel}</Button>
+        <Button tone="primary" type="submit" form={`${inputId}-form`} disabled={!ready} loading={pending}>{text.entry.submit}</Button>
       </>}
     >
-      <form id={`${inputId}-form`} className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (ready && !unconfirmed) start.mutate(trimmed) }}>
-        {resumable ? (
+      <form id={`${inputId}-form`} className="space-y-4" onSubmit={(event) => { event.preventDefault(); submit() }}>
+        {resumable && !pending ? (
           <Notice tone="warning" actions={<Button size="sm" onClick={() => void navigate({ href: paths.improve(resumable.id) })}>{text.drafts.resume}</Button>}>
             {text.entry.openSession}
           </Notice>
@@ -183,7 +207,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
             ref={attachInput}
             autoFocus={!resumable}
             value={intent}
-            readOnly={start.isPending}
+            readOnly={pending}
             rows={4}
             invalid={excess > 0}
             placeholder={text.entry.placeholder}
@@ -191,11 +215,11 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing || event.keyCode === 229) return
               event.preventDefault()
-              if (ready && !unconfirmed) start.mutate(trimmed)
+              submit()
             }}
           />
         </Field>
-        {start.error ? refused ? <Notice tone="error">{refused}</Notice>
+        {check.error && !resumable ? <ActionError error={check.error} /> : start.error && !resumable ? refused ? <Notice tone="error">{refused}</Notice>
           : status === 412 ? <Notice tone="error">{platformErrorEnvelope(start.error)?.code === 'reviewers_unavailable' ? text.entry.noReviewers : text.entry.noSource}</Notice>
             : status === 409 ? <Notice tone="error">{text.entry.busy}</Notice>
               : unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmLatest(() => onOpenChange(false))} /> : <ActionError error={start.error} /> : null}
