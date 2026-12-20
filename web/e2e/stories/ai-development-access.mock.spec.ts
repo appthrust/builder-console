@@ -16,6 +16,36 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('retrying an unavailable session check keeps the request and sends only the corrected text', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await page.goto(appPath(maintained))
+    await page.getByTestId('improve-with-ai').click()
+    const dialog = page.getByRole('dialog')
+    const input = dialog.getByRole('textbox')
+    await input.fill('店舗別の集計')
+    const sent: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname === drafts) sent.push(req.postDataJSON().intent)
+    })
+    await page.route(`**${drafts}`, async route => {
+      if (route.request().method() === 'GET') await route.fulfill({ json: { unexpected: true } })
+      else await route.continue()
+    }, { times: 2 })
+    await dialog.getByRole('button', { name: '相談をはじめる' }).click()
+    const retry = dialog.getByRole('button', { name: '再確認して相談をはじめる' })
+    await expect(retry).toBeFocused()
+    await expect(dialog.getByRole('alert')).toContainText('依頼文はまだ送信されていません')
+    await input.fill('店舗ごとの月別集計')
+    await input.press('Control+Enter')
+    await expect(retry).toBeEnabled()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue('店舗ごとの月別集計')
+    expect(sent).toEqual([])
+    await retry.click()
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+    expect(sent).toEqual(['店舗ごとの月別集計'])
+  })
+
   test('an open improvement dialog detects a session started elsewhere before sending', async ({ page, request }) => {
     await page.goto(appPath(maintained))
     await page.getByTestId('improve-with-ai').click()
@@ -23,7 +53,7 @@ test.describe('AI development access @mock @story @ja', () => {
     await input.fill('一覧を部署で絞り込む')
     await page.route(`**${drafts}`, route => route.fulfill({ json: { unexpected: true } }), { times: 1 })
     await input.press('Control+Enter')
-    const failed = page.getByRole('dialog').getByText(/情報を読み込めませんでした/)
+    const failed = page.getByRole('dialog').getByText(/進行中の相談を確認できませんでした/)
     await expect(failed).toBeVisible()
     await expect(input).toHaveValue('一覧を部署で絞り込む')
     const other = await request.post(drafts, { data: {

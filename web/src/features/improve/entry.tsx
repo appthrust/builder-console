@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Sparkles } from 'lucide-react'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { isResponseContractError } from '../../api/boundary'
 import { createDraft, createTurn } from '../../api/build'
@@ -9,7 +9,7 @@ import { buildKeys, capabilitiesOptions, draftsOptions } from '../../api/queries
 import { aiText, canImprove } from '../build/ai-access'
 import { text as proposalText } from '../proposals/copy'
 import type { BusinessApp } from '../../model/contracts/console'
-import { platformErrorEnvelope } from '../../api/platform-error'
+import { isTransientError, platformErrorEnvelope } from '../../api/platform-error'
 import { copy } from '../../copy'
 import { improvementFor } from '../../model/improve'
 import { paths } from '../../routes/paths'
@@ -163,6 +163,14 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
       return proposalTerminal(proposal.phase)
     },
   })
+  const retryCheck = !resumable && check.isError && (isResponseContractError(check.error) || isTransientError(check.error))
+  const submitButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const button = submitButton.current
+    if (!retryCheck || !button) return
+    const active = document.activeElement
+    if (active === document.body || active === button.closest('[role="dialog"]')) button.focus()
+  }, [retryCheck, check.submittedAt])
   const pending = check.isPending || start.isPending
   const ready = trimmed.length > 0 && !excess && !pending && !resumable && !unconfirmed
   const submit = () => {
@@ -192,7 +200,9 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
       description={(wording?.description ?? text.entry.description)(app.displayName)}
       footer={<>
         <Button onClick={() => change(false)} disabled={pending}>{copy.common.cancel}</Button>
-        <Button tone="primary" type="submit" form={`${inputId}-form`} disabled={!ready} loading={pending}>{text.entry.submit}</Button>
+        <Button ref={submitButton} tone="primary" type="submit" form={`${inputId}-form`} disabled={!ready} loading={pending}>
+          {retryCheck ? text.entry.retryStart : text.entry.submit}
+        </Button>
       </>}
     >
       <form id={`${inputId}-form`} className="space-y-4" onSubmit={(event) => { event.preventDefault(); submit() }}>
@@ -219,7 +229,9 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
             }}
           />
         </Field>
-        {check.error && !resumable ? <ActionError error={check.error} /> : start.error && !resumable ? refused ? <Notice tone="error">{refused}</Notice>
+        {retryCheck ? <Notice tone="error">{text.entry.checkFailed}</Notice>
+          : check.error && !resumable ? <ActionError error={check.error} />
+          : start.error && !resumable ? refused ? <Notice tone="error">{refused}</Notice>
           : status === 412 ? <Notice tone="error">{platformErrorEnvelope(start.error)?.code === 'reviewers_unavailable' ? text.entry.noReviewers : text.entry.noSource}</Notice>
             : status === 409 ? <Notice tone="error">{text.entry.busy}</Notice>
               : unconfirmed ? <UnconfirmedNotice onConfirm={() => void confirmLatest(() => onOpenChange(false))} /> : <ActionError error={start.error} /> : null}
