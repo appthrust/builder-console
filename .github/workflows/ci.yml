@@ -94,8 +94,8 @@ jobs:
   # install happens at run time.
   console-mock-stories:
     runs-on: ubuntu-24.04
-    # Every @mock story on one worker takes about 10 minutes.
-    timeout-minutes: 30
+    # The serial suite reached 319 of 341 stories in 30 minutes on a hosted runner.
+    timeout-minutes: 45
     container:
       # Must match @playwright/test in web/bun.lock (checked below).
       image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
