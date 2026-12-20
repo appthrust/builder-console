@@ -133,7 +133,9 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const ai = useQuery({ ...capabilitiesOptions(projectId), enabled: me.canCreateApps })
   const scopedCreation = ai.isSuccess && ai.data.canCreate && !ai.data.canProposeLegacy
   const aiAccess = ai.isError ? aiText.checkFailed : !ai.isSuccess ? copy.common.loading
-    : !ai.data.canCreate && !ai.data.canProposeLegacy ? aiText.cannotCreate : undefined
+    : ai.data.canCreate || ai.data.canProposeLegacy ? undefined
+    : ai.data.creationBlocker === 'permission' ? aiText.cannotCreate
+    : aiText[ai.data.creationBlocker ?? 'unavailable']
   const { templates, definitions } = useCreateCatalog(projectId)
   const connections = useCreateConnections(projectId)
   const tools = useCreationTools(projectId)

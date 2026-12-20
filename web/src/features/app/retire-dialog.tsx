@@ -101,7 +101,7 @@ export function RetireAppDialog({ projectId, app, view, onClose }: { projectId: 
     const step = ticketStep(ticket, retirement.sending, !!retirement.sendError)
     body = (
       <div className="space-y-4">
-        {step.notice}
+        {retirement.observing ? <Loading label={retireText.checkingStatus} /> : step.notice}
         {ticket.stage !== 'deleted' && snapshotsFirst(ticket.databases) ? <SnapshotsFirstNotice /> : null}
         {ticket.outcome === 'failed' && retirement.sendError ? <ActionError error={retirement.sendError} /> : null}
         {retirement.observeError ? <ActionError error={retirement.observeError} /> : null}
@@ -196,7 +196,9 @@ function ticketStep(ticket: RetirementTicket, sending: boolean, answered: boolea
         ? { notice: <Notice tone="error" title={retireText.changedDuring.title}>{retireText.changedDuring.body}</Notice>, primary: 'advance', review: false }
         : { notice: <Notice tone="warning" title={retireText.changed.title}>{retireText.changed.body}</Notice>, primary: 'review', review: false }
     case 'denied':
-      return { notice: <DeniedNotice />, primary: 'resend', review }
+      return ticket.operationId
+        ? { notice: <Notice tone="warning" title={retireText.advanceDenied.title}>{retireText.advanceDenied.body}</Notice>, primary: 'advance', review: false }
+        : { notice: <DeniedNotice />, primary: 'resend', review }
     case 'blocked':
       return { notice: <Blockers title={retireText.stopped.title} lines={ticketBlockers(ticket)} next={retireText.stopped.next} />, primary: ticket.stage ? 'advance' : 'resend', review }
     case 'failed':

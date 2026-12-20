@@ -234,6 +234,38 @@ test.describe('App retire @app', () => {
     await expectGone(page, app, request)
   })
 
+  test('a creator whose grant disappeared with the app finishes through the same receipt after a denied advance @mock @story', async ({ page, mock, request }) => {
+    test.setTimeout(90_000)
+    const app = await createRetirableApp(page, request)
+    await mock.console('caller', { personId: seed.me.id, role: 'Editor' })
+    await mock.platform('lifecycle', { holdRetire: true })
+    const { dialog, fingerprint } = await openRetireDialog(page, app)
+    await typeName(page).fill(appName)
+    const first = await retirementOf(await captureWrite(page, 'POST', app.retirements, () => confirmButton(page).click()))
+    expect(first).toMatchObject({ status: 202, answer: { stage: 'deleting' } })
+    await expect(dialog.getByText(`受付番号: ${first.operationId}`, { exact: true })).toBeVisible()
+
+    // Another client finished the same operation. The mock removed the Application and its creator grant, so
+    // this tab's next POST really is refused. The caller can still read the receipt and prove it to the Console.
+    const completed = await request.post(app.retirements, {
+      headers: { 'Idempotency-Key': first.key! }, data: { stackId: app.slug, fingerprint },
+    })
+    expect(await completed.json()).toMatchObject({ stage: 'deleted', operation: { id: first.operationId } })
+    const writes = watchWrites(page)
+    const reads = watch(page, 'GET', new RegExp(`^${project}/application-lifecycle/executions/[^/]+$`))
+    const record = page.waitForRequest((candidate) => candidate.method() === 'DELETE' && new URL(candidate.url()).pathname === `/api/console/apps/${app.id}`)
+    await withExpectedFailures([{ method: 'POST', path: app.retirements, status: 403, count: 1, reason: 'the creator grant disappeared during retirement' }], async () => {
+      const replay = await retirementOf(await captureWrite(page, 'POST', app.retirements, () => dialog.getByRole('button', { name: '削除を進める', exact: true }).click()))
+      expect(replay).toMatchObject({ key: first.key, body: first.body, status: 403 })
+      await expect(dialog.getByText('削除しました', { exact: true })).toBeVisible()
+    })
+    expect(reads).toEqual([`GET ${project}/application-lifecycle/executions/${first.operationId}`])
+    expect(writes).toEqual([`POST ${app.retirements}`, `DELETE /api/console/apps/${app.id}`])
+    expect(new URL((await record).url()).searchParams.getAll('retirementOperationId')).toEqual([first.operationId])
+    await dialog.getByRole('button', { name: '閉じる', exact: true }).last().click()
+    await expectGone(page, app, request)
+  })
+
   test('a lost answer is checked with the same request, never a new one @mock @story', async ({ page, mock, request }) => {
     test.setTimeout(90_000)
     const app = await createRetirableApp(page, request)

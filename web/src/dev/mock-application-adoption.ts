@@ -29,7 +29,7 @@ const NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
 
 type User = { kind: 'User'; issuer: string; subject: string }
 type Subject = User | { kind: 'Group'; name: string }
-interface Binding { name: string; role: string; subjects: Subject[]; uid: string }
+interface Binding { name: string; role: string; subjects: Subject[]; uid: string; version?: number }
 interface Candidate { source: string; strength: 'protected' | 'recorded'; subject: User; recordedAt?: string }
 interface MockApplication { name: string; uid: string; generation: number; installation: boolean; candidates: Candidate[]; bindings: Binding[] }
 
@@ -94,6 +94,14 @@ function validSubject(value: unknown): value is Subject {
 
 const profile = (identity: { subject: string; email: string; displayName: string }) => ({ issuer: ISSUER, ...identity })
 
+const transferRow = (projectId: string, app: MockApplication, binding: Binding) => ({
+  ...wireBinding(projectId, app, binding), projectUid: 'project-uid-commerce', applicationUid: app.uid,
+  uid: `${binding.name}-${app.uid}`, resourceVersion: String(binding.version ?? 1),
+})
+const transferable = (binding: Binding) =>
+  binding.role === 'Admin' && binding.subjects.length === 1 && binding.subjects[0]?.kind === 'User'
+const managesApp = (name: string) => manages() || scopedDeveloper(name)
+
 export function scopedDeveloper(app: string): boolean {
   return state.developer?.app === app && state.developer.subject === mockSubject() && mockLifecycleAccess().member
 }
@@ -116,6 +124,36 @@ export function mockApplicationAdoptionRoutes(seededNames: readonly string[]): M
           }
         }),
       })
+    }],
+    ['GET', new RegExp(`^${P}/applications/([^/]+)/authority-bindings/transfer-options$`), (match) => {
+      const name = decodeURIComponent(match[2]!)
+      if (!managesApp(name)) return forbidden('project.manage')
+      const app = state.apps.find(entry => entry.name === name)
+      return json(app ? current(app).filter(transferable).map(binding => transferRow(match[1]!, app, binding)) : [])
+    }],
+    ['GET', new RegExp(`^${P}/applications/([^/]+)/authority-bindings/transfer-candidates$`), (match, _, url) => {
+      if (!managesApp(decodeURIComponent(match[2]!))) return forbidden('project.manage')
+      const email = url.searchParams.get('email')?.trim().toLowerCase()
+      const hits = mockIdentities().filter(person => person.email.toLowerCase() === email)
+      return json(hits.length === 1 ? hits.map(profile) : [])
+    }],
+    ['PUT', new RegExp(`^${P}/applications/([^/]+)/authority-bindings/([^/]+)/transfer$`), async (match, request) => {
+      const name = decodeURIComponent(match[2]!)
+      if (!managesApp(name)) return forbidden('project.manage')
+      const app = state.apps.find(entry => entry.name === name)
+      const binding = app && current(app).find(entry => entry.name === decodeURIComponent(match[3]!) && transferable(entry))
+      if (!app || !binding) return error(404, 'not_found', 'manager not found')
+      const target = transferRow(match[1]!, app, binding)
+      const body = await request.json() as { projectUid: string; applicationUid: string; bindingUid: string; resourceVersion: string; previous: User; successor: User }
+      const before = binding.subjects[0]
+      if (body.applicationUid !== app.uid || body.projectUid !== target.projectUid || body.bindingUid !== target.uid ||
+        body.resourceVersion !== target.resourceVersion || before?.kind !== 'User' || before.subject !== body.previous?.subject ||
+        before.issuer !== body.previous?.issuer) return error(412, 'precondition_failed', 'manager changed')
+      if (body.successor?.issuer !== ISSUER || body.successor.subject === before.subject ||
+        !mockIdentities().some(person => person.subject === body.successor.subject)) return error(400, 'invalid_argument', 'invalid successor')
+      binding.subjects = [user(body.successor.subject)]
+      binding.version = (binding.version ?? 1) + 1
+      return json(transferRow(match[1]!, app, binding))
     }],
     ['GET', new RegExp(`^${P}/applications/([^/]+)/authority-bindings$`), (match) => {
       const app = state.apps.find((entry) => entry.name === decodeURIComponent(match[2]!))

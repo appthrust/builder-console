@@ -12,15 +12,18 @@ import { knownShare } from '../../../model/share'
 import { ActionError, Avatar, Button, Field, GroupSelect, Notice, useUnsavedChangesGuard } from '../../../ui'
 import { text } from '../copy'
 import { ensurePerson, useUpdateApp } from '../mutations'
+import { handoffText } from './manager-handoff-copy'
 import { PersonSearch, personPickKey, SaveRow, SettingsCard } from './parts'
 import { UnconfirmedNotice, useWriteConfirmation } from '../notices'
 
 /**
  * 所属グループ and 担当者 (directory search to add). The department goes only to a group the caller belongs to (the
  * current one stays listed so it shows); it never changes who manages the app (`managementGroupId`, shown here) or
- * who can open it. Moving changes the page URL unless the app was born without one (`-/personal/<id>`).
+ * who can open it. Moving changes the page URL unless the app was born without one (`-/personal/<id>`). The owners are
+ * the listing's and its sharing's; they never decide the Platform's development and operations admin (`managersShown`:
+ * that section is on the page to point to).
  */
-export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: boolean }) {
+export function PlacementSection({ app, canEdit, managersShown }: { app: BusinessApp; canEdit: boolean; managersShown: boolean }) {
   const groups = useGroups().data
   const me = useMe().data
   const choices = useMemo(() => {
@@ -102,6 +105,10 @@ export function PlacementSection({ app, canEdit }: { app: BusinessApp; canEdit: 
       <div className="mt-6 border-t border-stone-100 pt-5">
         <h3 className="text-sm font-medium text-stone-800">{copy.app.settings.owners}</h3>
         <p className="mt-0.5 text-xs text-stone-500">{copy.app.settings.ownersHint}</p>
+        <p className="mt-1 text-xs text-stone-500" data-testid="owners-listing-only">
+          {handoffText.listingNote}
+          {managersShown ? <> <a href="#managers" className="text-accent-strong hover:underline focus-visible:outline-2 focus-visible:outline-accent">{handoffText.listingLink}</a></> : null}
+        </p>
         <ul className="mt-3 divide-y divide-stone-100 rounded-md border border-stone-200" data-testid="owners">
           {app.owners.map((owner) => {
             const name = isUnknownPerson(owner) ? copy.common.unknownPerson : owner.displayName

@@ -33,7 +33,7 @@ import { paths } from '../../routes/paths'
 import { sourceRepositoryIdFor } from './platform'
 import type { PersonPick } from './settings/parts'
 import {
-  applyResult, awaitsLifecycleBind, confirmPlan, forgetTicket, LifecycleCreationPendingError, mayBeAccepted, readTicket, refusalBlocker, retireFailure,
+  applyResult, awaitsLifecycleBind, confirmPlan, failedRetirement, forgetTicket, LifecycleCreationPendingError, mayBeAccepted, readTicket,
   retirable, RetirementMismatchError, writeTicket,
   type RetirementTicket, type TicketScope,
 } from './retirement'
@@ -338,7 +338,7 @@ export interface AppRetirementDeps {
  * Retires an app Platform created through its lifecycle (`app.applicationId`), one explicit step at a time:
  * - `confirm(plan)`: a new ticket (fresh key, the plan's fingerprint) is stored, then sent; it replaces a stored ticket
  *   only when Platform called that retirement off (`aborted`), never on its own;
- * - `advance()`: the stored ticket's exact request (same key, same body) again; only a POST moves Platform on;
+ * - `advance()`: the same key and body again; on failure check a known receipt once, never repeat the POST;
  * - `observe()`: reads the operation back; observation only, it never advances anything;
  * - `review()`: drops a ticket Platform cannot have accepted (its plan changed) so a new plan is confirmed;
  * The console record goes only right after a result read in this session said `deleted` (a stored `deleted` is read
@@ -381,19 +381,25 @@ export function useAppRetirement(projectId: string, app: BusinessApp, subject: s
     save(next)
     if (next.stage === 'deleted') record.mutate(next)
   }
+  const read = useMutation({
+    retry: false,
+    mutationFn: async ({ seen }: { seen: RetirementTicket; failure?: Error }) =>
+      applyResult(seen, await deps.lifecycle.read(projectId, seen.operationId!)),
+    onSuccess: (next, { seen, failure }) => settle(failure ? failedRetirement(seen, failure, next) : next),
+    onError: (_, { seen, failure }) => {
+      if (failure) save(failedRetirement(seen, failure))
+    },
+  })
   const send = useMutation({
+    retry: false,
     mutationFn: (sent: RetirementTicket) =>
       deps.lifecycle.retire(projectId, sent.applicationId, { stackId: sent.stackId, fingerprint: sent.fingerprint }, sent.key).then((result) => applyResult(sent, result)),
     onSuccess: settle,
     onError: (error, sent) => {
-      const outcome = retireFailure(error)
-      const blocker = refusalBlocker(error)
-      save({ ...sent, outcome, ...(blocker ? { blockers: [blocker] } : {}), ...(outcome === 'unanswered' ? { uncertain: true } : {}) })
+      // Retirement itself can remove the creator's grant. Check the accepted operation before reporting a refusal.
+      if (sent.operationId && !(error instanceof RetirementMismatchError)) read.mutate({ seen: sent, failure: error })
+      else save(failedRetirement(sent, error))
     },
-  })
-  const read = useMutation({
-    mutationFn: (seen: RetirementTicket) => deps.lifecycle.read(projectId, seen.operationId!).then((result) => applyResult(seen, result)),
-    onSuccess: settle,
   })
   const busy = send.isPending || read.isPending || record.isPending
 
@@ -405,7 +411,7 @@ export function useAppRetirement(projectId: string, app: BusinessApp, subject: s
     observing: read.isPending,
     removingRecord: record.isPending,
     unstorable,
-    sendError: send.error ?? undefined,
+    sendError: !read.isPending && ticket?.outcome ? send.error ?? undefined : undefined,
     observeError: read.error ?? undefined,
     recordError: record.error ?? undefined,
     confirm(plan: RetirementPlan, stackId: string) {
@@ -423,20 +429,20 @@ export function useAppRetirement(projectId: string, app: BusinessApp, subject: s
       send.mutate(next)
     },
     advance() {
-      if (busy || !ticket) return
+      if (busy || !ticket || ticket.aborted) return
       // A stored `deleted` is never taken on trust: it is read back, and only that answer removes the record.
       if (ticket.stage === 'deleted' && ticket.operationId) {
         send.reset()
-        read.mutate(ticket)
+        read.mutate({ seen: ticket })
         return
       }
       read.reset()
       send.mutate(ticket)
     },
     observe() {
-      if (busy || !ticket?.operationId) return
+      if (busy || !ticket?.operationId || ticket.aborted) return
       send.reset()
-      read.mutate(ticket)
+      read.mutate({ seen: ticket })
     },
     review() {
       if (busy || !ticket || mayBeAccepted(ticket)) return

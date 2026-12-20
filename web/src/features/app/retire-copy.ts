@@ -4,6 +4,7 @@ import { localized } from '../../shell/language'
 
 const ja = {
   checking: '削除するものを確かめています…',
+  checkingStatus: '削除の状況を確認しています…',
   previewFailed: '削除するものを確かめられませんでした',
   previewFailedNext: '少し待ってから、もう一度確かめてください。',
   missingStack: 'このアプリの構成が分からないため、削除するものを確かめられません。プロジェクトの管理者に確認してもらってください。',
@@ -16,6 +17,10 @@ const ja = {
     title: 'このアプリを削除する権限がありません',
     // Platform decides: its Application Admin (which may have passed from the creator) or a project administrator.
     body: '削除できるのは、基盤でこのアプリの管理権限を持つ人と、プロジェクトの管理者です。コンソールの持ち主や共有の設定では、この権限は変わりません。削除が必要なら、管理権限を持つ人に依頼してください。',
+  },
+  advanceDenied: {
+    title: '削除を進める操作が許可されませんでした',
+    body: '先に受け付けた削除の結果は「状況を見る」で確認できます。削除が進まない場合は、受付番号を添えてプロジェクトの管理者に相談してください。',
   },
   // Not 「完全に削除する」: the plan keeps data (the database, the code), so the action is retiring the app.
   confirm: 'アプリを廃止する',
@@ -144,6 +149,7 @@ const ja = {
 
 const en: typeof ja = {
   checking: 'Checking what will be deleted…',
+  checkingStatus: 'Checking deletion status…',
   previewFailed: 'Could not check what will be deleted',
   previewFailedNext: 'Wait a moment, then check again.',
   missingStack: 'This app’s setup is unknown, so what will be deleted cannot be checked. Ask a project administrator.',
@@ -155,6 +161,10 @@ const en: typeof ja = {
   denied: {
     title: 'You cannot delete this app',
     body: 'Only people with this app’s admin rights on the platform, and project administrators, can delete it. Being a console owner or having the app shared with you does not grant them. Ask someone with admin rights if it needs to go.',
+  },
+  advanceDenied: {
+    title: 'Permission to continue deletion was denied',
+    body: 'Use “Check status” to see the result of the accepted request. If deletion does not progress, give the receipt number to a project administrator.',
   },
   confirm: 'Retire app',
   sending: 'Retiring…',

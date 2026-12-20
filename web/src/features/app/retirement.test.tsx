@@ -203,6 +203,7 @@ describe('retirement answers', () => {
     expect(() => applyResult(ticket, result('deleting', 'op-1', { applicationId: 'other' }))).toThrow(RetirementMismatchError)
     expect(() => applyResult(ticket, result('deleting', 'op-1', { stackId: 'other' }))).toThrow(RetirementMismatchError)
     expect(() => applyResult({ ...ticket, operationId: 'op-1' }, result('deleted', 'op-2'))).toThrow(RetirementMismatchError)
+    expect(() => applyResult(ticket, result('deleted', 'op-1', { retirement: snapshotPlan }))).toThrow(RetirementMismatchError)
     const created = result('deleting')
     expect(() => applyResult(ticket, { ...created, operation: { ...created.operation, type: 'applicationLifecycle.create' } })).toThrow(RetirementMismatchError)
   })
@@ -223,7 +224,7 @@ describe('retirement answers', () => {
     expect(blocked.aborted).toBeUndefined()
     expect(mayBeAccepted(blocked)).toBe(true)
     const detached = aborted()
-    expect(applyResult(ticket, { ...detached, operation: { ...detached.operation, type: 'applicationLifecycle.detach' } }).aborted).toBeUndefined()
+    expect(() => applyResult(ticket, { ...detached, operation: { ...detached.operation, type: 'applicationLifecycle.detach' } })).toThrow(RetirementMismatchError)
     expect(applyResult(stopped, result('blocked')).aborted).toBeUndefined()
 
     // A reload keeps the stop; a flag Platform never reported is ignored and the same request stays.
@@ -283,10 +284,10 @@ describe('useAppRetirement', () => {
     for (let tick = 0; tick < 5; tick++) await act(async () => { await Bun.sleep(0) })
   }
 
-  function fakes(answers: Array<LifecycleResult | Error>, reads: LifecycleResult[] = []) {
+  function fakes(answers: Array<LifecycleResult | Error>, reads: Array<LifecycleResult | Error> = []) {
     const sent: Array<{ app: string; request: RetirementRequest; key: string }> = []
     const removed: string[] = []
-    let readCount = 0
+    const observed: string[] = []
     const deps: AppRetirementDeps = {
       lifecycle: {
         retire: async (_projectId, target, request, key) => {
@@ -295,14 +296,16 @@ describe('useAppRetirement', () => {
           if (!answer || answer instanceof Error) throw answer ?? new Error('no answer')
           return answer
         },
-        read: async () => {
-          readCount++
-          return reads.shift()!
+        read: async (projectId, id) => {
+          observed.push(`${projectId}/${id}`)
+          const answer = reads.shift()
+          if (!answer || answer instanceof Error) throw answer ?? new Error('unexpected observation')
+          return answer
         },
       },
       removeRetiredApp: async ({ appId, retirementOperationId }) => { removed.push(`${appId}?retirementOperationId=${retirementOperationId}`) },
     }
-    return { deps, sent, removed, reads: () => readCount }
+    return { deps, sent, removed, observed }
   }
 
   test('a lost answer and a reload resend the exact request; reading back never advances; the record goes only once deleted', async () => {
@@ -330,7 +333,7 @@ describe('useAppRetirement', () => {
     // Observation only: no POST, nothing removed while Platform is still deleting.
     await act(async () => retirement().observe())
     await settle()
-    expect(platformSide.reads()).toBe(1)
+    expect(platformSide.observed).toEqual(['commerce/op-1'])
     expect(platformSide.sent).toHaveLength(2)
     expect(platformSide.removed).toEqual([])
 
@@ -342,6 +345,67 @@ describe('useAppRetirement', () => {
     expect(retirement().ticket).toBeUndefined()
     expect(retirement().finished?.retain).toEqual(plan.retain)
     expect(readTicket(scope)).toBeUndefined()
+  })
+
+  test.each([403, 502])('after an accepted retirement, a %i advance reads just that receipt and finishes without another POST', async (status) => {
+    const platformSide = fakes([result('deleting'), platform(status, status === 403 ? 'forbidden' : 'unavailable')], [result('deleted')])
+    const retirement = await mount(platformSide.deps)
+    await act(async () => retirement().confirm(plan, 'inventory'))
+    await waitForResult('accepted retirement', () => !retirement().busy && retirement().ticket?.operationId)
+    const first = platformSide.sent[0]!
+    await act(async () => retirement().advance())
+    await waitForResult('confirmed deletion', () => retirement().finished)
+    expect(platformSide.sent).toEqual([first, first])
+    expect(platformSide.observed).toEqual(['commerce/op-1'])
+    expect(platformSide.removed).toEqual([`${app.id}?retirementOperationId=op-1`])
+    expect(retirement().sendError).toBeUndefined()
+    expect(readTicket(scope)).toBeUndefined()
+  })
+
+  test('a failed advance reads once, keeps the original refusal while pending, and never advances a blocked receipt on its own', async () => {
+    const stored = { ...confirmPlan('inventory', 'inventory', plan, 'key-1'), operationId: 'op-1', stage: 'pending' as const }
+    writeTicket(scope, stored)
+    const denied = platform(403, 'forbidden')
+    const blocker = 'A source build is active; retry after it has finished.'
+    const platformSide = fakes([denied, platform(412, 'failed_precondition', blocker, { reason: 'retirement_blocked' })], [result('deleting'), result('blocked')])
+    const retirement = await mount(platformSide.deps)
+    await act(async () => retirement().advance())
+    await waitForResult('still deleting', () => retirement().ticket?.stage === 'deleting' && !retirement().busy)
+    expect(retirement().sendError).toBe(denied)
+    expect(retirement().ticket?.outcome).toBe('denied')
+    expect(platformSide.observed).toEqual(['commerce/op-1'])
+    expect(platformSide.sent).toHaveLength(1)
+    expect(platformSide.removed).toEqual([])
+
+    await act(async () => retirement().advance())
+    await waitForResult('blocked receipt', () => retirement().ticket?.stage === 'blocked' && !retirement().busy)
+    expect(readTicket(scope)).toMatchObject({ key: stored.key, operationId: stored.operationId, stage: 'blocked', blockers: [blocker] })
+    expect(platformSide.observed).toEqual(['commerce/op-1', 'commerce/op-1'])
+    const replay = { app: stored.applicationId, key: stored.key, request: { stackId: stored.stackId, fingerprint: stored.fingerprint } }
+    expect(platformSide.sent).toEqual([replay, replay])
+    expect(platformSide.removed).toEqual([])
+  })
+
+  test('an expired or mismatched readback cannot erase an advance error, replace the confirmation or remove the record', async () => {
+    const stored = { ...confirmPlan('inventory', 'inventory', plan, 'key-1'), operationId: 'op-1', stage: 'deleting' as const }
+    const denied = platform(403, 'forbidden')
+    const missing = platform(404, 'not_found')
+    for (const read of [missing, result('deleted', 'op-other'), result('deleted', 'op-1', { retirement: snapshotPlan })]) {
+      writeTicket(scope, stored)
+      const platformSide = fakes([denied], [read])
+      const retirement = await mount(platformSide.deps)
+      await act(async () => retirement().advance())
+      const failure = await waitForResult('failed observation', () => retirement().observeError)
+      if (read === missing) expect(failure).toBe(missing)
+      else expect(failure).toBeInstanceOf(RetirementMismatchError)
+      expect(retirement().sendError).toBe(denied)
+      await act(async () => retirement().review())
+      await act(async () => retirement().confirm(plan, 'inventory'))
+      expect(readTicket(scope)).toEqual({ ...stored, outcome: 'denied' })
+      expect(platformSide.observed).toEqual(['commerce/op-1'])
+      expect(platformSide.sent).toHaveLength(1)
+      expect(platformSide.removed).toEqual([])
+    }
   })
 
   test('a confirmation that cannot be stored is never sent', async () => {
@@ -366,7 +430,7 @@ describe('useAppRetirement', () => {
     const retirement = await mount(platformSide.deps)
     await act(async () => retirement().advance())
     await settle()
-    expect(platformSide.reads()).toBe(1)
+    expect(platformSide.observed).toEqual(['commerce/op-1'])
     expect(platformSide.sent).toHaveLength(0)
     expect(platformSide.removed).toEqual([])
     expect(retirement().ticket?.stage).toBe('deleting')
@@ -457,10 +521,11 @@ describe('useAppRetirement', () => {
   })
 
   test('a plan that changed before acceptance needs a new confirmation under a new key; a blocked retirement is never forced', async () => {
+    const changed = { ...plan, fingerprint: 'b'.repeat(64) }
     const platformSide = fakes([
       platform(409, 'conflict', 'Application resources changed; review a new retirement plan.'),
       platform(412, 'failed_precondition', 'A source build is active; retry after it has finished.', { reason: 'retirement_blocked' }),
-      result('blocked'),
+      result('blocked', 'op-1', { retirement: changed }),
     ])
     const retirement = await mount(platformSide.deps)
     await act(async () => retirement().confirm(plan, 'inventory'))
@@ -475,7 +540,6 @@ describe('useAppRetirement', () => {
     expect(platformSide.sent).toHaveLength(1)
     expect(readTicket(scope)).toBeUndefined()
 
-    const changed = { ...plan, fingerprint: 'b'.repeat(64) }
     await act(async () => retirement().confirm(changed, 'inventory'))
     await settle()
     expect(platformSide.sent[1]!.key).not.toBe(platformSide.sent[0]!.key)
@@ -495,6 +559,7 @@ describe('the retire dialog', () => {
   let container: HTMLElement | undefined
   const planRetirement = lifecycleApi.planRetirement
   const retire = lifecycleApi.retire
+  const read = lifecycleApi.read
   let previews: RetirementPlan[]
   let previewCount: number
   let answers: Array<LifecycleResult | Error>
@@ -524,6 +589,7 @@ describe('the retire dialog', () => {
     container = undefined
     lifecycleApi.planRetirement = planRetirement
     lifecycleApi.retire = retire
+    lifecycleApi.read = read
   })
 
   function until<T>(what: string, ready: () => T | null | undefined | false): Promise<T> {
@@ -651,6 +717,27 @@ describe('the retire dialog', () => {
     expect(button(dialog, retireText.confirm)).toBeUndefined()
     expect(sent).toEqual([first])
     expect(readTicket(scope)).toBeUndefined()
+  })
+
+  test('a denied advance waits for the receipt before explaining how to check the pending deletion', async () => {
+    writeTicket(scope, { ...confirmPlan('inventory', 'inventory', plan, 'key-1'), operationId: 'op-1', stage: 'deleting' })
+    answers.push(platform(403, 'forbidden'))
+    const { promise, resolve: answer } = Promise.withResolvers<LifecycleResult>()
+    lifecycleApi.read = () => promise
+    const dialog = await open()
+    await press(button(dialog, retireText.actions.advance)!)
+    await until('checking the receipt', shows(dialog, retireText.checkingStatus))
+    expect(dialog.textContent).not.toContain(retireText.denied.title)
+    expect(dialog.textContent).not.toContain(retireText.advanceDenied.title)
+    expect(button(dialog, retireText.actions.advance)?.disabled).toBe(true)
+
+    await act(async () => answer(result('pending')))
+    await until('the pending deletion', shows(dialog, retireText.advanceDenied.body))
+    expect(dialog.textContent).not.toContain(retireText.denied.title)
+    expect(button(dialog, retireText.actions.observe)?.disabled).toBe(false)
+    expect(button(dialog, retireText.actions.review)).toBeUndefined()
+    expect(sent).toHaveLength(1)
+    expect(previewCount).toBe(0)
   })
 
   test('a plan from before Platform described databases still shows what stays and is confirmed as before', async () => {

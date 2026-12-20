@@ -142,7 +142,22 @@ test.each([
   for (const action of actions) expect(action[1]?.includes('disabled=""')).toBe(!allowed)
   if (hasGroup) expect(html).not.toContain(text.page.noGroup.body)
   else expect(html).toContain(text.page.noGroup.body)
-  if (hasGroup && !allowed) expect(html).toContain(aiText.cannotCreate)
+  if (hasGroup && !allowed) expect(html).toContain(aiText.unavailable)
+})
+
+test.each(['permission', 'environment', 'policy'] as const)('explains AI creation blocker %s without disabling ordinary templates', async (creationBlocker) => {
+  const html = await renderPage('/new', true, { codexAvailable: true }, true, {
+    canCreate: false, canImprove: false, canProposeLegacy: false, creationBlocker,
+  })
+  expect(html).toContain(creationBlocker === 'permission' ? aiText.cannotCreate : aiText[creationBlocker])
+  if (creationBlocker !== 'permission') expect(html).not.toContain(aiText.cannotCreate)
+  const availableTemplates = (page: string) => [...page.matchAll(/<button\b([^>]*data-testid="template-([^"]+)"[^>]*)>/g)]
+    .filter(match => !match[1]?.includes('disabled=""')).map(match => match[2])
+  const enabled = await renderPage('/new', true, { codexAvailable: true }, true, {
+    canCreate: true, canImprove: false, canProposeLegacy: false,
+  })
+  expect(availableTemplates(html)).toContain('biz-inventory-postgres')
+  expect(availableTemplates(html)).toEqual(availableTemplates(enabled))
 })
 
 test('a no-group caller can start no creation entry on /new, Excel included, and reads why once', async () => {

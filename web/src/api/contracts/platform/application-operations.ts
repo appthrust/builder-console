@@ -16,6 +16,8 @@ export const applicationOperationsContract = (projectId: string, application: st
     .transform(({ canManage, actions }) => {
       const allowed = new Set(actions.map((entry) => entry.action))
       return {
+        // project.manage on this exact Application: hand its development and operations management to someone else.
+        manage: canManage,
         editEnvironment: allowed.has('project.application.write'),
         // Preparing the app's first URL needs management of this application and network writes on it.
         prepareFirstUrl: canManage && allowed.has('project.network.write'),

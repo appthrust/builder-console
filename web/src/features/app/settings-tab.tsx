@@ -10,13 +10,16 @@ import { webScope, type SourceRepositoryRef } from './platform'
 import { ContributionSection } from './settings/contribution-section'
 import { EnvSection } from './settings/env-section'
 import { GeneralSection } from './settings/general-section'
+import { handoffText } from './settings/manager-handoff-copy'
+import { handoffTarget, ManagerHandoffMismatch, ManagerHandoffSection } from './settings/manager-handoff-section'
 import { SettingsCard } from './settings/parts'
 import { PlacementSection } from './settings/placement-section'
 import { ShareSection } from './settings/share-section'
 
 /**
  * 設定 (ux-design §7.3): every section saves on its own, with its own pending and error state. `canEdit` is the
- * Console listing; `canEditEnvironment` is the Platform's answer for the app's Application, independent of it.
+ * Console listing; `canEditEnvironment` and the development and operations admin are the Platform's answers for the
+ * app's Application, independent of it.
  */
 export function SettingsTab({
   projectId,
@@ -39,17 +42,22 @@ export function SettingsTab({
   canEditEnvironment: boolean
   onDelete: () => void
 }) {
+  const handoff = handoffTarget(app.applicationId, view.unreadableStack ? undefined : view.stack?.applicationId)
+  const sections = Object.entries(text.settings.sections)
+  if (handoff) sections.splice(sections.findIndex(([id]) => id === 'owners') + 1, 0, ['managers', handoffText.title])
   return (
     <div className="grid items-start gap-6 md:grid-cols-[9rem_minmax(0,1fr)]">
       <nav aria-label={text.settings.navigation} className="sticky top-16 z-10 flex flex-wrap gap-1 rounded-lg border border-stone-200 bg-white p-2 md:top-24 md:flex-col">
-        {Object.entries(text.settings.sections).map(([id, label]) => (
+        {sections.map(([id, label]) => (
           <a key={id} href={`#${id}`} className="inline-flex min-h-10 items-center rounded-md px-3 text-sm text-stone-700 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-accent">{label}</a>
         ))}
       </nav>
       <div className="min-w-0 space-y-6">
       {!canEdit ? <Notice>{copy.app.settings.readOnly}</Notice> : null}
       <GeneralSection app={app} canEdit={canEdit} />
-      <PlacementSection app={app} canEdit={canEdit} />
+      <PlacementSection app={app} canEdit={canEdit} managersShown={handoff !== undefined} />
+      {handoff?.kind === 'application' ? <ManagerHandoffSection key={handoff.application} projectId={projectId} application={handoff.application} />
+        : handoff?.kind === 'mismatch' ? <ManagerHandoffMismatch /> : null}
       <ShareSection access={access} onShare={onShare} />
       <ContributionSection key={app.id} app={app} canEdit={canEdit} />
       <EnvSection scope={webScope(projectId, view)} canEdit={canEditEnvironment} />

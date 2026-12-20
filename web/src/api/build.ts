@@ -27,7 +27,7 @@ export function createDraft(projectId: string, payload: CreateApplicationDraftRe
 }
 
 export function draftCapabilities(projectId: string, stackID?: string): Promise<DraftCapabilities> {
-  return apiGateway.platform(draftCapabilitiesContract, { params: { projectId }, query: { stackID } })
+  return apiGateway.platform(draftCapabilitiesContract, { params: { projectId }, query: stackID ? { stackID } : { includeCreationStatus: 'true' } })
 }
 
 export function listDrafts(projectId: string): Promise<BuildDraftList> {

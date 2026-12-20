@@ -35,7 +35,7 @@ export interface RetirementTicket {
   stage?: RetireStage
   /** The blockers Platform reported, in its words (shown through `blockerWords`). */
   blockers?: string[]
-  /** How the last request ended when no result was read; cleared by the next result. */
+  /** How the last request failed, unless a receipt resolved it. */
   outcome?: RetireFailureKind
   /** A request went unanswered: it may have been accepted, so the plan is never discarded for a new one. */
   uncertain?: boolean
@@ -226,17 +226,17 @@ export class RetirementMismatchError extends Error {
 
 /** The ticket after Platform's `result` for it; throws when the result is another operation's. */
 export function applyResult(ticket: RetirementTicket, result: LifecycleResult): RetirementTicket {
-  if (result.operation.type === 'applicationLifecycle.create' || result.applicationId !== ticket.applicationId || result.stackId !== ticket.stackId) {
+  // A GET is scoped to the execution, not to the confirmed plan like a POST. A detach can also say `deleted`.
+  if (result.operation.type !== 'applicationLifecycle.retire' || result.applicationId !== ticket.applicationId
+    || result.stackId !== ticket.stackId || !result.retirement || result.retirement.fingerprint !== ticket.fingerprint) {
     throw new RetirementMismatchError()
   }
   if (ticket.operationId && ticket.operationId !== result.operation.id) throw new RetirementMismatchError()
   const stage: RetireStage = result.stage === 'deleted' || result.stage === 'blocked' || result.stage === 'pending' ? result.stage : 'deleting'
   // Exactly Platform's compensated, pre-commit stop; any other blocked or failed answer keeps the same-key semantics.
-  const aborted = result.operation.type === 'applicationLifecycle.retire' && result.stage === 'blocked' && result.operation.state === 'failed'
-    && result.operation.reason === 'retirement_aborted'
+  const aborted = result.stage === 'blocked' && result.operation.state === 'failed' && result.operation.reason === 'retirement_aborted'
   const { outcome: _outcome, uncertain: _uncertain, aborted: _aborted, ...rest } = ticket
   const settled = { operationId: result.operation.id, stage, ...(aborted ? { aborted: true as const } : {}) }
-  if (!result.retirement) return { ...rest, ...settled }
   // Platform's retirement replaces what the ticket showed, databases included: details it no longer gives are not kept.
   const { databases: _shown, ...kept } = rest
   const { remove, retain, blockers, databases } = result.retirement
@@ -247,7 +247,7 @@ export function applyResult(ticket: RetirementTicket, result: LifecycleResult): 
  * How a retirement request ended without a result:
  * - `unanswered`: nothing readable came back (a gateway 5xx, a network failure, a timeout, an unreadable 2xx);
  *   the request may have been accepted, and only the same request may follow;
- * - `denied`: 403, the caller may not retire the app (the creator and Project administrators may);
+ * - `denied`: 403, the caller may not send this request (an earlier retirement may already be complete);
  * - `changed`: 409, the app no longer matches the confirmed plan;
  * - `blocked`: 412 `retirement_blocked`, the message names the first blocker;
  * - `failed`: any other answer (shown by ActionError, sign-in included).
@@ -264,8 +264,21 @@ export function retireFailure(error: unknown): RetireFailureKind {
   return 'failed'
 }
 
+/**
+ * A current receipt settles a lost answer or a terminal operation. A refusal to advance can still matter while
+ * deletion is pending; keep its explanation, including a blocker not yet present on the receipt.
+ */
+export function failedRetirement(sent: RetirementTicket, error: unknown, observed?: RetirementTicket): RetirementTicket {
+  if (observed?.stage === 'deleted' || observed?.aborted) return observed
+  const outcome = retireFailure(error)
+  if (observed && outcome === 'unanswered') return observed
+  if (observed?.stage === 'blocked' && (outcome === 'denied' || (outcome === 'blocked' && observed.blockers?.length))) return observed
+  const blocker = refusalBlocker(error)
+  return { ...(observed ?? sent), outcome, ...(blocker ? { blockers: [blocker] } : {}), ...(outcome === 'unanswered' ? { uncertain: true } : {}) }
+}
+
 /** The blocker a 412 `retirement_blocked` names (its message), or none. */
-export function refusalBlocker(error: unknown): string | undefined {
+function refusalBlocker(error: unknown): string | undefined {
   const envelope = platformErrorEnvelope(error)
   return envelope?.status === 412 && envelope.details?.reason === 'retirement_blocked' ? envelope.message : undefined
 }
