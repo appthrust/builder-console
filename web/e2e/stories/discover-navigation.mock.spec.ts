@@ -1,6 +1,37 @@
 import { test, expect, seed } from '../support/fixtures'
 
 test.describe('Discover navigation @discover', () => {
+  test('log refresh keeps keyboard focus and ignores another activation while busy @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/logs`)
+    const refresh = page.getByRole('button', { name: '最新にする', exact: true })
+    await refresh.focus()
+    const logs = (url: URL) => url.pathname.endsWith(`/components/${app.slug}-web/logs`)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let requests = 0
+    await page.route(logs, async route => {
+      requests++
+      await gate
+      await route.continue()
+    })
+    try {
+      await page.keyboard.press('Enter')
+      await expect.poll(() => requests).toBe(1)
+      await expect(page.locator('button[aria-busy=true]')).toBeFocused()
+      await page.keyboard.press('Enter')
+    } finally {
+      release()
+    }
+    await expect(refresh).toBeFocused()
+    expect(requests).toBe(1)
+    const response = page.waitForResponse(res => logs(new URL(res.url())))
+    await page.keyboard.press('Enter')
+    await response
+    await expect(refresh).toBeFocused()
+    expect(requests).toBe(2)
+  })
+
   for (const source of ['application-drafts', 'source-change-proposals?proposer=me', 'source-change-proposals?reviewer=me&phase=Proposed']) {
     test(`drafts do not claim an empty list when ${source} fails @mock @story`, async ({ page, mock }) => {
       const path = `/api/v1/projects/${seed.projectId}/${source}`

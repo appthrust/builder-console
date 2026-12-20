@@ -55,10 +55,10 @@ export function LogsTab({ app, view, logs, isAdmin }: {
                 {fetchedAt ? <span className="hidden text-xs text-stone-500 sm:inline">{text.logs.fetchedAt(fetchedAt)}</span> : null}
                 <Button
                   size="sm"
-                  onClick={() => void logs.refetch()}
-                  loading={logs.isFetching}
-                  disabled={logs.isFetching}
-                  icon={<RefreshCw aria-hidden className="size-4" />}
+                  onClick={() => { if (!logs.isFetching) void logs.refetch() }}
+                  aria-busy={logs.isFetching}
+                  aria-disabled={logs.isFetching}
+                  icon={<RefreshCw aria-hidden className={logs.isFetching ? 'size-4 animate-spin' : 'size-4'} />}
                 >
                   {logs.isFetching ? text.logs.refreshing : text.logs.refresh}
                 </Button>
