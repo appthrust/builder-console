@@ -145,7 +145,7 @@ export const apps = {
       private: '非公開',
       selected: '選んだ置き場',
       change: '選び直す',
-      more: (count: number) => `ほかに ${count} 件。名前で絞り込めます。`,
+      more: (count: number) => `次の ${count} 件を表示`,
       dockerfile: '選んだ置き場に、アプリを動かすための設定ファイル（Dockerfile）が無いときは、AI に「Dockerfile を作って」と頼んでから戻ってください。',
     },
     intent: {

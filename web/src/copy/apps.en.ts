@@ -132,7 +132,7 @@ export const appsEn: typeof apps = {
       private: 'Private',
       selected: 'Selected code',
       change: 'Choose another',
-      more: (count: number) => `${count} more; narrow your search by name.`,
+      more: (count: number) => `Show ${count} more`,
       dockerfile: 'If your code is missing a Dockerfile, ask AI to create one so the app can run, then come back.',
     },
     intent: {

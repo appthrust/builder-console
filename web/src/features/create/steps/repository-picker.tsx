@@ -49,7 +49,16 @@ export function RepositoryPicker({
   const pending = search && (target !== query || repositories.isPlaceholderData || repositories.isPending)
   const matches = !search || pending || repositories.isError ? [] : repositories.data?.data ?? []
   const allRows = search?.exact ? matches.filter(row => row.fullName.toLowerCase() === search.query.toLowerCase()) : matches
-  const rows = allRows.slice(0, PICKER_ROWS)
+  const [limit, setLimit] = useState(PICKER_ROWS)
+  const rows = allRows.length > limit ? allRows.slice(0, limit) : allRows
+  const firstAdded = useRef<HTMLButtonElement>(null)
+  const revealNext = useRef(false)
+  useLayoutEffect(() => {
+    if (!revealNext.current) return
+    revealNext.current = false
+    firstAdded.current?.focus()
+    firstAdded.current?.scrollIntoView({ block: 'nearest' })
+  }, [limit])
   const listId = useId()
   const changeButton = useRef<HTMLButtonElement>(null)
   const previous = useRef(selected)
@@ -89,6 +98,7 @@ export function RepositoryPicker({
               onChange={(event) => {
                 const value = event.target.value
                 setTerm(value)
+                setLimit(PICKER_ROWS)
                 // Keep exact-link matching on return without storing the original URL or its parameters.
                 const filter = repositorySearch(value)
                 onFilterChange(filter?.exact ? `https://github.com/${filter.query}`
@@ -128,14 +138,15 @@ export function RepositoryPicker({
               className="divide-y divide-stone-100 overflow-hidden rounded-md border border-stone-200 bg-white"
               data-testid="repository-options"
             >
-              {rows.map((repository) => (
+              {rows.map((repository, index) => (
                 <li key={repository.fullName}>
                   <button
+                    ref={index === limit - PICKER_ROWS ? firstAdded : undefined}
                     type="button"
                     onClick={() => onSelect({ fullName: repository.fullName, defaultBranch: repository.defaultBranch })}
-                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-stone-50 focus-visible:bg-stone-50 focus-visible:outline-offset-[-2px]"
+                    className="flex w-full scroll-mt-20 items-center gap-2 px-3 py-2.5 text-left hover:bg-stone-50 focus-visible:bg-stone-50 focus-visible:outline-offset-[-2px]"
                   >
-                    <span className="min-w-0 flex-1 truncate font-mono text-sm text-stone-900">{repository.fullName}</span>
+                    <span className="min-w-0 flex-1 break-all font-mono text-sm text-stone-900">{repository.fullName}</span>
                     {repository.private ? (
                       <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">
                         <Lock aria-hidden className="size-3" />
@@ -147,8 +158,18 @@ export function RepositoryPicker({
               ))}
             </ul>
           ) : null}
-          {allRows.length > PICKER_ROWS ? (
-            <p className="mt-2 text-xs text-stone-500" role="status">{copy.create.existing.more(allRows.length - PICKER_ROWS)}</p>
+          {allRows.length > limit ? (
+            <Button
+              className="mt-2"
+              size="sm"
+              aria-controls={listId}
+              onClick={() => {
+                revealNext.current = true
+                setLimit(limit + PICKER_ROWS)
+              }}
+            >
+              {copy.create.existing.more(Math.min(PICKER_ROWS, allRows.length - limit))}
+            </Button>
           ) : null}
         </div>
       )}

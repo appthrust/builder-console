@@ -12,6 +12,32 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('mobile users can browse and select the last repository without knowing its name @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: /作ったコードから/ }).click()
+    const more = page.getByRole('button', { name: '次の 2 件を表示' })
+    await more.click()
+    await expect(page.getByRole('button', { name: /expense-checker/ })).toBeFocused()
+    await expect(more).toHaveCount(0)
+    const last = page.getByRole('button', { name: /meeting-room-finder/ })
+    const label = last.getByText('acme/meeting-room-finder', { exact: true })
+    expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(last).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('picked-repository')).toContainText('acme/meeting-room-finder')
+    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+      await page.getByRole('button', { name: '選び直す' }).click()
+      await expect(last).toBeVisible()
+      const search = page.getByRole('searchbox')
+      await search.fill('expense')
+      await expect(last).toHaveCount(0)
+      await search.clear()
+      await expect(more).toBeVisible()
+    })
+  })
+
   test('repository search survives navigation and restores only the canonical GitHub link @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     const existing = page.getByRole('button', { name: /作ったコードから/ })
