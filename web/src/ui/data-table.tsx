@@ -40,12 +40,15 @@ export function DataTable<T>({
   table,
   emptyState,
   rowHref,
+  rowOpensDialog = false,
   caption,
   className,
 }: {
   table: Table<T>
   emptyState?: ReactNode
   rowHref?: (row: T) => string
+  /** A detail dialog needs the original row as its visible return target. */
+  rowOpensDialog?: boolean
   caption?: string
   className?: string
 }) {
@@ -60,14 +63,15 @@ export function DataTable<T>({
     if (!rowHref || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     if ((event.target as HTMLElement).closest(INTERACTIVE)) return
     if (window.getSelection()?.toString()) return
-    void router.navigate({ href: rowHref(row.original) })
+    if (rowOpensDialog) event.currentTarget.querySelector<HTMLElement>('[data-row-link]')?.focus({ preventScroll: true })
+    void router.navigate({ href: rowHref(row.original), resetScroll: !rowOpensDialog })
   }
 
   const renderCell = (cell: Cell<T, unknown>) => {
     const content = flexRender(cell.column.columnDef.cell, cell.getContext())
     if (!rowHref || cell.column.id !== primaryId) return content
     return (
-      <HrefLink href={rowHref(cell.row.original)} className="block min-h-10 min-w-0 content-center rounded text-stone-900 hover:text-accent-strong md:min-h-0">
+      <HrefLink href={rowHref(cell.row.original)} data-row-link="" resetScroll={!rowOpensDialog} className="block min-h-10 min-w-0 content-center rounded text-stone-900 hover:text-accent-strong md:min-h-0">
         {content}
       </HrefLink>
     )

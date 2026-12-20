@@ -32,6 +32,7 @@ export type HrefLinkProps = AnchorProps & {
    */
   activeOptions?: { exact?: boolean; includeSearch?: boolean }
   replace?: boolean
+  resetScroll?: boolean
   state?: LinkProps['state']
   preload?: false | 'intent'
 }

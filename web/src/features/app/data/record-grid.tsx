@@ -117,6 +117,7 @@ export function RecordGrid({
       <DataTable
         table={table}
         caption={dataText.gridCaption(collection.label)}
+        rowOpensDialog
         emptyState={emptyState}
         rowHref={rowHref ? (row) => (row.row ? rowHref(row.row) : '') : undefined}
       />

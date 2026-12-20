@@ -25,6 +25,27 @@ test.describe('App data @app-data', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
+  test('closing a record returns to its visible row from both links and cells @mock @story', async ({ page }) => {
+    await page.goto(`${dataUrl}?table=public.stock_movements&offset=50&orderBy=id&direction=asc`)
+    const link = page.getByRole('link', { name: /000000000075$/ })
+    const dialog = page.getByRole('dialog')
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 640 })
+      await link.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      const position = await page.evaluate(() => window.scrollY)
+      if (width === 320) await link.click()
+      else await page.locator('tbody tr').nth(24).locator('td').nth(2).click()
+      await expect(dialog).toBeVisible()
+      if (width === 320) await page.keyboard.press('Escape')
+      else await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(link).toBeFocused()
+      await expect(link).toBeInViewport({ ratio: 1 })
+      expect(await page.evaluate(() => window.scrollY)).toBe(position)
+      await expect(page).toHaveURL(/offset=50/)
+    }
+  })
+
   test('mobile page controls bring the new records into view without losing keyboard position @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(`${dataUrl}?table=public.stock_movements&orderBy=id&direction=asc`)

@@ -342,7 +342,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
           onOpenChange={(open) => {
             if (open) return
             if (creating) setCreating(false)
-            if (!creating || (addedKey && search.row)) go(grid, true)
+            if (!creating || (addedKey && search.row)) go(grid, true, false)
           }}
           canEdit={writable}
         />
