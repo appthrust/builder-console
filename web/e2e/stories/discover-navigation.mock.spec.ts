@@ -312,6 +312,26 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.getByText(/見つかりませんでした。言葉を変えて/)).toBeVisible()
   })
 
+  test('mixed link search omits data coordinates and keeps keywords through history @mock @story', async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.goto('/')
+    const search = page.getByRole('searchbox')
+    await search.fill(`${new URL(page.url()).origin}${path}/-/data?table=items&row=12　ＰＤＦ`)
+    await search.press('Enter')
+    await expect(page).toHaveURL(`/?${new URLSearchParams({ q: `${path}　ＰＤＦ` })}`)
+    await page.getByRole('link', { name: '見積作成を管理する' }).click()
+    await page.goBack()
+    await expect(search).toHaveValue(`${path}　ＰＤＦ`)
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/company')
+    await search.fill(`営業１課 /-/apps/${app.id}#comments`)
+    await search.press('Enter')
+    await expect(search).toHaveValue(`営業１課 /-/apps/${app.id}`)
+    await expect(page.getByRole('link', { name: '見積作成を使いたい' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '見積作成を開く' })).toHaveCount(0)
+  })
+
   test('permanent link search finds the current app or its request action @mock @story', async ({ page, mock }) => {
     const app = seed.apps.mitsumori
     const link = `/-/apps/${app.id}`

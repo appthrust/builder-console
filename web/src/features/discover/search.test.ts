@@ -11,6 +11,12 @@ describe('appSearchTerm', () => {
     }
     expect(appSearchTerm('/-/personal/123/-/guide#comments', origin)).toBe('/-/personal/123')
   })
+  test('strips link details without changing surrounding words or spacing', () => {
+    expect(appSearchTerm(`備品　${origin}/sales/app/-/data?table=items&row=12  ＰＤＦ`, origin))
+      .toBe('備品　/sales/app  ＰＤＦ')
+    expect(appSearchTerm('/-/apps/inventory?as=user#comments 営業1課', origin)).toBe('/-/apps/inventory 営業1課')
+    expect(appSearchTerm('備品 https://other.example.org/sales/app#comments', origin)).toBe('備品 https://other.example.org/sales/app#comments')
+  })
   test('preserves other origins, malformed links, reserved screens and multiword searches', () => {
     for (const term of ['https://other.example.org/sales/app', '//other.example.org/sales/app', 'http://[', '/bad%zz/', '/help#share', '/sales/app ＰＤＦ', '見積 & #PDF + 50%']) {
       expect(appSearchTerm(term, origin)).toBe(term)
@@ -59,6 +65,12 @@ const entry: DirectoryEntry = {
 }
 
 describe('matchesDirectoryEntrySearch', () => {
+  test('permanent IDs remain exact alongside normalized search terms', () => {
+    expect(matchesDirectoryEntrySearch(entry, '/-/apps/inventory ＰＤＦ')).toBe(true)
+    expect(matchesAppSearch(app, '営業１課　/-/apps/inventory')).toBe(true)
+    expect(matchesAppSearch(app, '備品 /-/apps/INVENTORY')).toBe(false)
+    expect(matchesDirectoryEntrySearch(entry, '/-/apps/inventory 総務')).toBe(false)
+  })
   test('permanent links match exact IDs even after an app moves', () => {
     const origin = 'https://console.example.org'
     const term = appSearchTerm(`${origin}/-/apps/%69nventory/?as=user#comments`, origin)

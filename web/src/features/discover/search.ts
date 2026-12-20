@@ -4,8 +4,10 @@ import { parseResourcePath } from '../../routes/resource-path'
 
 /** Keep only the resource path when submitting a pasted Console link. */
 export function appSearchTerm(input: string, origin: string): string {
-  const term = input.trim()
-  if (!/^(?:https?:\/\/|\/(?!\/))/i.test(term) || /\s/.test(term)) return term
+  return input.trim().replace(/(?<!\S)(?:https?:\/\/|\/(?!\/))\S*/gi, term => resourceTerm(term, origin))
+}
+
+function resourceTerm(term: string, origin: string): string {
   try {
     const url = new URL(term, origin)
     if (url.origin !== origin) return term
@@ -43,12 +45,14 @@ export function matchesDirectoryEntrySearch(entry: DirectoryEntry, query: string
 }
 
 function matchesSearch(app: SearchableApp, query: string, ancestors?: ReadonlyMap<string, string>, slug = ''): boolean {
-  // A permanent link identifies one app, not a substring of another app's metadata.
-  if (query.startsWith('/-/apps/')) return query === paths.appById(app.id)
-  const words = query.normalize('NFKC').toLocaleLowerCase('ja').trim().split(/\s+/).filter(Boolean)
+  // Compare permanent IDs before normalizing human-readable terms, regardless of word order.
+  const words = query.trim().split(/\s+/)
+  if (words.length === 1 && words[0].startsWith('/-/apps/')) return words[0] === paths.appById(app.id)
   const searchable = [app.displayName, app.description, `/${app.path}`, slug, app.group?.name, app.group?.path,
     app.group && ancestors?.get(app.group.path), ...app.tags,
     ...app.capabilities, ...app.owners.flatMap((owner) => (isUnknownPerson(owner) ? [] : [owner.displayName, owner.email]))]
     .join('\n').normalize('NFKC').toLocaleLowerCase('ja')
-  return words.every((word) => searchable.includes(word))
+  return words.every(word => word.startsWith('/-/apps/')
+    ? word === paths.appById(app.id)
+    : searchable.includes(word.normalize('NFKC').toLocaleLowerCase('ja')))
 }
