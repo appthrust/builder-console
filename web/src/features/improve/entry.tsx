@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Sparkles } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { isResponseContractError } from '../../api/boundary'
 import { createDraft, createTurn } from '../../api/build'
 import { buildKeys, capabilitiesOptions, draftsOptions } from '../../api/queries/build'
@@ -12,7 +12,7 @@ import { platformErrorEnvelope } from '../../api/platform-error'
 import { copy } from '../../copy'
 import { improvementFor } from '../../model/improve'
 import { paths } from '../../routes/paths'
-import { ActionError, Button, Dialog, Field, Notice, TextArea } from '../../ui'
+import { ActionError, Button, ConfirmDialog, Dialog, Field, Notice, TextArea } from '../../ui'
 import { replyOverflow } from '../../model/build/reply-length'
 import { text as buildText } from '../build/copy'
 import { text } from './copy'
@@ -119,11 +119,14 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const navigate = useNavigate()
   const { start, unconfirmed, confirmLatest } = useImproveStart({ app, stackId, projectId })
   const [intent, setIntent] = useState(draft ?? '')
+  const input = useRef<HTMLTextAreaElement>(null)
+  const [discarding, setDiscarding] = useState(false)
   // Each opening starts from the caller's draft; without one, what was typed stays across a cancel (as before).
   const [shownOpen, setShownOpen] = useState(open)
   if (shownOpen !== open) {
     setShownOpen(open)
     if (open && draft !== undefined) setIntent(draft)
+    if (!open) setDiscarding(false)
   }
   const drafts = useQuery({ ...draftsOptions(projectId), enabled: open && draft !== undefined })
   const existing = draft !== undefined ? improvementFor(drafts.data?.data, stackId) : undefined
@@ -137,12 +140,17 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const refused = refusal?.(start.error) ??
     (platformErrorEnvelope(start.error)?.code === 'source_change_proposal_reviewer_required' ? proposalText.reviewerRequired
       : status === 403 ? aiText.platform : undefined)
+  const close = () => {
+    start.reset()
+    onOpenChange(false)
+  }
   const change = (next: boolean) => {
     if (start.isPending) return
-    if (!next) start.reset()
-    onOpenChange(next)
+    if (next) onOpenChange(true)
+    else if (draft !== undefined && intent !== draft) setDiscarding(true)
+    else close()
   }
-  return (
+  const dialog = (
     <Dialog
       open={open}
       onOpenChange={change}
@@ -162,6 +170,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
         <Field id={inputId} label={text.entry.label} error={excess ? <span role="status">{buildText.composer.overLimit(excess)}</span> : undefined}>
           <TextArea
             id={inputId}
+            ref={input}
             value={intent}
             rows={4}
             invalid={excess > 0}
@@ -181,4 +190,19 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
       </form>
     </Dialog>
   )
+  return <>
+    {dialog}
+    {open && discarding ? (
+      <ConfirmDialog
+        open
+        onOpenChange={setDiscarding}
+        title={text.entry.discardTitle}
+        body={text.entry.discardBody}
+        confirmLabel={text.entry.discard}
+        cancelLabel={copy.unsavedChanges.stay}
+        returnFocusRef={input}
+        onConfirm={close}
+      />
+    ) : null}
+  </>
 }

@@ -16,6 +16,35 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('comment improvement asks before discarding edits and keeps requests separate', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(appPath(maintained))
+    const actions = page.getByRole('button', { name: 'これを AIで直す', exact: true })
+    const input = page.getByRole('textbox', { name: 'どこを直しますか？' })
+    await actions.first().click()
+    const original = await input.inputValue()
+    const edited = '検索画面に部署名を表示したい'
+    await input.fill(edited)
+    await input.press('Escape')
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(edited)
+    await page.getByRole('button', { name: 'キャンセル', exact: true }).click()
+    await page.getByRole('button', { name: '変更を破棄して閉じる' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await actions.nth(1).click()
+    await expect(input).not.toHaveValue(original)
+    await expect(input).not.toHaveValue(edited)
+    await input.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await actions.first().click()
+    await expect(input).toHaveValue(original)
+    await input.fill(edited)
+    const write = await captureWrite(page, 'POST', drafts, () => page.getByRole('button', { name: '相談をはじめる' }).click())
+    expect(write.body).toMatchObject({ intent: edited })
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+  })
+
   test('the improvement opening keeps the full paste and sends exactly 4000 Unicode characters', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(appPath(maintained))
