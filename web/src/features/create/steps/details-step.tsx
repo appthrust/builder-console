@@ -8,7 +8,7 @@ import { copy } from '../../../copy'
 import { appUrl, isValidAppName } from '../../../model/create'
 import { Button, Field, Select, TextInput } from '../../../ui'
 import { text } from '../copy'
-import { commitTagDraft, detailsSchema, firstError, ownerGroupError, syncUrlName, type CreateFormApi } from '../form'
+import { commitTagDraft, detailsSchema, firstError, ownerGroupError, repositoryDisplayName, syncUrlName, type CreateFormApi } from '../form'
 import { RepositoryPicker } from './repository-picker'
 
 /** The select's value for 自分だけ: a Radix select item cannot carry the form's '' (no group). */
@@ -64,11 +64,11 @@ export function DetailsStep({
               connectionId={sourceConnectionId}
               selected={field.state.value}
               onSelect={(repository) => {
-                const previous = field.state.value?.fullName.split('/').at(-1)
+                const previous = repositoryDisplayName(field.state.value)
                 const name = form.state.values.displayName
                 field.handleChange(repository)
                 if (!name || name === previous) {
-                  form.setFieldValue('displayName', repository?.fullName.split('/').at(-1) ?? '')
+                  form.setFieldValue('displayName', repositoryDisplayName(repository))
                 }
                 syncUrlName(form)
                 if (repository) nameInput.current?.focus()

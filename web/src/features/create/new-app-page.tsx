@@ -31,7 +31,7 @@ import { useShell } from '../../shell/use-shell'
 import { Button, Card, CardBody, focusHeading, LinkButton, LoadFailed, Notice, PageHeader, Stepper, useDocumentTitle, useUnsavedChangesGuard } from '../../ui'
 import { checkNameAvailability, suggestFreeUrlName, type AvailabilityRequest, type NameAvailability } from './availability'
 import { text } from './copy'
-import { commitTagDraft, effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, shareGroupsError, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
+import { commitTagDraft, effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, repositoryDisplayName, shareGroupsError, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
 import { CandidateNotice, CreatingPanel, DraftUnknownNotice, FailureNotice, FieldFailureNotice, LaunchCancelledNotice, LifecycleNotice, StaleCatalogNotice, StorageNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
 import { cancelLaunch, choosableDrafts, chooseDraft, finishCancelled, LAUNCH_PAUSE_MS, launchOf, readLaunch, submitLaunch } from './launch'
 import { beginBuild, resolveBuildGroup } from '../build/entry'
@@ -388,16 +388,22 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       ? { kind: 'known', path: adoptionValidation.data.imagePath }
       : adoptionValidation.isFetching || (adoptionRequest && adoptionValidation.isPending) ? { kind: 'checking' } : { kind: 'unknown' }
 
-  const applyTemplateDefaults = (id: string | undefined) => {
+  const applySourceDefaults = (entry: CreateValues['entry'], templateId?: string) => {
     if (draft) return
     const current = form.state.values
-    const previous = businessTemplateById(current.templateId)
-    const defaults = current.templateDefaults ?? { displayName: previous?.name ?? '', description: previous?.lead ?? '' }
-    const metadata = businessTemplateById(id)
-    const next = { displayName: metadata?.name ?? '', description: metadata?.lead ?? '' }
-    if (current.displayName === defaults.displayName) form.setFieldValue('displayName', next.displayName)
-    if (current.description === defaults.description) form.setFieldValue('description', next.description)
-    form.setFieldValue('templateDefaults', next)
+    const defaultsFor = (source: CreateValues['entry'], id?: string) => {
+      const template = source === 'template' ? businessTemplateById(id) : undefined
+      return {
+        displayName: source === 'existing' ? repositoryDisplayName(current.repository) : template?.name ?? '',
+        description: template?.lead ?? '',
+      }
+    }
+    const previous = current.entry === 'template' && current.templateDefaults
+      ? current.templateDefaults : defaultsFor(current.entry, current.templateId)
+    const next = defaultsFor(entry, templateId)
+    if (current.displayName === previous.displayName) form.setFieldValue('displayName', next.displayName)
+    if (current.description === previous.description) form.setFieldValue('description', next.description)
+    form.setFieldValue('templateDefaults', entry === 'template' ? next : undefined)
   }
 
   const chooseTemplate = (id: string) => {
@@ -405,7 +411,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     if (!selected || !templateUsableFor(selected, 'github-template')) return
     const current = form.state.values
     if (current.entry === 'template' && current.templateId === id) return
-    applyTemplateDefaults(id)
+    applySourceDefaults('template', id)
     form.setFieldValue('templateId', id)
     form.setFieldValue('entry', 'template')
     syncUrlName(form)
@@ -474,7 +480,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
 
   const onEntryChange = (entry: CreateValues['entry']) => {
     if (entry === form.state.values.entry) return
-    if (form.state.values.entry === 'template') applyTemplateDefaults(undefined)
+    applySourceDefaults(entry)
     form.setFieldValue('entry', entry)
     syncUrlName(form)
   }

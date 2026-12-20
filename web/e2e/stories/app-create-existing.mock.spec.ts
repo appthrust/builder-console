@@ -3,6 +3,8 @@ import {
   continueToShare,
   fillAppDetails,
   openCreateWizard,
+  pickBusinessTemplate,
+  pickImage,
   pickExistingRepository,
   pickShareScope,
   submitCreateWizard,
@@ -10,6 +12,32 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('generated repository names follow the source while custom names survive switching @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+    const back = page.getByRole('button', { name: '戻る', exact: true })
+    const existing = page.getByRole('button', { name: /作ったコードから/ })
+    await withExpectedFailures([freeUrlNameChecks(7)], async () => {
+      await pickExistingRepository(page, 'acme/sales-dashboard')
+      await expect(name).toHaveValue('sales-dashboard')
+      await back.click()
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await expect(name).toHaveValue('在庫管理')
+      await expect(page.getByTestId('url-name')).toHaveText('inventory')
+      await back.click()
+      await existing.click()
+      await expect(name).toHaveValue('sales-dashboard')
+      await back.click()
+      await pickImage(page, 'ghcr.io/acme/demo:1')
+      await expect(name).toHaveValue('')
+      await name.fill('手入力')
+      await back.click()
+      await existing.click()
+      await expect(name).toHaveValue('手入力')
+      await expect(page.getByTestId('url-name')).toHaveText('sales-dashboard')
+    })
+  })
+
   test('GitHub links select only an exact connected repository @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await openCreateWizard(page)

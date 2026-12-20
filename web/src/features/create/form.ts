@@ -51,6 +51,10 @@ export interface CreateValues {
   shareGroupIds: string[] | null
 }
 
+export function repositoryDisplayName(repository: PickedRepository | undefined): string {
+  return repository?.fullName.split('/').at(-1) ?? ''
+}
+
 export function commitTagDraft(form: CreateFormApi): void {
   const { tags, tagDraft } = form.state.values
   if (!tagDraft) return
