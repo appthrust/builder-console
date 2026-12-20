@@ -690,11 +690,18 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       setStartingBuild(false)
     }
   }
-  // The start's failure is shown under the whole form; bring it into view where the action was pressed.
+  // Disabling the start button or removing the previous retry drops focus to the body.
+  // A user who moved elsewhere while waiting keeps both focus and scroll position.
   useEffect(() => {
     if (!buildError) return
-    if (buildError.groupId !== aiGroupId) setBuildError(undefined)
-    else document.getElementById('build-start-failure')?.scrollIntoView?.({ block: 'nearest' })
+    if (buildError.groupId !== aiGroupId) {
+      setBuildError(undefined)
+      return
+    }
+    if (document.activeElement !== document.body) return
+    const failure = document.getElementById('build-start-failure')
+    failure?.querySelector('button')?.focus({ preventScroll: true })
+    failure?.scrollIntoView({ block: 'nearest' })
   }, [buildError, aiGroupId])
   const autoStarted = useRef(false)
   useEffect(() => {

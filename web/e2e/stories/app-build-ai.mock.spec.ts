@@ -18,6 +18,7 @@ test.describe('AI build session @app-build-ai', () => {
     await page.route('**/config', route => route.fulfill({ json: { unexpected: true } }), { times: 2 })
     await customize.first().click()
     await expect(failure).toContainText('在庫管理')
+    await expect(retry).toBeFocused()
     await page.getByTestId('template-biz-master-postgres').click()
     await expect(retry).toHaveCount(0)
     await customize.nth(1).click()
@@ -26,6 +27,33 @@ test.describe('AI build session @app-build-ai', () => {
     const write = await captureWrite(page, 'POST', `/api/v1/projects/${seed.projectId}/application-drafts`, () => retry.click())
     expect(write.body).toMatchObject({ intent: expect.stringContaining('取引先や品目') })
     await expect(page.getByRole('log', { name: 'AI との会話' })).toContainText('取引先や品目')
+  })
+
+  test('keyboard retry stays reachable after repeated failure without stealing focus on a late response @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await page.goto('/new')
+    const input = page.getByLabel('やりたいことを書く', { exact: true })
+    const build = page.getByRole('button', { name: 'AI と作る', exact: true })
+    const retry = page.getByRole('button', { name: 'もう一度試す', exact: true })
+    await input.fill('社内会議室を予約する')
+    let attempts = 0
+    await page.route('**/config', async route => {
+      if (++attempts === 3) await input.focus()
+      await route.fulfill({ json: { unexpected: true } })
+    })
+    await build.focus()
+    for (let i = 0; i < 3; i++) {
+      const response = page.waitForResponse(res => new URL(res.url()).pathname === '/config')
+      await page.keyboard.press('Enter')
+      await response
+      await expect(retry).toBeVisible()
+      if (i < 2) {
+        await expect(retry).toBeFocused()
+        await expect(retry).toBeInViewport({ ratio: 1 })
+      }
+    }
+    await expect(input).toBeFocused()
+    await expect(input).toBeInViewport()
   })
 
   test('editing a failed AI opening retires the old retry and sends only the new request @mock @story', async ({ page }) => {
