@@ -374,12 +374,18 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const chooseTemplate = (id: string) => {
     const selected = templateRows.find((item) => item.id === id)
     if (!selected || !templateUsableFor(selected, 'github-template')) return
+    const current = form.state.values
+    if (current.entry === 'template' && current.templateId === id) return
     onEntryChange('template')
     form.setFieldValue('templateId', id)
-    const metadata = businessTemplateById(id)
     if (!draft) {
-      form.setFieldValue('displayName', metadata?.name ?? '')
-      form.setFieldValue('description', metadata?.lead ?? '')
+      const previous = businessTemplateById(current.templateId)
+      const defaults = current.templateDefaults ?? { displayName: previous?.name ?? '', description: previous?.lead ?? '' }
+      const metadata = businessTemplateById(id)
+      const next = { displayName: metadata?.name ?? '', description: metadata?.lead ?? '' }
+      if (current.displayName === defaults.displayName) form.setFieldValue('displayName', next.displayName)
+      if (current.description === defaults.description) form.setFieldValue('description', next.description)
+      form.setFieldValue('templateDefaults', next)
     }
     syncUrlName(form)
   }

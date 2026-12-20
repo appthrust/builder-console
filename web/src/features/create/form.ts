@@ -35,6 +35,8 @@ export interface CreateValues {
   intent: string
   /** Business template or the framework selected for an empty app. */
   templateId: string | undefined
+  /** Defaults actually offered, including their language, for comparing edits after a reload. */
+  templateDefaults?: { displayName: string; description: string }
   displayName: string
   description: string
   tags: string[]

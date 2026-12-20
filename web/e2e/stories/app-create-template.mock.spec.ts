@@ -9,6 +9,32 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('reselecting a template preserves edits and switching replaces only defaults @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+    const description = page.getByLabel('説明（任意）', { exact: true })
+    const back = page.getByRole('button', { name: '戻る', exact: true })
+    await withExpectedFailures([freeUrlNameChecks(8)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await name.fill('QA Stock')
+      await back.click()
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await expect(name).toHaveValue('QA Stock')
+      await back.click()
+      await pickBusinessTemplate(page, 'biz-master-postgres')
+      await expect(name).toHaveValue('QA Stock')
+      await expect(description).toHaveValue(/取引先/)
+      await description.fill('')
+      await back.click()
+      await expect(page.getByTestId('template-biz-master-postgres')).toBeVisible()
+      await page.reload()
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await expect(name).toHaveValue('QA Stock')
+      await expect(description).toHaveValue('')
+      await expect(page.getByTestId('url-name')).toHaveText('qa-stock')
+    })
+  })
+
   test('tag drafts survive reload and Next adds distinct pasted tags @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await openCreateWizard(page)
