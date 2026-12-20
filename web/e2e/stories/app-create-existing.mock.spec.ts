@@ -12,6 +12,28 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('tabbing back through repository results reveals the search above the list @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: /作ったコードから/ }).click()
+    const search = page.getByRole('searchbox')
+    await search.fill('acme')
+    const options = page.getByTestId('repository-options').getByRole('button')
+    await expect(options.last()).toBeVisible()
+    await options.last().focus()
+    for (let i = await options.count(); i > 0; i--) await page.keyboard.press('Shift+Tab')
+    await expect(search).toBeFocused()
+    await expect.poll(() => search.evaluate(input => {
+      const rect = input.getBoundingClientRect()
+      return rect.bottom <= innerHeight && document.elementFromPoint(rect.left + rect.width / 2, rect.top + 2) === input
+    })).toBe(true)
+    await search.fill('no-match-160')
+    await expect(page.getByText(/見つかりませんでした/)).toBeVisible()
+    await search.press('Escape')
+    await expect(search).toHaveValue('')
+    await expect(options.first()).toBeVisible()
+  })
+
   test('mobile users can browse and select the last repository without knowing its name @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await openCreateWizard(page)

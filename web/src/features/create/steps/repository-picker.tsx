@@ -119,7 +119,8 @@ export function RepositoryPicker({
               autoComplete="off"
               spellCheck={false}
               autoFocus
-              className="pl-9"
+              className="scroll-mt-20 pl-9"
+              onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
             />
           </div>
           <div className="mt-2" aria-live="polite">
