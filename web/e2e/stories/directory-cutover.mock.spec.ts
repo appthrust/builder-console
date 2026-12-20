@@ -1,6 +1,45 @@
 import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 test.describe('Directory cutover @directory', () => {
+  test('department contacts show a failed refresh without losing the last known contact @mock @story', async ({ page }) => {
+    const group = seed.groups.soumu
+    await page.goto(`/${group.path}`)
+    const contact = page.getByText('窓口: 田中 美咲', { exact: true })
+    const count = page.getByText('メンバー 1 人', { exact: true })
+    await expect(contact).toBeVisible()
+    await expect(count).toBeVisible()
+    const path = `**/api/console/directory/groups/${group.id}/members`
+    await page.route(path, route => route.fulfill({ json: { unexpected: true } }))
+    const retry = page.getByRole('region', { name: '部署の紹介' }).getByRole('button', { name: '再読み込み' })
+    await expect(retry).toBeVisible({ timeout: 12_000 })
+    await expect(contact).toBeVisible()
+    await expect(count).toHaveCount(0)
+    await page.unroute(path)
+    await retry.click()
+    await expect(count).toBeVisible()
+    await expect(retry).toHaveCount(0)
+  })
+
+  test('a stale department directory does not claim zero finished apps @mock @story', async ({ page }) => {
+    const group = seed.groups.planning
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/${group.path}`)
+    const empty = page.getByText('まだアプリがありません。', { exact: true })
+    const zero = page.getByRole('heading', { name: 'この部署のアプリ（0 件）' })
+    await expect(empty).toBeVisible()
+    await expect(zero).toBeVisible()
+    const match = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('group') === group.id && url.searchParams.get('scope') === 'directory'
+    await page.route(match, route => route.fulfill({ json: { unexpected: true } }))
+    const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+    await expect(retry).toBeVisible({ timeout: 12_000 })
+    await expect(empty).toHaveCount(0)
+    await expect(zero).toHaveCount(0)
+    await page.unroute(match)
+    await retry.click()
+    await expect(empty).toBeVisible()
+    await expect(zero).toBeVisible()
+  })
+
   test('department trials stay expanded on Back and reload only for the same account @mock @story', async ({ page, mock }) => {
     const path = `/${seed.groups.teamA.path}`
     await page.setViewportSize({ width: 320, height: 640 })

@@ -29,11 +29,13 @@ export function GroupFront({ group, subgroups }: { group: Group; subgroups: Grou
   const makers = makersOf(finished)
   const updated = relativeTime(group.aboutUpdatedAt ?? undefined)
   const loadingApps = apps.isPending || lookup.loading
+  const complete = apps.isSuccess && !lookup.loading && !lookup.failed && !lookup.stale
 
   return (
     <div className="space-y-8">
       <section aria-label={copy.group.about} className="space-y-4">
         {group.about.trim() ? <Markdown source={group.about} /> : <EmptyState title={copy.group.aboutEmpty} />}
+        {members.isRefetchError ? <StaleNotice updatedAt={members.dataUpdatedAt} refetching={members.isFetching} onRetry={() => void members.refetch()} /> : null}
         {members.isPending ? (
           <div role="status" aria-label={copy.common.loading}><Skeleton className="h-4 w-48" /></div>
         ) : members.isLoadingError ? (
@@ -53,7 +55,7 @@ export function GroupFront({ group, subgroups }: { group: Group; subgroups: Grou
       {!loadingApps && !apps.isLoadingError && makers.length > 0 ? <MakerRow makers={makers} /> : null}
 
       <Section
-        title={apps.isLoadingError ? copy.group.apps : loadingApps ? <span aria-label={copy.common.loading}><Skeleton className="h-5 w-64" /></span> : copy.group.finishedApps(finished.length)}
+        title={loadingApps ? <span aria-label={copy.common.loading}><Skeleton className="h-5 w-64" /></span> : complete ? copy.group.finishedApps(finished.length) : copy.group.apps}
         actions={<HrefLink href={paths.group(group.path, 'apps')} className="inline-flex min-h-10 items-center text-sm font-medium text-accent-strong hover:underline">{copy.group.all}</HrefLink>}
       >
         <div className="space-y-4">
@@ -64,7 +66,7 @@ export function GroupFront({ group, subgroups }: { group: Group; subgroups: Grou
           ) : loadingApps ? (
             <AppStoreGridSkeleton />
           ) : finished.length === 0 ? (
-            <EmptyState title={copy.directory.empty} />
+            complete ? <EmptyState title={copy.directory.empty} /> : null
           ) : (
             <>
               {introduced.length > 0 ? <AppStoreGrid entries={introduced} lookup={lookup} showGroup={false} /> : null}

@@ -78,7 +78,7 @@ function memberCountLead(members: UseQueryResult<Membership[]>) {
       </span>
     )
   }
-  if (members.isLoadingError) return undefined
+  if (members.isError) return undefined
   const { direct, inherited } = splitMembers(members.data)
   return (
     <>
