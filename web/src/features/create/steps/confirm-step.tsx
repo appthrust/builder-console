@@ -1,12 +1,11 @@
 // Step 3 確認して作る: one sentence of what will be made, the answers, where
 // the repository and its image go, and the 詳しい人向け pieces (ひな形
 // choice, the image reference).
-import { useStore } from '@tanstack/react-form'
 import { useEffect, type ReactNode } from 'react'
 import { copy } from '../../../copy'
 import { Button, Disclosure, focusHeading, Notice } from '../../../ui'
 import { text } from '../copy'
-import type { CreateFormApi } from '../form'
+import type { CreateValues } from '../form'
 import { SummaryList } from './summary-list'
 
 /** 作ったコードから: the image path from Platform's validation of the adoption, while it is read. */
@@ -22,7 +21,8 @@ export type AdoptionImage = { kind: 'checking' } | { kind: 'known'; path: string
 export type KeptSourceState = 'created' | 'found' | 'pending' | 'held' | 'checking' | 'unknown'
 
 export function ConfirmStep({
-  form,
+  values,
+  details,
   url,
   groupName,
   shareText,
@@ -37,7 +37,8 @@ export function ConfirmStep({
   leftInPlace,
   adoptionImage,
 }: {
-  form: CreateFormApi
+  values: Pick<CreateValues, 'entry' | 'repository' | 'imageRef'>
+  details: Pick<CreateValues, 'displayName' | 'description' | 'tags'>
   /** `https://<urlName>.<domain>`. */
   url: string | undefined
   /** The owner group's name; undefined = 自分だけ (no group). */
@@ -58,7 +59,6 @@ export function ConfirmStep({
   leftInPlace?: { where?: string }
   adoptionImage?: AdoptionImage
 }) {
-  const values = useStore(form.store, (state) => state.values)
   useEffect(() => {
     if (!sourceProblem) return
     focusHeading('create-template-problem')
@@ -79,9 +79,9 @@ export function ConfirmStep({
     ...(values.entry === 'existing' && values.repository
       ? [[copy.create.confirm.labels.repository, mono(values.repository.fullName)], [text.destination.image, adoptionImageValue]] as Array<[string, ReactNode]>
       : []),
-    [copy.create.details.name, values.displayName],
-    [copy.create.confirm.labels.description, values.description || '—'],
-    [copy.create.confirm.labels.tags, values.tags.length > 0 ? values.tags.join(text.tagSeparator) : '—'],
+    [copy.create.details.name, details.displayName],
+    [copy.create.confirm.labels.description, details.description || '—'],
+    [copy.create.confirm.labels.tags, details.tags.length > 0 ? details.tags.join(text.tagSeparator) : '—'],
     [copy.create.details.group, groupName ?? text.personal.groupName],
     [copy.app.settings.share, shareText],
     [copy.create.confirm.url, <span className="font-mono">{url ?? '—'}</span>],
@@ -98,8 +98,8 @@ export function ConfirmStep({
       {values.entry === 'template' && destinationBlocked ? (
         <div data-testid="create-destination-blocked"><Notice tone="warning">{text.destination.blocked}</Notice></div>
       ) : null}
-      <p className="text-base leading-relaxed text-stone-900" data-testid="confirm-summary">
-        {groupName === undefined ? text.personal.summary(values.displayName, shareText) : copy.create.confirm.summary(values.displayName, groupName, shareText)}
+      <p className="text-base leading-relaxed break-words text-stone-900" data-testid="confirm-summary">
+        {groupName === undefined ? text.personal.summary(details.displayName, shareText) : copy.create.confirm.summary(details.displayName, groupName, shareText)}
       </p>
       <SummaryList rows={rows} />
       {leftInPlace && values.entry !== 'image' ? (

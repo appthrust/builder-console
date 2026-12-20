@@ -898,7 +898,8 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
               <div className="space-y-6">
                 {staleCatalog}
                 <ConfirmStep
-                  form={form}
+                  values={values}
+                  details={details}
                   url={url}
                   groupName={values.groupId ? ownerGroup?.name ?? '' : undefined}
                   shareText={shareText}

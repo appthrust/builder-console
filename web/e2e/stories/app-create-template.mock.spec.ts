@@ -9,6 +9,22 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('mobile confirmation shows the submitted name and empty description without overflow @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    const name = 'Stock' + 'x'.repeat(90)
+    await withExpectedFailures([freeUrlNameChecks(3)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await page.getByRole('textbox', { name: 'アプリの名前 必須' }).fill(`  ${name}  `)
+      await page.getByLabel('説明（任意）', { exact: true }).fill('   ')
+      await continueToShare(page)
+    })
+    await page.getByRole('button', { name: '次へ', exact: true }).click()
+    await expect(page.getByTestId('confirm-summary')).toContainText(`「${name}」`)
+    await expect(page.locator('dl > div').filter({ has: page.getByText('説明', { exact: true }) }).locator('dd')).toHaveText('—')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  })
+
   test('reselecting a template preserves edits and switching replaces only defaults @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
