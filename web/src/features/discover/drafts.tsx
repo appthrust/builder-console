@@ -11,7 +11,7 @@ import type { Proposal } from '../../model/contracts/proposal'
 import { isOneOf, type BuildDraft } from '../../model/contracts/build'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { PencilLine } from 'lucide-react'
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { draftsOptions } from '../../api/queries/build'
 import type { BusinessApp } from '../../model/contracts/console'
 import type { Me } from '../../model/contracts/console'
@@ -106,10 +106,30 @@ export function useUnfinished(me: Me, { poll = true }: { poll?: boolean } = {}) 
   return { items, apps, drafts, sent, incoming, loading: apps.isPending || drafts.isPending || sent.isPending || incoming.isPending }
 }
 
-function DraftSourceNotice({ query }: { query: UseQueryResult<unknown, unknown> }) {
-  if (query.isLoadingError) return <LoadFailed error={query.error} onRetry={() => void query.refetch()} />
-  if (query.isRefetchError) return <StaleNotice updatedAt={query.dataUpdatedAt} refetching={query.isFetching} onRetry={() => void query.refetch()} />
-  return null
+function DraftSourceNotice({ query, page }: { query: UseQueryResult<unknown, unknown>; page: RefObject<HTMLDivElement | null> }) {
+  const notice = useRef<HTMLDivElement>(null)
+  const retrying = useRef(false)
+  const retry = () => {
+    retrying.current = true
+    void query.refetch()
+  }
+  useLayoutEffect(() => {
+    if (!retrying.current || query.isFetching || query.isPending) return
+    retrying.current = false
+    const root = page.current
+    if (!root || document.activeElement !== document.body) return
+    const target = notice.current?.querySelector('button') ??
+      root.querySelector<HTMLElement>('[data-draft-link]') ?? root.querySelector<HTMLElement>('[data-start-draft]') ?? root
+    target.focus()
+    target.scrollIntoView({ block: 'nearest' })
+  }, [page, query.isFetching, query.isPending, query.errorUpdatedAt, query.dataUpdatedAt])
+  if (!query.isError) return null
+  return (
+    <div ref={notice}>
+      {query.isLoadingError ? <LoadFailed error={query.error} onRetry={retry} /> :
+        <StaleNotice updatedAt={query.dataUpdatedAt} refetching={query.isFetching} onRetry={retry} />}
+    </div>
+  )
 }
 
 export function DraftsPage() {
@@ -137,10 +157,11 @@ export function DraftsPage() {
     <div ref={page} tabIndex={-1} className="space-y-6 scroll-mt-24">
       <PageHeader title={text.drafts.title} lead={text.drafts.lead} actions={items.length ? start : undefined} />
       {/* The status lookup includes drafts; offer just one retry for that failure. */}
-      {drafts.isError ? <DraftSourceNotice query={drafts} /> : items.some((item) => item.kind === 'app') ? <StatusLoadNotice lookup={lookup} /> : null}
-      <DraftSourceNotice query={apps} />
-      <DraftSourceNotice query={sent} />
-      <DraftSourceNotice query={incoming} />
+      <DraftSourceNotice query={drafts} page={page} />
+      {!drafts.isError && items.some((item) => item.kind === 'app') ? <StatusLoadNotice lookup={lookup} /> : null}
+      <DraftSourceNotice query={apps} page={page} />
+      <DraftSourceNotice query={sent} page={page} />
+      <DraftSourceNotice query={incoming} page={page} />
       {loading ? <AppListSkeleton /> : items.length ? (
         <ul aria-label={text.drafts.title} className="divide-y divide-stone-100 rounded-lg border border-line bg-white">
           {items.map((item, index) => {

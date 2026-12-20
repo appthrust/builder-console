@@ -42,9 +42,14 @@ test.describe('Discover navigation @discover', () => {
       const empty = page.getByText('作りかけのアプリはありません', { exact: true })
       await expect(retry).toBeVisible()
       await expect(empty).toHaveCount(0)
+      const failed = page.waitForResponse(response => match(new URL(response.url())))
+      await retry.click()
+      await failed
+      await expect(retry).toBeFocused()
       await page.unroute(match)
       await retry.click()
       await expect(empty).toBeVisible()
+      await expect(page.getByRole('link', { name: 'AI と作る', exact: true })).toBeFocused()
       await mock.console('app-draft', {})
       await page.route(match, route => route.fulfill({ json: { unexpected: true } }))
       await page.reload()
@@ -54,6 +59,7 @@ test.describe('Discover navigation @discover', () => {
       await page.unroute(match)
       await retry.click()
       await expect(retry).toHaveCount(0)
+      await expect(page.getByRole('link', { name: '備品予約', exact: true })).toBeFocused()
       await expect(page.getByRole('link', { name: '続きから作る', exact: true })).toBeVisible()
     })
   }
