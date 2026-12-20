@@ -169,7 +169,9 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
     const button = submitButton.current
     if (!retryCheck || !button) return
     const active = document.activeElement
-    if (active === document.body || active === button.closest('[role="dialog"]')) button.focus()
+    if (active === document.body || active === button.closest('[role="dialog"]')) button.focus({ preventScroll: true })
+    else if (active !== input.current && active !== button) return
+    button.scrollIntoView({ block: 'nearest' })
   }, [retryCheck, check.submittedAt])
   const pending = check.isPending || start.isPending
   const ready = trimmed.length > 0 && !excess && !pending && !resumable && !unconfirmed
@@ -200,7 +202,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
       description={(wording?.description ?? text.entry.description)(app.displayName)}
       footer={<>
         <Button onClick={() => change(false)} disabled={pending}>{copy.common.cancel}</Button>
-        <Button ref={submitButton} tone="primary" type="submit" form={`${inputId}-form`} disabled={!ready} loading={pending}>
+        <Button ref={submitButton} className="scroll-mb-3" tone="primary" type="submit" form={`${inputId}-form`} disabled={!ready} loading={pending}>
           {retryCheck ? text.entry.retryStart : text.entry.submit}
         </Button>
       </>}

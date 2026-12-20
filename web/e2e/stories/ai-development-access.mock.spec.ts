@@ -16,6 +16,21 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('landscape keyboard submission reveals the failed check and retry without leaving the input', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 320 })
+    await page.goto(appPath(maintained))
+    await page.getByTestId('improve-with-ai').click()
+    const dialog = page.getByRole('dialog')
+    const input = dialog.getByRole('textbox')
+    await input.fill('店舗ごとの月別集計')
+    await page.route(`**${drafts}`, route => route.fulfill({ json: { unexpected: true } }), { times: 1 })
+    await input.press('Control+Enter')
+    await expect(dialog.getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('button', { name: '再確認して相談をはじめる' })).toBeInViewport({ ratio: 1 })
+    await expect(input).toBeFocused()
+    await expect(input).toBeInViewport({ ratio: 1 })
+  })
+
   test('retrying an unavailable session check keeps the request and sends only the corrected text', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await page.goto(appPath(maintained))
