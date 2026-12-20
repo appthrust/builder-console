@@ -136,7 +136,7 @@ export const apps = {
     existing: {
       title: '置き場と名前',
       repository: '作ったものの置き場（GitHub）',
-      repositoryHint: 'GitHub 連携から見える置き場です。名前の一部で探せます。',
+      repositoryHint: 'GitHub 連携から見える置き場を、名前の一部または GitHub のリポジトリ URL で探せます。',
       search: '置き場を探す',
       loading: '探しています…',
       empty: '見つかりませんでした。ここに無い置き場は、基盤の担当者に GitHub 連携への追加を頼んでください。',

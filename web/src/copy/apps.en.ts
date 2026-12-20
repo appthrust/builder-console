@@ -123,7 +123,7 @@ export const appsEn: typeof apps = {
     existing: {
       title: 'Code and name',
       repository: 'Your code on GitHub',
-      repositoryHint: 'Search by name for code available through your GitHub connection.',
+      repositoryHint: 'Search by partial name or GitHub repository URL within your GitHub connection.',
       search: 'Find your code',
       loading: 'Searching…',
       empty: 'No matches; ask your administrator to add missing code to the GitHub connection.',

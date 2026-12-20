@@ -10,6 +10,43 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('GitHub links select only an exact connected repository @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: /作ったコードから/ }).click()
+    const search = page.getByRole('searchbox', { name: '作ったものの置き場（GitHub）' })
+    const options = page.getByTestId('repository-options')
+    const url = 'https://github.com/acme/sales-dashboard'
+    await search.fill('sales-dash')
+    await expect(options).toContainText('acme/sales-dashboard')
+    await search.fill('https://github.com/acme/sales-dash')
+    await expect(page.getByText(/見つかりませんでした/)).toBeVisible()
+    await search.fill(`${url}/?tab=readme#overview`)
+    await expect(options).toContainText('acme/sales-dashboard')
+    await search.fill('https://github.com.example.org/acme/sales-dashboard')
+    await search.press('Enter')
+    await expect(page.getByText(/見つかりませんでした/)).toBeVisible()
+    await search.fill(`${url}.git`)
+    await expect(options).toContainText('acme/sales-dashboard')
+    await search.evaluate(element => element.scrollIntoView({ block: 'start' }))
+    await search.press('Enter')
+    await expect(page.getByTestId('picked-repository')).toContainText('acme/sales-dashboard')
+    const change = page.getByRole('button', { name: '選び直す' })
+    await expect.poll(() => change.evaluate(button => {
+      const rect = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + 1))
+    })).toBe(true)
+    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+      const checked = page.waitForResponse(response => {
+        const url = new URL(response.url())
+        return url.pathname === '/api/console/resolve' && url.searchParams.get('path') === `/${seed.groups.teamA.path}/sales-dashboard`
+      })
+      await change.click()
+      await expect(search).toBeFocused()
+      expect((await checked).status()).toBe(404)
+    })
+  })
+
   test('Enter never picks a previous search and switching repositories keeps only a custom name @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     await page.getByRole('button', { name: /作ったコードから/ }).click()

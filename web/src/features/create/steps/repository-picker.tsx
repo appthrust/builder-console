@@ -1,6 +1,6 @@
 // 作ったコードから: pick one of the repositories the GitHub 連携 can see.
 import { Lock, Search } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useGitHubRepositories } from '../../../api/queries/catalog'
 import { copy } from '../../../copy'
 import type { PickedRepository } from '../../../model/create'
@@ -8,6 +8,16 @@ import { Button, Field, LoadFailed, Skeleton, TextInput } from '../../../ui'
 
 const SEARCH_DEBOUNCE_MS = 300
 const PICKER_ROWS = 8
+
+/** A link identifies one repository, never a partial match or an arbitrary URL to send to search. */
+function repositorySearch(term: string) {
+  const text = term.trim()
+  if (!/^[a-z][a-z0-9+.-]*:|^[/][/]/i.test(text)) return { query: text, exact: false }
+  const match = /^https:[/][/]github[.]com[/]([a-z0-9-]+)[/]([a-z0-9._-]+)[/]?(?:[?#].*)?$/i.exec(text)
+  const name = match?.[2]?.replace(/[.]git$/i, '')
+  if (!match || !name || name === '.' || name === '..') return undefined
+  return { query: `${match[1]}/${name}`, exact: true }
+}
 
 export function RepositoryPicker({
   projectId,
@@ -23,17 +33,26 @@ export function RepositoryPicker({
   error?: string
 }) {
   const [term, setTerm] = useState('')
-  const [query, setQuery] = useState('')
+  const search = repositorySearch(term)
+  const target = search?.query
+  const [query, setQuery] = useState<string | undefined>('')
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(term), SEARCH_DEBOUNCE_MS)
+    const timer = setTimeout(() => setQuery(target), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [term])
-  const repositories = useGitHubRepositories(projectId, selected ? undefined : connectionId, query)
+  }, [target])
+  const repositories = useGitHubRepositories(projectId, selected || !search || query === undefined ? undefined : connectionId, query ?? '')
   // A previous result can outlive both the debounce and the request for the new term.
-  const pending = term.trim() !== query.trim() || repositories.isPlaceholderData || repositories.isPending
-  const allRows = pending || repositories.isError ? [] : repositories.data?.data ?? []
+  const pending = search && (target !== query || repositories.isPlaceholderData || repositories.isPending)
+  const matches = !search || pending || repositories.isError ? [] : repositories.data?.data ?? []
+  const allRows = search?.exact ? matches.filter(row => row.fullName.toLowerCase() === search.query.toLowerCase()) : matches
   const rows = allRows.slice(0, PICKER_ROWS)
   const listId = useId()
+  const changeButton = useRef<HTMLButtonElement>(null)
+  const previous = useRef(selected)
+  useLayoutEffect(() => {
+    if (!previous.current && selected) changeButton.current?.scrollIntoView({ block: 'nearest' })
+    previous.current = selected
+  }, [selected])
 
   return (
     <Field id="create-repository" label={copy.create.existing.repository} hint={copy.create.existing.repositoryHint} error={error}>
@@ -44,7 +63,14 @@ export function RepositoryPicker({
         >
           <span className="sr-only">{copy.create.existing.selected}: </span>
           <span className="min-w-0 font-mono text-sm break-all text-stone-900">{selected.fullName}</span>
-          <Button tone="ghost" size="sm" className="ml-auto" onClick={() => onSelect(undefined)}>
+          <Button
+            ref={changeButton}
+            tone="ghost"
+            size="sm"
+            className="ml-auto scroll-mt-20"
+            onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+            onClick={() => onSelect(undefined)}
+          >
             {copy.create.existing.change}
           </Button>
         </div>
