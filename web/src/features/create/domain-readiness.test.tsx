@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
+import { draftCapabilitiesContract } from '../../api/contracts/platform/build'
+import { capabilitiesOptions } from '../../api/queries/build'
 import { consoleKeys } from '../../api/queries/console'
 import { createTestGateway } from '../../api/testing/gateway'
 import { groupsContract } from '../../api/contracts/console/groups'
@@ -71,6 +73,7 @@ test.each([true, false])('new app distinguishes pending domain and recovers on i
   const connections = createConnectionsQuery(me.projectId)
   client.setQueryData(connections.queryKey, { sources: read(listSourceConnectionsContract, sources).data, registries: read(listRegistryConnectionsContract, registries).data, domains: read(listDomainsContract, { data: pendingDomains }).data })
   client.setQueryData(creationToolsQuery(me.projectId).queryKey, read(creationToolsContract, { ...tools, codexAvailable: true }))
+  client.setQueryData(capabilitiesOptions(me.projectId).queryKey, read(draftCapabilitiesContract, { canCreate: false, canImprove: false, canProposeLegacy: true }))
   client.setQueryData(repositoryDestinationQuery(me.projectId).queryKey, read(getRepositoryDestinationContract, await (await fixture(`/api/v1/projects/${me.projectId}/repository-destination`)).json()))
 
   const timers = new Map<number, { run: () => void; delay: number }>()

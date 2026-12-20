@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as api from '../../api/build'
 import { capabilitiesOptions } from '../../api/queries/build'
+import { UnsavedChangesProvider } from '../../ui/use-unsaved-changes-guard'
 import { BuildFailureNotice } from './build-failure-notice'
 
 const at = '2026-11-01T00:00:00Z'
@@ -34,7 +35,11 @@ test('one click creates an improvement draft and sends exactly the cause lines a
   document.body.append(container)
   const root = createRoot(container)
   const rootRoute = createRootRoute()
-  const route = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => <BuildFailureNotice failure={failure} projectId="pj-demo" stackId="stack-web" title="台帳" canEdit /> })
+  const route = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => (
+    <UnsavedChangesProvider>
+      <BuildFailureNotice failure={failure} projectId="pj-demo" stackId="stack-web" title="台帳" canEdit />
+    </UnsavedChangesProvider>
+  ) })
   const destination = createRoute({ getParentRoute: () => rootRoute, path: '/-/improve/$draftId', component: () => <p>改善</p> })
   const router = createRouter({ routeTree: rootRoute.addChildren([route, destination]), history: createMemoryHistory({ initialEntries: ['/'] }) })
   try {
