@@ -5,7 +5,7 @@
 // its app and view; an operations panel without a Console app passes a DataContext.
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { Eye, Lock, Plus, Search, Table2 } from 'lucide-react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { BusinessApp } from '../../../model/contracts/console'
 import { dataPreconditionReason, isDataForbidden, useDatabaseCatalog, useDatabaseRows, type DatabaseCatalogQuery } from '../../../api/queries/data'
 import { accessLost } from '../../../api/queries/private-read'
@@ -58,7 +58,7 @@ export function DataTab(props: DataTabProps) {
   const search: AppDataSearch = useSearch({ strict: false })
   const navigate = useNavigate()
   const go = useCallback(
-    (next: AppDataSearch, replace = false) => void navigate({ href: href(next), replace }),
+    (next: AppDataSearch, replace = false, resetScroll = true) => void navigate({ href: href(next), replace, resetScroll }),
     [navigate, href]
   )
   const blocked = (error: unknown, onRetry: () => void) => <Blocked error={error} url={url} contact={contact} isAdmin={isAdmin} onRetry={onRetry} />
@@ -117,11 +117,17 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   collection: Collection
   missingTable: boolean
   search: AppDataSearch
-  go: (next: AppDataSearch, replace?: boolean) => void
+  go: (next: AppDataSearch, replace?: boolean, resetScroll?: boolean) => void
   canEdit: boolean
 }) {
   const q = search.q?.trim() ?? ''
   const [draft, setDraft] = usePerCollection(collection.id, q)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const clearSearch = () => {
+    setDraft('')
+    searchInput.current?.focus()
+    searchInput.current?.scrollIntoView({ block: 'nearest' })
+  }
   const orderBy = collection.fields.find((field) => field.name === search.orderBy && field.kind !== 'json')?.name
   const direction = orderBy && search.direction === 'desc' ? 'desc' : 'asc'
   const sort: GridSort = { orderBy, direction }
@@ -166,7 +172,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
     if (term === q) return
     const timer = setTimeout(() => go({
       table: collection.id, q: term || undefined, orderBy, direction: orderBy ? direction : undefined,
-    }, true), SEARCH_DEBOUNCE_MS)
+    }, true, false), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [draft, q, collection.id, orderBy, direction, go])
 
@@ -236,7 +242,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
           <label className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
             <span className="sr-only">{dataText.search}</span>
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
-            <TextInput type="search" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={dataText.searchPlaceholder} className="pl-9" />
+            <TextInput ref={searchInput} type="search" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={dataText.searchPlaceholder} className="scroll-mt-20 pl-9" />
           </label>
           {addButton ? <div className="ml-auto">{addButton}</div> : null}
         </div>
@@ -287,7 +293,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
                     <Button onClick={() => go({ ...grid, offset: undefined }, true)}>{dataText.firstPage}</Button>
                   } />
                 ) : q ? (
-                  <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={() => setDraft('')}>{dataText.clearSearch}</Button>} />
+                  <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={clearSearch}>{dataText.clearSearch}</Button>} />
                 ) : (
                   <EmptyState icon={<Table2 />} title={dataText.noRows} action={addButton} />
                 )

@@ -25,6 +25,21 @@ test.describe('App data @app-data', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
+  test('mobile data search stays visible when clearing and typing another term @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`${dataUrl}?table=public.suppliers`)
+    const search = page.getByRole('searchbox', { name: '検索' })
+    await search.fill('存在しない取引先')
+    await page.getByRole('button', { name: '検索をやめる' }).click()
+    await expect(page.getByRole('link', { name: '家具のミドリ' })).toBeVisible()
+    await expect(search).toBeFocused()
+    await expect(search).toBeInViewport({ ratio: 1 })
+    await page.keyboard.insertText('山田')
+    await expect(page).toHaveURL(/q=%E5%B1%B1%E7%94%B0/)
+    await expect(page.getByRole('link', { name: 'ステーショナリー山田' })).toBeVisible()
+    await expect(search).toBeInViewport({ ratio: 1 })
+  })
+
   test('lists the visible 表, switches between them, searches, sorts, pages and opens a row @mock @story', async ({ page, mock }) => {
     void mock
     await page.goto(dataUrl)
@@ -76,6 +91,12 @@ test.describe('App data @app-data', () => {
     await expect(searchBox).toHaveValue('')
     await expect(products.getByRole('row')).toHaveCount(13)
     await expect(page).not.toHaveURL(/[?&]q=/)
+    await expect(searchBox).toBeFocused()
+    await page.keyboard.insertText('ノートPC')
+    await expect(products.getByRole('row')).toHaveCount(2)
+    await expect(products.getByRole('row').nth(1)).toContainText('ノートPC')
+    await searchBox.press('Escape')
+    await expect(products.getByRole('row')).toHaveCount(13)
 
     // Row click opens the row sheet through ?row=, titled with the row's display value.
     await products.getByRole('link', { name: 'ノートPC', exact: true }).click()
