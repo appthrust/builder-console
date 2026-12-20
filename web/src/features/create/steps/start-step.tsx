@@ -137,7 +137,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
         <ArrowRight aria-hidden className="ml-auto size-4 shrink-0" />
       </button>
 
-      <Disclosure title={copy.create.advanced.toggle}>
+      <Disclosure title={copy.create.advanced.toggle} defaultOpen={values.entry === 'image'}>
         <div className="space-y-6">
           <div className="space-y-3">
             <h3 className="text-sm font-semibold">{copy.create.start.template.title}</h3>
@@ -151,7 +151,9 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
             <p className="text-sm text-stone-500">{copy.create.advanced.lead}</p>
             <form.Field name="imageRef" validators={{ onChange: startSchema.shape.imageRef }}>
               {(field) => {
-                const error = firstError(field.state.meta.errors)
+                const error = firstError(field.state.meta.errors) ?? (values.entry === 'image'
+                  ? startSchema.shape.imageRef.safeParse(field.state.value).error?.issues[0]?.message
+                  : undefined)
                 return <Field id="create-image" label={copy.create.advanced.image} hint={copy.create.advanced.imageHint} error={error}><TextInput id="create-image" value={field.state.value} onChange={(event) => field.handleChange(event.target.value)} onBlur={field.handleBlur} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); onUseImage() } }} invalid={Boolean(error)} autoComplete="off" spellCheck={false} className="font-mono" disabled={!ready('image')} /></Field>
               }}
             </form.Field>

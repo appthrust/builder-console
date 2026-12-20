@@ -17,6 +17,7 @@ import {
   destinationImage,
   destinationRepository,
   isValidAppName,
+  isValidImageReference,
   missingPrerequisites,
   pickCreateEnvironment,
   resolveCreateCatalog,
@@ -371,22 +372,26 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       ? { kind: 'known', path: adoptionValidation.data.imagePath }
       : adoptionValidation.isFetching || (adoptionRequest && adoptionValidation.isPending) ? { kind: 'checking' } : { kind: 'unknown' }
 
+  const applyTemplateDefaults = (id: string | undefined) => {
+    if (draft) return
+    const current = form.state.values
+    const previous = businessTemplateById(current.templateId)
+    const defaults = current.templateDefaults ?? { displayName: previous?.name ?? '', description: previous?.lead ?? '' }
+    const metadata = businessTemplateById(id)
+    const next = { displayName: metadata?.name ?? '', description: metadata?.lead ?? '' }
+    if (current.displayName === defaults.displayName) form.setFieldValue('displayName', next.displayName)
+    if (current.description === defaults.description) form.setFieldValue('description', next.description)
+    form.setFieldValue('templateDefaults', next)
+  }
+
   const chooseTemplate = (id: string) => {
     const selected = templateRows.find((item) => item.id === id)
     if (!selected || !templateUsableFor(selected, 'github-template')) return
     const current = form.state.values
     if (current.entry === 'template' && current.templateId === id) return
-    onEntryChange('template')
+    applyTemplateDefaults(id)
     form.setFieldValue('templateId', id)
-    if (!draft) {
-      const previous = businessTemplateById(current.templateId)
-      const defaults = current.templateDefaults ?? { displayName: previous?.name ?? '', description: previous?.lead ?? '' }
-      const metadata = businessTemplateById(id)
-      const next = { displayName: metadata?.name ?? '', description: metadata?.lead ?? '' }
-      if (current.displayName === defaults.displayName) form.setFieldValue('displayName', next.displayName)
-      if (current.description === defaults.description) form.setFieldValue('description', next.description)
-      form.setFieldValue('templateDefaults', next)
-    }
+    form.setFieldValue('entry', 'template')
     syncUrlName(form)
   }
   const initialized = useRef(false)
@@ -438,7 +443,9 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   }
 
   const onEntryChange = (entry: CreateValues['entry']) => {
-    if (entry !== form.state.values.entry) form.setFieldValue('entry', entry)
+    if (entry === form.state.values.entry) return
+    if (form.state.values.entry === 'template') applyTemplateDefaults(undefined)
+    form.setFieldValue('entry', entry)
     syncUrlName(form)
   }
 
@@ -787,12 +794,13 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   // The confirm step's own fixed notice when no destination is resolved; a blocked answer at submit says the same and is not repeated.
   // Going on from an earlier attempt does not need the destination resolved now.
   const destinationBlockedShown = step === 3 && values.entry === 'template' && destination !== undefined && !resolvedDestination && !continuing
+  const invalidImage = values.entry === 'image' && !isValidImageReference(values.imageRef)
   const primary =
     step === 0
-      ? { label: copy.create.next, disabled: !entryReady(values.entry) }
+      ? { label: copy.create.next, disabled: invalidImage || !entryReady(values.entry) }
       : step < 3
         ? { label: copy.create.next, disabled: step === 2 && publicScopeBlocked }
-        : { label: search.resume || launch ? copy.create.confirm.resume : retrying ? copy.create.confirm.retry : copy.create.confirm.submit, disabled: !(continuing ? continueReady : entryReady(values.entry)) || !catalog || !domain || blockedSubmit }
+        : { label: search.resume || launch ? copy.create.confirm.resume : retrying ? copy.create.confirm.retry : copy.create.confirm.submit, disabled: !(continuing ? continueReady : !invalidImage && entryReady(values.entry)) || !catalog || !domain || blockedSubmit }
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()

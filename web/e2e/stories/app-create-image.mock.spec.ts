@@ -10,6 +10,34 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a container image @create', () => {
+  test('returning to an image keeps custom details but cannot advance with an invalid reference @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(3)], async () => {
+      await pickImage(page, 'ghcr.io/acme/demo:1')
+      const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+      const description = page.getByLabel('説明（任意）', { exact: true })
+      await expect(name).toHaveValue('')
+      await expect(description).toHaveValue('')
+      await name.fill('Warehouse')
+      await page.getByRole('button', { name: '戻る', exact: true }).click()
+      const image = page.getByLabel('コンテナイメージ', { exact: true })
+      await expect(image).toHaveValue('ghcr.io/acme/demo:1')
+      await image.fill('invalid')
+      await page.reload()
+      await expect(image).toHaveValue('invalid')
+      await expect(image).toHaveAttribute('aria-invalid', 'true')
+      const next = page.getByRole('button', { name: '次へ', exact: true })
+      await expect(next).toBeDisabled()
+      await page.getByRole('button', { name: '詳しい人向け', exact: true }).click()
+      await expect(next).toBeDisabled()
+      await page.getByRole('button', { name: '詳しい人向け', exact: true }).click()
+      await image.fill('ghcr.io/acme/demo:2')
+      await next.click()
+      await expect(name).toHaveValue('Warehouse')
+      await expect(description).toHaveValue('')
+    })
+  })
+
   test('creates an app from an image and reads back its source and details @mock @story', async ({ page, mock: _mock }) => {
     const imageRef = 'ghcr.io/acme/demo:1.0.0'
     const displayName = 'Image demo'
