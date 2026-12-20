@@ -287,6 +287,28 @@ test.describe('Discover navigation @discover', () => {
     await expect(page).toHaveURL('/company')
   })
 
+  test('a stopped home card stays stopped on the intro page and warns on stale status @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/?q=会議室')
+    const card = page.getByRole('article').filter({ hasText: '会議室予約' })
+    await expect(card).toContainText('いまは止まっています')
+    await card.getByRole('link', { name: '会議室予約をくわしく見る' }).click()
+    const stopped = page.getByText('停止中', { exact: true })
+    await expect(stopped).toBeVisible()
+    await expect(page.getByText('準備中', { exact: true })).toHaveCount(0)
+    await expect(page.getByTestId('intro-open')).toBeDisabled()
+    const stacks = `**/api/v1/projects/${seed.projectId}/application-stacks`
+    await page.route(stacks, route => route.fulfill({ json: { unexpected: true } }))
+    const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+    await expect(retry).toBeVisible({ timeout: 12_000 })
+    await expect(page.getByRole('main')).toContainText('更新できませんでした')
+    await expect(stopped).toHaveCount(0)
+    await page.unroute(stacks)
+    await retry.click()
+    await expect(stopped).toBeVisible()
+  })
+
   test('search cards show Open only for an app with a launch link @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.setViewportSize({ width: 320, height: 640 })
@@ -295,6 +317,7 @@ test.describe('Discover navigation @discover', () => {
     await expect(preparing).toContainText('準備中です。まだ開けません')
     await expect(preparing).not.toContainText('開く ↗')
     await preparing.getByRole('link', { name: '引っ越し見積をくわしく見る' }).click()
+    await expect(page.getByText('準備中', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'アプリを開く' })).toBeDisabled()
     await page.goBack()
     const input = page.getByRole('searchbox')

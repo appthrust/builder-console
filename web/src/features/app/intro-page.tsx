@@ -21,6 +21,7 @@ import { ownerNames, ProposalStatusLine, ProposeButton } from './propose-button'
 import { ScreenshotStrip } from './screenshots'
 import { OperationsPanel } from '../operations/operations-panel'
 import { useAppViews } from './use-app-views'
+import { StaleNotice } from './notices'
 
 type IntroSubject = Pick<DirectoryEntry, 'id' | 'displayName' | 'icon' | 'group' | 'owners' | 'screenshots' | 'description' | 'capabilities' | 'tags'>
 
@@ -108,14 +109,17 @@ export const INTRO_PRIMARY = 'h-11 w-full px-5 text-base md:h-11 sm:w-auto'
  * - `loading`: the platform has not answered yet;
  * - `unavailable`: the platform could not be read; no state is claimed;
  * - `trouble`: 問題あり with a URL; the button stays usable (WF-07 E);
- * - `preparing`: no URL yet, 問題あり included; the button cannot be pressed (WF-07 D);
+ * - `stopped`: stopped on the home card and no launch URL;
+ * - `preparing`: otherwise no URL yet, 問題あり included (WF-07 D);
  * - `ready`: open it; nothing more is said.
  */
-export type IntroOpenState = 'loading' | 'unavailable' | 'trouble' | 'preparing' | 'ready'
+export type IntroOpenState = 'loading' | 'unavailable' | 'trouble' | 'stopped' | 'preparing' | 'ready'
 
-export function introOpenState(views: { loading: boolean; failed: boolean }, view: Pick<AppView, 'status' | 'url'>): IntroOpenState {
+export function introOpenState(views: { loading: boolean; failed: boolean }, view: Pick<AppView, 'status' | 'url' | 'unreadableStack' | 'unreadableBuild'>): IntroOpenState {
   if (views.failed) return 'unavailable'
   if (views.loading && !view.url) return 'loading'
+  if (!view.url && (view.unreadableStack || view.unreadableBuild)) return 'unavailable'
+  if (!view.url && view.status === 'unknown') return 'stopped'
   if (!view.url) return 'preparing'
   return view.status === 'failed' ? 'trouble' : 'ready'
 }
@@ -189,7 +193,13 @@ export function IntroPage({ app, tab, onExitPreview }: { app: BusinessApp; tab?:
         <Button tone="primary" disabled loading={state === 'loading'} className={INTRO_PRIMARY} data-testid="intro-open">{openLabel}</Button>
       )}
       state={state === 'unavailable' ? <LoadFailed onRetry={views.refetch} error={views.error} />
-        : state === 'preparing' ? (
+        : views.stale ? <StaleNotice updatedAt={views.updatedAt} refetching={views.refetching} onRetry={views.refetch} />
+        : state === 'stopped' ? (
+          <Notice title={copy.status.unknown}>
+            <p>{copy.statusText.noStack}</p>
+            {owner ? <p>{text.intro.askSoon(owner)}</p> : null}
+          </Notice>
+        ) : state === 'preparing' ? (
           <Notice title={text.intro.preparingTitle}>
             <p>{text.intro.preparing}</p>
             {owner ? <p>{text.intro.askSoon(owner)}</p> : null}

@@ -16,8 +16,14 @@ describe('whether the intro page can open the app (§6.4, §9)', () => {
 
   test('no URL yet is 準備中 and cannot be opened, even when the app is 問題あり', () => {
     expect(introOpenState(settled, { status: 'deploying' })).toBe('preparing')
-    expect(introOpenState(settled, { status: 'unknown' })).toBe('preparing')
     expect(introOpenState(settled, { status: 'failed' })).toBe('preparing')
+  })
+
+  test('stopped apps without a launch URL are distinct from preparation and unreadable data', () => {
+    expect(introOpenState(settled, { status: 'unknown' })).toBe('stopped')
+    expect(introOpenState(settled, { status: 'unknown', unreadableStack: true })).toBe('unavailable')
+    expect(introOpenState(settled, { status: 'unknown', unreadableBuild: true })).toBe('unavailable')
+    expect(introOpenState(settled, { status: 'unknown', url: 'https://app.example.test' })).toBe('ready')
   })
 
   test('an unanswered or failed platform read claims no state', () => {
