@@ -7,6 +7,34 @@ const KICKOFF_REPLY = textJa.questions.kickoffReply
 // Build Session replaces the former AI-dialog/wizard story. Mock lifecycle is
 // advanced only after each asynchronous write has been acknowledged.
 test.describe('AI build session @app-build-ai', () => {
+  test('unsent replies survive cancelled navigation and keep the last Unicode character @mock @story', async ({ page }) => {
+    await page.goto('/new')
+    await page.getByLabel('やりたいことを書く').fill('会議室予約')
+    const opening = page.waitForResponse(response => response.url().endsWith('/conversation-turns'))
+    await page.getByRole('button', { name: 'AI と作る', exact: true }).click()
+    await opening
+    const field = page.locator('#build-reply')
+    const back = page.getByRole('link', { name: '作りかけへ戻る' })
+    const message = '字'.repeat(3998) + '\n𠮷'
+    await field.fill(message + '末')
+    await field.press('Enter')
+    await expect(field).toHaveValue(message + '末')
+    await expect(field).toHaveAccessibleDescription(/あと 1 字/)
+    await back.click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue(message + '末')
+    await field.press('End')
+    await field.press('Backspace')
+    await expect(field).toHaveValue(message)
+    await expect(page.getByRole('button', { name: '送信', exact: true })).toBeEnabled()
+    await field.press('Enter')
+    await expect(field).toHaveValue('')
+    await expect(page.getByRole('log')).toContainText('𠮷')
+    await back.click()
+    await expect(page).toHaveURL(/drafts$/)
+  })
+
   test('a failed customization identifies its template and cannot retry a different selection @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/new')

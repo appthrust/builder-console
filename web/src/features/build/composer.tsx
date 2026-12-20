@@ -1,6 +1,7 @@
 import { SendHorizontal } from 'lucide-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Button } from '../../ui'
+import { Button, useUnsavedChangesGuard } from '../../ui'
+import { REPLY_LIMIT, replyOverflow } from '../../model/build/reply-length'
 import { cn } from '../../ui/cn'
 import { text as uiText } from './copy'
 
@@ -29,7 +30,13 @@ export interface ComposerProps {
   onChip(value: string, label: string): void
 }
 
-export const MAX_LENGTH = 4000
+export const MAX_LENGTH = REPLY_LIMIT
+
+function UnsentReply({ input }: { input: React.RefObject<HTMLTextAreaElement | null> }) {
+  useUnsavedChangesGuard(true, uiText.composer.unsent, input)
+  return null
+}
+
 const MIN_ROWS = 3
 const MAX_ROWS = 8
 
@@ -41,7 +48,8 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
   const typed = useRef(text)
   typed.current = text
   const trimmed = text.trim()
-  const canSend = !disabled && trimmed.length > 0 && trimmed.length <= MAX_LENGTH
+  const excess = replyOverflow(trimmed)
+  const canSend = !disabled && trimmed.length > 0 && !excess
 
   useEffect(() => {
     if (!restore) return
@@ -79,6 +87,8 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
 
   const reason = disabled ? disabledReason : undefined
   return <div className="shrink-0 border-t border-stone-200 pt-3">
+    {trimmed && <UnsentReply input={textarea} />}
+    {excess > 0 ? <p id="build-reply-limit" role="status" className="mb-2 text-xs text-bad-ink">{uiText.composer.overLimit(excess)}</p> : null}
     {reason ? <p id="build-reply-disabled" className="mb-2 text-xs leading-relaxed text-stone-500">{reason}</p> : null}
     {offer !== undefined ? <div role="status" className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-600">
       <span className="min-w-0">{uiText.composer.restoreOffer}</span>
@@ -98,10 +108,10 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         ref={textarea}
         value={text}
         rows={MIN_ROWS}
-        maxLength={MAX_LENGTH}
+        aria-invalid={excess > 0 || undefined}
         disabled={disabled}
         placeholder={placeholder}
-        aria-describedby={reason ? 'build-reply-disabled build-reply-keys' : 'build-reply-keys'}
+        aria-describedby={`${excess ? 'build-reply-limit ' : ''}${reason ? 'build-reply-disabled ' : ''}build-reply-keys`}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         className="block w-full resize-none rounded-lg bg-transparent py-3 pr-14 pl-4 text-sm leading-6 text-stone-900 placeholder:text-stone-400 focus:outline-none disabled:cursor-not-allowed disabled:text-stone-500"

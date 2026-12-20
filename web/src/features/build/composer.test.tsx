@@ -2,12 +2,15 @@
 // empty composer takes it; text typed since is never replaced without asking.
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { act } from 'react'
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from '@tanstack/react-router'
+import { UnsavedChangesProvider } from '../../ui/use-unsaved-changes-guard'
 import { createRoot, type Root } from 'react-dom/client'
 import { setLanguage } from '../../shell/language'
 import { preserveLanguage } from '../../../test/language'
 import { Composer } from './composer'
 import { text } from './copy'
 
+const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory({ initialEntries: ['/'] }), isServer: true })
 let root: Root
 let container: HTMLDivElement
 let restoreLanguage: () => void
@@ -32,7 +35,11 @@ function type(value: string) {
   field().dispatchEvent(new window.Event('input', { bubbles: true }) as unknown as Event)
 }
 async function render(restore?: { text: string; nonce: number }) {
-  await act(async () => { root.render(<Composer disabled={false} placeholder="" restore={restore} onSubmit={() => {}} onChip={() => {}} />) })
+  await act(async () => {
+    root.render(<RouterContextProvider router={router}><UnsavedChangesProvider>
+      <Composer disabled={false} placeholder="" restore={restore} onSubmit={() => {}} onChip={() => {}} />
+    </UnsavedChangesProvider></RouterContextProvider>)
+  })
 }
 
 test('an empty composer takes the restored message', async () => {

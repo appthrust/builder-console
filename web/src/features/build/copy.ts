@@ -127,6 +127,8 @@ export const textJa = {
   },
   composer: {
     keyHint: 'Enter で送信、Shift + Enter で改行',
+    unsent: 'AI への返信はまだ送信されていません。移動すると入力内容が消えます。',
+    overLimit: (count: number) => `送信するにはあと ${count} 字減らしてください。`,
     suggestions: '返答の候補',
     label: 'AI に伝えること',
     send: '送信',

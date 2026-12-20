@@ -10,6 +10,7 @@ import { platformErrorEnvelope } from '../../api/platform-error'
 import { isSessionExpiredError, sessionExpiryStore } from '../../api/session-expiry'
 import { classifyBuildFailure, failureOffers } from '../../model/build/failure'
 import { buildCopy } from '../../model/build/copy'
+import { replyOverflow } from '../../model/build/reply-length'
 import { messagesFromDraft, planProposal, shownConversationTurns, supersededFailures, withoutStaleTurnFailures } from '../../model/build/messages'
 import { composeBuildIntent, conversationTurns, decomposeBuildIntent, isPrepareTurn, prepareAnswers } from '../../model/build/questions'
 import { parseSpec, serializeSpec } from '../../model/build/spec'
@@ -164,7 +165,7 @@ export function useBuildSession(observed: BuildDraft, me: Me, groupId: string, g
     const reply = text.trim()
     // A state this console does not know offers no write (stage.ts `unsupported`); reading stays.
     if (planBlocksStart) return
-    if (closed || !reply || reply.length > 4000 || result.unsupported) return
+    if (closed || !reply || replyOverflow(reply) || result.unsupported) return
     if (result.stage === 'build' || result.stage === 'publish') {
       patch((current) => queueReply({ ...current, continuedAfterPublishAt: draft.publishedAt }, reply, new Date().toISOString()))
       return

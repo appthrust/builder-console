@@ -116,6 +116,8 @@ export const textEn: typeof textJa = {
   },
   composer: {
     keyHint: 'Enter to send, Shift + Enter for a new line',
+    unsent: 'Your reply to AI has not been sent. Leaving will discard it.',
+    overLimit: (count: number) => `Remove ${count} more character${count === 1 ? '' : 's'} to send.`,
     suggestions: 'Suggested replies',
     label: 'Message to AI',
     send: 'Send',

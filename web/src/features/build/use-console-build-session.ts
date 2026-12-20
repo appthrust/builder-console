@@ -30,15 +30,11 @@ import { isSessionExpiredError, sessionExpiryStore } from '../../api/session-exp
 import { accessLost } from '../../api/queries/private-read'
 import { copy } from '../../copy'
 import type { BuildPublishInput, BuildPublishResult, BuildResolutionInput, BuildSession, BuildTurn, BuildTurnInput } from '../../model/contracts/console'
+import { replyOverflow } from '../../model/build/reply-length'
 import { readConsoleIntent, saveConsoleIntent, type ConsoleWriteIntent } from './console-session-state'
 import { deriveConsoleBuildView, type ConsoleBuildView, type ConsoleConflict, type ConsoleWriteFailure } from './console-view'
 
 export type BuildConversationIntent = Extract<BuildTurnInput, { kind: 'conversation' }>['intent']
-
-/** Contract bounds of a conversation message (1–4000 Unicode scalars, at most 16 KiB UTF-8, not blank). */
-const MAX_MESSAGE_SCALARS = 4000
-const MAX_MESSAGE_BYTES = 16_384
-const encoder = new TextEncoder()
 
 export interface ConsoleBuildActions {
   /** Sends a conversation turn (free text is `auto`); false when nothing was sent. */
@@ -204,7 +200,8 @@ export function useConsoleBuildSession(sessionId: string, options: { api?: Build
   const actions: ConsoleBuildActions = {
     send: (message, kind = 'auto') => {
       const text = message.trim()
-      if (!text || [...text].length > MAX_MESSAGE_SCALARS || encoder.encode(text).length > MAX_MESSAGE_BYTES) return false
+      // 4000 scalars require at most 16000 UTF-8 bytes, below the 16 KiB wire bound.
+      if (!text || replyOverflow(text)) return false
       return start((current) => current.capabilities.canConverse ? {
         family: 'turn', key: mintIdempotencyKey(), version: current.version, status: 'pending',
         body: { kind: 'conversation', message: text, intent: kind, baseSpecRevision: current.specification.revision },
