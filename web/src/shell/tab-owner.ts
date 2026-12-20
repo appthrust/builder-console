@@ -15,6 +15,11 @@ function tabKey(key: string): string {
   return `${key}:${owner}`
 }
 
+// The router can ask for a scroll key before the first account has loaded.
+export function tabScrollKey(entry: string): string {
+  return owner ? tabKey(entry) : `pending:${entry}`
+}
+
 export const accountStorage = {
   getItem: (key: string) => sessionStorage.getItem(tabKey(key)),
   setItem: (key: string, value: string) => sessionStorage.setItem(tabKey(key), value),

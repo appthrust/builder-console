@@ -2,6 +2,23 @@ import { captureWrite, expect, seed, test, withExpectedFailures } from '../suppo
 
 const accessWrite = '/api/v1/projects/{projectId}/publishes/{publishId}/access'
 
+test('settings share anchor does not inherit the viewer introduction scroll position @mock @story', async ({ page, mock }) => {
+  const app = seed.apps.mitsumori
+  await page.setViewportSize({ width: 320, height: 640 })
+  await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings#share`)
+  await expect(page.getByRole('link', { name: '使いたい', exact: true })).toBeVisible()
+  const share = page.locator('#share').getByRole('button', { name: '共有' })
+  await expect(share).toHaveCount(0)
+  await page.getByRole('heading', { name: '担当者に伝える' }).scrollIntoViewIfNeeded()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  await mock.console('caller', { personId: 'p-yamada', role: 'Admin' })
+  await page.reload()
+  await expect(share).toBeInViewport({ ratio: 1 })
+  await page.reload()
+  await expect(share).toBeInViewport({ ratio: 1 })
+})
+
 test('Back between app tabs discards sharing edits only after confirmation @mock @story', async ({ page }) => {
   const app = seed.apps.mitsumori
   const path = `/${app.groupPath}/${app.slug}`

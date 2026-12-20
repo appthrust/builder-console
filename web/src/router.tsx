@@ -2,6 +2,7 @@ import { createRouter } from '@tanstack/react-router'
 import { queryClient } from './api/queries/shared'
 import { NotFound, RouteError, RoutePending } from './routes/root'
 import { routeTree } from './routes/tree'
+import { tabScrollKey } from './shell/tab-owner'
 
 // Every console search param is a plain string (`?q=`, `?group=`), so the URL
 // keeps the URLSearchParams shape instead of TanStack's JSON-encoded default.
@@ -21,6 +22,7 @@ export const router = createRouter({
   // Loaders read through React Query, which owns freshness.
   defaultPreloadStaleTime: 0,
   scrollRestoration: true,
+  getScrollRestorationKey: location => tabScrollKey(location.state.__TSR_key || location.href),
   defaultPendingMs: 150,
   defaultPendingComponent: RoutePending,
   defaultErrorComponent: RouteError,
