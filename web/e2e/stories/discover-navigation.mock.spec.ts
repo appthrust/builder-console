@@ -930,8 +930,10 @@ test.describe('Discover navigation @discover', () => {
     await expect(guide).toHaveValue('')
     await guide.fill('日付を選んで申請します。')
     await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(guide).toHaveCount(0)
     await expect(write).toHaveCount(0)
-    await expect(page.getByText('日付を選んで申請します。', { exact: true })).toBeVisible()
+    const savedGuide = page.getByRole('region', { name: 'つかいかた', exact: true })
+    await expect(savedGuide.getByText('日付を選んで申請します。', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '編集', exact: true })).toBeFocused()
   })
 
