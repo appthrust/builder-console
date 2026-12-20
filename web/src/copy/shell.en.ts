@@ -30,6 +30,7 @@ export const shellEn: typeof shell = {
     appManagers: 'App managers',
     help: 'Help',
     create: '+ New app',
+    createCompact: '+ New',
     account: 'Account settings',
     logout: 'Sign out',
     openMenu: 'Open menu',

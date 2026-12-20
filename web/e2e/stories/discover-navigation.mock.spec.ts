@@ -1083,6 +1083,26 @@ test.describe('Discover navigation @discover', () => {
     await expect(share).toBeInViewport()
   })
 
+  test('mobile top bar keeps the current group and create action separate in both languages @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/-/account')
+    for (const language of ['日本語', 'English']) {
+      await page.getByRole('radio', { name: language }).click()
+      const header = page.getByRole('banner')
+      const group = header.getByRole('button', { name: /営業1課/ })
+      const create = header.getByRole('link', { name: language === '日本語' ? '＋ 新しいアプリ' : '+ New app' })
+      await expect(create).toBeVisible()
+      const name = group.getByText('営業1課', { exact: true })
+      await expect(name).toBeVisible()
+      expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await group.click()
+      await expect(page.getByRole('menuitem', { name: /営業1課/ })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(create).toHaveAttribute('href', /group=sales%2Feast%2Fteam-a/)
+    }
+  })
+
   test('keyboard focus stays with the selected language across both switches @mock @story', async ({ page }) => {
     await page.goto('/-/account')
     const japanese = page.getByRole('radio', { name: '日本語' })

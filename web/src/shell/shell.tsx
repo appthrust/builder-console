@@ -196,8 +196,10 @@ function TopBar() {
             aria-label={`${copy.topbar.switchContext}（${contextLabel}: ${contextName}）`}
             className="flex min-h-10 min-w-0 items-center gap-1 rounded-md px-1.5 py-1.5 text-sm hover:bg-stone-100 data-[state=open]:bg-stone-100 md:min-h-0 sm:px-2"
           >
-            <span className="shrink-0 text-xs text-stone-500">{contextLabel}:</span>
-            <span className="truncate font-medium text-stone-900">{contextName}</span>
+            <span className="flex min-w-0 flex-col text-left sm:flex-row sm:items-center sm:gap-1">
+              <span className="truncate text-xs text-stone-500">{contextLabel}<span className="hidden sm:inline">:</span></span>
+              <span className="truncate font-medium text-stone-900">{contextName}</span>
+            </span>
             <ChevronDown aria-hidden className="size-4 shrink-0 text-stone-400" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-72">
@@ -241,8 +243,10 @@ function CreateButton({ groupPath }: { groupPath: string | undefined }) {
   const view = useConsoleView()
   if (!me.canCreateApps) return null
   return (
-    <LinkButton href={paths.new({ group: groupPath })} tone={view === 'maker' ? 'primary' : 'secondary'}>
-      {copy.nav.create}
+    <LinkButton href={paths.new({ group: groupPath })} tone={view === 'maker' ? 'primary' : 'secondary'}
+      aria-label={copy.nav.create} className="max-sm:px-2">
+      <span className="sm:hidden">{copy.nav.createCompact}</span>
+      <span className="hidden sm:inline">{copy.nav.create}</span>
     </LinkButton>
   )
 }

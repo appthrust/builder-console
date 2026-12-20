@@ -31,6 +31,7 @@ export const shell = {
     appManagers: 'アプリの管理者',
     help: 'ヘルプ',
     create: '＋ 新しいアプリ',
+    createCompact: '＋ 作成',
     account: 'アカウントの設定',
     logout: 'ログアウト',
     openMenu: 'メニューを開く',
