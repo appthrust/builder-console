@@ -462,13 +462,18 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     }
   }
 
+  const nameCheckKey = (urlName: string) => {
+    const { groupId, entry, templateId } = form.state.values
+    return `${groupId}/${entry}/${templateId}/${urlName}`
+  }
+
   /**
    * Who already uses `urlName` (Step 1, on blur and on 次へ). One check at a
    * time: the same question joins the running check, a different one makes it
    * stale. Resolves undefined when stale (newer check, changed name, left Step 1).
    */
   const checkName = (urlName: string): Promise<NameAvailability | undefined> => {
-    const key = `${form.state.values.groupId}/${form.state.values.entry}/${urlName}`
+    const key = nameCheckKey(urlName)
     const running = nameCheck.current
     if (running?.key === key) return running.result
     running?.controller.abort()
@@ -476,10 +481,10 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     patch({ checkingName: true })
     const result = checkNameAvailability(availabilityRequest(urlName), { api: createApi, signal: controller.signal })
       .then((answer) => {
-        if (controller.signal.aborted || form.state.values.urlName !== urlName) return undefined
+        if (controller.signal.aborted || nameCheckKey(form.state.values.urlName) !== key) return undefined
         // A name the create itself reported taken stays taken, whatever the check says.
         const reported = run.state.nameTaken?.reported === true && run.state.nameTaken.urlName === urlName
-        if (!reported) patch({ nameTaken: answer.taken ? { urlName, suggestion: answer.suggestion } : undefined })
+        if (!reported) patch({ nameTaken: answer.taken ? { urlName, key, suggestion: answer.suggestion } : undefined })
         return answer
       })
       .finally(() => {
@@ -873,7 +878,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 groups={memberGroups}
                 personalAllowed={personalAllowed}
                 domain={domain}
-                nameTaken={nameTaken}
+                nameTaken={nameTaken?.reported || nameTaken?.key === nameCheckKey(values.urlName) ? nameTaken : undefined}
                 checkingName={checkingName === true}
                 onUrlNameSettled={() => {
                   const urlName = form.state.values.urlName

@@ -17,6 +17,8 @@ const PERSONAL_CHOICE = '-personal'
 /** A URL name someone already uses: found by the Step 1 check, or `reported` by a failed create. */
 export interface TakenUrlName {
   urlName: string
+  /** Preflight answers apply only to the checked owner, entry and name. */
+  key?: string
   /** A free numbered variant, once found. */
   suggestion?: string
   reported?: boolean
@@ -129,7 +131,10 @@ export function DetailsStep({
               <Select
                 id="create-group"
                 value={personal ? PERSONAL_CHOICE : field.state.value || undefined}
-                onChange={(choice) => field.handleChange(choice === PERSONAL_CHOICE ? '' : choice)}
+                onChange={(choice) => {
+                  field.handleChange(choice === PERSONAL_CHOICE ? '' : choice)
+                  onUrlNameSettled()
+                }}
                 options={[
                   ...(personalAllowed ? [{ value: PERSONAL_CHOICE, label: text.personal.option }] : []),
                   ...groups.map((group) => ({ value: group.id, label: group.name, indent: group.depth })),
@@ -187,6 +192,7 @@ function UrlNameField({
 }) {
   const edited = useStore(form.store, (state) => state.values.urlNameEdited)
   const editButton = useRef<HTMLButtonElement>(null)
+  const urlInput = useRef<HTMLInputElement>(null)
   const shown = error ?? (taken ? copy.create.details.urlNameTaken : undefined)
   const url = domain && isValidAppName(value) ? appUrl(value, domain) : undefined
   const suggestion = taken?.suggestion
@@ -202,6 +208,7 @@ function UrlNameField({
         >
           <TextInput
             id="create-url"
+            ref={urlInput}
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onBlur={onBlur}
@@ -258,6 +265,7 @@ function UrlNameField({
           onClick={() => {
             onChange(suggestion)
             form.setFieldValue('urlNameEdited', true)
+            urlInput.current?.focus()
           }}
         >
           {copy.create.details.urlNameUse(suggestion)}
@@ -268,11 +276,14 @@ function UrlNameField({
           {copy.create.details.urlPreview}: <span className="font-mono break-all text-stone-700">{url}</span>
         </p>
       ) : null}
-      {checking && !shown ? (
-        <p role="status" className="mt-2 text-xs text-stone-500" data-testid="url-name-checking">
-          {copy.create.details.urlNameChecking}
-        </p>
-      ) : null}
+      {/* Checking starts on blur, between pointer down and up on Next. Keep its position stable. */}
+      <div className="min-h-6 pt-2" role="status">
+        {checking && !shown ? (
+          <p className="text-xs text-stone-500" data-testid="url-name-checking">
+            {copy.create.details.urlNameChecking}
+          </p>
+        ) : null}
+      </div>
     </div>
   )
 }

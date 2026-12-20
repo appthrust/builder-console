@@ -9,6 +9,35 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('URL conflict follows the owner group and accepting a suggestion keeps editing focus @mock @story', async ({ page, mock }) => {
+    await mock.console('app-draft', {})
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(4)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await page.getByRole('button', { name: '変える', exact: true }).click()
+      const input = page.getByRole('textbox', { name: 'URL になる名前' })
+      const group = page.getByLabel(/^所属グループ/)
+      const suggestion = page.getByTestId('url-name-suggestion')
+      await input.fill('draft-stopped')
+      await input.press('Tab')
+      await expect(suggestion).toContainText('draft-stopped-2')
+      await group.click()
+      await page.getByRole('option', { name: /^自分だけ/ }).click()
+      await expect(suggestion).toHaveCount(0)
+      await expect(input).not.toHaveAttribute('aria-invalid', 'true')
+      await expect(page.getByTestId('url-preview')).toContainText('draft-stopped.')
+      await group.click()
+      await page.getByRole('option', { name: seed.groups.teamA.name }).click()
+      await expect(suggestion).toContainText('draft-stopped-2')
+      await suggestion.press('Enter')
+      await expect(input).toHaveValue('draft-stopped-2')
+      await expect(input).toBeFocused()
+      await page.getByRole('button', { name: '次へ', exact: true }).click()
+      await expect(page.getByRole('heading', { name: '誰に見せますか？' })).toBeVisible()
+    })
+  })
+
   test('a pasted URL name is not truncated and automatic naming can be restored @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await openCreateWizard(page)
