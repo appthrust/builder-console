@@ -1,5 +1,6 @@
 // 「あなたの対応待ち」 (ux-design §6.3, WF-02): one row per thing to do, most
 // urgent first, each with exactly one next action. Nothing to do → no section.
+import { useLayoutEffect, useRef } from 'react'
 import { HrefLink, LoadFailed, cn } from '../../ui'
 import { StaleNotice } from '../app/notices'
 import { inboxText } from './copy'
@@ -21,11 +22,27 @@ export function InboxPanel({ limit = 5, seeAllHref, mineHandledByPage = false }:
   mineHandledByPage?: boolean
 }) {
   const { items, total, failure } = useInbox({ mineHandledByPage })
+  const heading = useRef<HTMLHeadingElement>(null)
+  const retryRequested = useRef(false)
+  const retry = () => {
+    retryRequested.current = true
+    failure?.retry()
+  }
+  useLayoutEffect(() => {
+    if (!retryRequested.current || total === undefined && !failure) return
+    if (failure?.fetching) return
+    retryRequested.current = false
+    // The retry control disappears on success. Never interrupt another task.
+    if (!failure && document.activeElement === document.body) {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [total, failure])
   if (!items.length && !failure) return null
   return (
     <section aria-labelledby="inbox-title">
       <div className="mb-3 flex items-end justify-between gap-4">
-        <h2 id="inbox-title" className="flex items-baseline gap-2 text-lg font-semibold text-stone-900">
+        <h2 ref={heading} tabIndex={-1} id="inbox-title" className="flex scroll-mt-24 items-baseline gap-2 text-lg font-semibold text-stone-900">
           {inboxText.title}
           {total !== undefined ? <span className="text-sm font-normal text-stone-500">{inboxText.count(total)}</span> : null}
         </h2>
@@ -36,8 +53,8 @@ export function InboxPanel({ limit = 5, seeAllHref, mineHandledByPage = false }:
         ) : null}
       </div>
       {failure ? failure.stale
-        ? <StaleNotice updatedAt={failure.updatedAt} refetching={failure.fetching} onRetry={failure.retry} />
-        : <LoadFailed error={failure.error} onRetry={failure.retry} /> : null}
+        ? <StaleNotice updatedAt={failure.updatedAt} refetching={failure.fetching} onRetry={retry} />
+        : <LoadFailed error={failure.error} onRetry={retry} /> : null}
       {items.length > 0 ? (
         <ul aria-label={inboxText.rowsLabel} className="@container divide-y divide-stone-100 overflow-hidden rounded-lg border border-line bg-white">
           {items.slice(0, limit).map((item) => <InboxRow key={`${item.kind}-${item.app.id}`} item={item} />)}

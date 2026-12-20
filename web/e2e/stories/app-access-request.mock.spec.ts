@@ -24,6 +24,9 @@ test('one inbox retry recovers failed sources without duplicating the My Apps re
   await retry.click()
   await Promise.all(restored)
   await expect(panel).toHaveAccessibleName('あなたの対応待ち 3 件')
+  await expect(panel.getByRole('heading')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(panel.getByRole('link', { name: /状況を確認する/ })).toBeFocused()
   await expect(retry).toHaveCount(0)
 })
 
@@ -43,6 +46,7 @@ test('a partial inbox keeps available actions without claiming a complete count 
   await retry.click()
   await expect(panel).toHaveAccessibleName('あなたの対応待ち 3 件')
   await expect(home).toHaveAccessibleName('ホーム（あなたの対応待ち 3 件）')
+  await expect(panel.getByRole('heading')).toBeFocused()
   await page.goto('/mine')
   const request = panel.getByRole('link', { name: /申請を見る/ })
   await expect(request).toBeVisible()
@@ -54,6 +58,7 @@ test('a partial inbox keeps available actions without claiming a complete count 
   await page.unroute(path)
   await retry.click()
   await expect(panel).toHaveAccessibleName('あなたの対応待ち 3 件')
+  await expect(panel.getByRole('heading')).toBeFocused()
 })
 
 test('resizing a comment transfers focus only when its toggle disappears under the keyboard @mock @story', async ({ page, request }) => {
