@@ -57,16 +57,33 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
     textarea.current?.focus()
   }, [restore?.nonce])
 
-  // Grow with the content between MIN_ROWS and MAX_ROWS; beyond that the textarea scrolls.
-  useLayoutEffect(() => {
+  const fitReply = useCallback(() => {
     const element = textarea.current
-    if (!element) return
-    const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight) || 20
-    const padding = element.offsetHeight - element.clientHeight + 16
+    if (!element || !element.clientWidth) return
+    const style = getComputedStyle(element)
+    const lineHeight = Number.parseFloat(style.lineHeight) || 20
+    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom)
+    const scrollTop = element.scrollTop
     element.style.height = 'auto'
     const wanted = Math.min(Math.max(element.scrollHeight, lineHeight * MIN_ROWS + padding), lineHeight * MAX_ROWS + padding)
     element.style.height = `${wanted}px`
-  }, [text])
+    if (scrollTop) element.scrollTop = scrollTop
+  }, [])
+  useLayoutEffect(fitReply, [fitReply, text])
+  useLayoutEffect(() => {
+    const element = textarea.current
+    if (!element) return
+    // Ignore height changes caused by fitting. A hidden tab reports zero width before it reopens.
+    let width = element.offsetWidth
+    const observer = new ResizeObserver(() => {
+      const next = element.offsetWidth
+      if (next === width) return
+      width = next
+      fitReply()
+    })
+    observer.observe(element, { box: 'border-box' })
+    return () => observer.disconnect()
+  }, [fitReply])
 
   const submit = useCallback(() => {
     if (!canSend) return
