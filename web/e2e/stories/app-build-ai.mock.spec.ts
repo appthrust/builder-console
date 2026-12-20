@@ -7,6 +7,24 @@ const KICKOFF_REPLY = textJa.questions.kickoffReply
 // Build Session replaces the former AI-dialog/wizard story. Mock lifecycle is
 // advanced only after each asynchronous write has been acknowledged.
 test.describe('AI build session @app-build-ai', () => {
+  test('an overlong AI opening retains its last characters until corrected @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/new')
+    const input = page.getByLabel('やりたいことを書く', { exact: true })
+    const build = page.getByRole('button', { name: 'AI と作る', exact: true })
+    const limit = '字'.repeat(7998) + '\n𠮷'
+    await input.fill(limit + '末尾')
+    await expect(input).toHaveValue(limit + '末尾')
+    await expect(input).toHaveAccessibleDescription(/あと 2 字/)
+    await expect(build).toBeDisabled()
+    await input.press('Backspace')
+    await expect(input).toHaveAccessibleDescription(/あと 1 字/)
+    await expect(build).toBeDisabled()
+    await input.press('Backspace')
+    await expect(input).toHaveValue(limit)
+    await expect(build).toBeEnabled()
+  })
+
   test('same-name drafts identify the department on resume and discard across tabs @mock @story', async ({ page, mock, context }) => {
     await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
     const title = '月次集計'

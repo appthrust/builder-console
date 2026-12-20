@@ -30,7 +30,7 @@ import { useShell } from '../../shell/use-shell'
 import { Button, Card, CardBody, focusHeading, LinkButton, LoadFailed, Notice, PageHeader, Stepper, useDocumentTitle, useUnsavedChangesGuard } from '../../ui'
 import { checkNameAvailability, suggestFreeUrlName, type AvailabilityRequest, type NameAvailability } from './availability'
 import { text } from './copy'
-import { effectiveShareGroupIds, ownerChoiceAllowed, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
+import { effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
 import { CandidateNotice, CreatingPanel, DraftUnknownNotice, FailureNotice, FieldFailureNotice, LaunchCancelledNotice, LifecycleNotice, StaleCatalogNotice, StorageNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
 import { cancelLaunch, choosableDrafts, chooseDraft, finishCancelled, LAUNCH_PAUSE_MS, launchOf, readLaunch, submitLaunch } from './launch'
 import { beginBuild, resolveBuildGroup } from '../build/entry'
@@ -586,7 +586,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
 
   const buildRequest = useRef<{ intent: string } | undefined>(undefined)
   const startBuild = async (intent: string) => {
-    if (startingBuild || !aiGroupId || !entryReady('ai') || !intent.trim()) return
+    if (startingBuild || !aiGroupId || !entryReady('ai') || intentOverflow(intent) > 0 || !intent.trim()) return
     buildRequest.current = { intent }
     setStartingBuild(true)
     setBuildError(undefined)

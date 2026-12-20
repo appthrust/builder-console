@@ -5,6 +5,7 @@ export const textEn: typeof textJa = {
   domainPending: 'The publishing domain is getting ready. You can start creating here as soon as it is ready.',
   openPlatform: 'Open platform settings',
   aiGroup: (name: string) => `Group for apps created with AI: ${name}`,
+  intentOverflow: (limit: number, excess: number) => `Remove ${excess} ${excess === 1 ? 'character' : 'characters'} to fit the ${limit}-character limit.`,
   sharePreview: 'Who can see this',
   creatingHint: 'Please wait; your app will open when it is ready.',
   abandon: 'Cancel',

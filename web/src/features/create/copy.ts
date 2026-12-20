@@ -8,6 +8,7 @@ export const textJa = {
   domainPending: '公開用のドメインは準備中です。準備ができると、この画面で作成を始められます。',
   openPlatform: '基盤の設定を開く',
   aiGroup: (name: string) => `AI で作るアプリの所属：${name}`,
+  intentOverflow: (limit: number, excess: number) => `${limit} 字以内にするには、あと ${excess} 字削ってください。`,
   sharePreview: 'この設定で見える人',
   creatingHint: '終わるとアプリの画面に移ります。このままお待ちください。',
   abandon: 'やめる',

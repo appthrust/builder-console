@@ -17,6 +17,14 @@ import { businessTemplateById } from './templates'
 
 export const INTENT_MAX = 8000
 
+/** The browser's maxlength counts UTF-16 units and silently clips pasted text. */
+export function intentOverflow(intent: string): number {
+  if (intent.length <= INTENT_MAX) return 0
+  let length = 0
+  for (const _ of intent) length++
+  return Math.max(0, length - INTENT_MAX)
+}
+
 export interface CreateValues {
   /** Step 0 choice; the image entry is chosen from 詳しい人向け. */
   entry: Exclude<CreateEntry, 'ai'> | undefined

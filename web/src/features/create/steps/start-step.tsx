@@ -10,7 +10,7 @@ import { DEFAULT_TEMPLATE_ID, templateUsableFor, type CreateEntry } from '../../
 import { Button, Disclosure, Field, HrefLink, LinkButton, LoadFailed, Notice, Select, Skeleton, TextArea, TextInput } from '../../../ui'
 import { text } from '../copy'
 import { paths } from '../../../routes/paths'
-import { firstError, INTENT_MAX, startSchema, type CreateFormApi } from '../form'
+import { firstError, INTENT_MAX, intentOverflow, startSchema, type CreateFormApi } from '../form'
 import { joinBusinessTemplates, type BusinessTemplate } from '../templates'
 
 export type EntryBlocks = Record<CreateEntry, string | undefined>
@@ -50,6 +50,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
   onUseImage: () => void
 }) {
   const values = useStore(form.store, (state) => state.values)
+  const excess = intentOverflow(values.intent)
   const [framework, setFramework] = useState(DEFAULT_TEMPLATE_ID)
   const ready = (entry: CreateEntry) => !disabled && !loading && !catalogFailed && !stale && !blocked[entry]
   const templates = joinBusinessTemplates(catalog)
@@ -77,13 +78,14 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
       <div className="space-y-3">
         <form.Field name="intent">
           {(field) => (
-            <Field id="create-start-intent" label={copy.create.start.intent}>
-              <TextArea id="create-start-intent" value={field.state.value} onChange={(event) => field.handleChange(event.target.value)} maxLength={INTENT_MAX} rows={3} placeholder={copy.create.intent.placeholder} />
+            <Field id="create-start-intent" label={copy.create.start.intent}
+              error={excess > 0 ? <span role="status">{text.intentOverflow(INTENT_MAX, excess)}</span> : undefined}>
+              <TextArea id="create-start-intent" value={field.state.value} onChange={(event) => field.handleChange(event.target.value)} invalid={excess > 0} rows={3} placeholder={copy.create.intent.placeholder} />
             </Field>
           )}
         </form.Field>
         {aiGroupHint && aiGroupName ? <p id={aiGroupHint} className="break-words text-sm text-stone-600">{text.aiGroup(aiGroupName)}</p> : null}
-        {showAi ? <Button aria-describedby={aiGroupHint} onClick={onBuild} tone="primary" loading={startingBuild} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai') || !values.intent.trim()} icon={<Sparkles className="size-4" />}>{copy.create.start.build}</Button> : null}
+        {showAi ? <Button aria-describedby={aiGroupHint} onClick={onBuild} tone="primary" loading={startingBuild} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai') || excess > 0 || !values.intent.trim()} icon={<Sparkles className="size-4" />}>{copy.create.start.build}</Button> : null}
         {/* The destination and group notices stand once, above, not again under this button. */}
         {showAi && (policyExplanation || (blocked.ai && !shownOnce(blocked.ai))) && !loading ? <p className="text-sm text-stone-500">{policyExplanation ?? blocked.ai}</p> : null}
       </div>
