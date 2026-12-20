@@ -7,6 +7,26 @@ const KICKOFF_REPLY = textJa.questions.kickoffReply
 // Build Session replaces the former AI-dialog/wizard story. Mock lifecycle is
 // advanced only after each asynchronous write has been acknowledged.
 test.describe('AI build session @app-build-ai', () => {
+  test('editing a failed AI opening retires the old retry and sends only the new request @mock @story', async ({ page }) => {
+    await page.goto('/new')
+    const input = page.getByLabel('やりたいことを書く', { exact: true })
+    const build = page.getByRole('button', { name: 'AI と作る', exact: true })
+    const retry = page.getByRole('button', { name: 'もう一度試す', exact: true })
+    await input.fill('営業部の備品貸出')
+    await page.route('**/config', route => route.fulfill({ json: { unexpected: true } }), { times: 1 })
+    await build.click()
+    await expect(retry).toBeVisible()
+    await input.fill('   ')
+    await expect(retry).toHaveCount(0)
+    await expect(build).toBeDisabled()
+    const intent = '新しい依頼：勤怠集計'
+    await input.fill(intent)
+    await expect(retry).toHaveCount(0)
+    const write = await captureWrite(page, 'POST', `/api/v1/projects/${seed.projectId}/application-drafts`, () => build.click())
+    expect(write.body).toMatchObject({ intent })
+    await expect(page.getByRole('log', { name: 'AI との会話' })).toContainText(intent)
+  })
+
   test('an overlong AI opening retains its last characters until corrected @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/new')

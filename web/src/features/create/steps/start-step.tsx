@@ -15,7 +15,7 @@ import { joinBusinessTemplates, type BusinessTemplate } from '../templates'
 
 export type EntryBlocks = Record<CreateEntry, string | undefined>
 
-export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, aiGroupName, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
+export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, aiGroupName, onIntentChange, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
   aiGroupName?: string
   form: CreateFormApi
   disabled: boolean
@@ -42,6 +42,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
   codexAvailable: boolean
   codexUnavailableReason?: CreationTools['codexUnavailableReason']
   codexPolicy?: string
+  onIntentChange: () => void
   onBuild: () => void
   onCustomize: (template: BusinessTemplate) => void
   startingBuild: boolean
@@ -82,7 +83,18 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
           {(field) => (
             <Field id="create-start-intent" label={copy.create.start.intent}
               error={excess > 0 ? <span role="status">{text.intentOverflow(INTENT_MAX, excess)}</span> : undefined}>
-              <TextArea id="create-start-intent" value={field.state.value} onChange={(event) => field.handleChange(event.target.value)} invalid={excess > 0} rows={3} placeholder={copy.create.intent.placeholder} />
+              <TextArea
+                id="create-start-intent"
+                value={field.state.value}
+                readOnly={startingBuild}
+                onChange={(event) => {
+                  onIntentChange()
+                  field.handleChange(event.target.value)
+                }}
+                invalid={excess > 0}
+                rows={3}
+                placeholder={copy.create.intent.placeholder}
+              />
             </Field>
           )}
         </form.Field>

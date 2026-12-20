@@ -199,7 +199,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const [cancellingLaunch, setCancellingLaunch] = useState(false)
   const [launchCancelled, setLaunchCancelled] = useState(() => cancelledBeforeReopen)
   useEffect(() => { cancelledBeforeReopen = false }, [])
-  const [buildError, setBuildError] = useState<{ error: unknown }>()
+  const [buildError, setBuildError] = useState<{ error: unknown; intent: string; groupId: string }>()
   const [completed, setCompleted] = useState(false)
   const completedRef = useRef(false)
   const [showDetailsErrors, setShowDetailsErrors] = useState(false)
@@ -671,10 +671,8 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     await navigate({ href: paths.app(app.path) })
   }
 
-  const buildRequest = useRef<{ intent: string } | undefined>(undefined)
   const startBuild = async (intent: string) => {
     if (startingBuild || !aiGroupId || !entryReady('ai') || intentOverflow(intent) > 0 || !intent.trim()) return
-    buildRequest.current = { intent }
     setStartingBuild(true)
     setBuildError(undefined)
     try {
@@ -685,15 +683,17 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       setCompleted(true)
       await navigate({ href: paths.build(session.id) })
     } catch (error) {
-      setBuildError({ error })
+      setBuildError({ error, intent, groupId: aiGroupId })
     } finally {
       setStartingBuild(false)
     }
   }
   // The start's failure is shown under the whole form; bring it into view where the action was pressed.
   useEffect(() => {
-    if (buildError) document.getElementById('build-start-failure')?.scrollIntoView?.({ block: 'nearest' })
-  }, [buildError])
+    if (!buildError) return
+    if (buildError.groupId !== aiGroupId) setBuildError(undefined)
+    else document.getElementById('build-start-failure')?.scrollIntoView?.({ block: 'nearest' })
+  }, [buildError, aiGroupId])
   const autoStarted = useRef(false)
   useEffect(() => {
     if (!search.intent?.trim() || autoStarted.current || !entryReady('ai')) return
@@ -957,6 +957,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 codexUnavailableReason={tools.data?.codexUnavailableReason}
                 codexPolicy={tools.data?.codexPolicy}
                 aiGroupName={memberGroups.find(group => group.id === aiGroupId)?.name}
+                onIntentChange={() => setBuildError(undefined)}
                 onBuild={() => void startBuild(values.intent)}
                 onCustomize={(template) => void startBuild(template.seed)}
                 startingBuild={startingBuild}
@@ -1073,7 +1074,11 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
           </form>
         </CardBody>
       </Card>
-      {buildError ? <div id="build-start-failure" className="mt-4"><BuildStartFailure error={buildError.error} busy={startingBuild} onRetry={() => { const request = buildRequest.current; if (request) void startBuild(request.intent) }} /></div> : null}
+      {step === 0 && buildError && buildError.groupId === aiGroupId ? (
+        <div id="build-start-failure" className="mt-4">
+          <BuildStartFailure error={buildError.error} busy={startingBuild} onRetry={() => void startBuild(buildError.intent)} />
+        </div>
+      ) : null}
     </div>
   )
 }
