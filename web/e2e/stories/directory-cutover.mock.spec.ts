@@ -1,6 +1,44 @@
 import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 test.describe('Directory cutover @directory', () => {
+  test('directory status failure keeps department navigation without promoting deploying apps @mock @story', async ({ page }) => {
+    const stacks = `**/api/v1/projects/${seed.projectId}/application-stacks`
+    await page.route(stacks, route => route.fulfill({ json: { unexpected: true } }))
+    const main = page.getByRole('main')
+    await page.goto('/company')
+    await expect(main.getByRole('link', { name: '営業本部', exact: true })).toBeVisible()
+    await expect(main.getByText(/^アプリ \d+$/)).toHaveCount(0)
+    await expect(main.getByText('まだアプリがありません。')).toHaveCount(0)
+    await expect(main.getByText('引っ越し見積')).toHaveCount(0)
+    await main.getByRole('link', { name: '営業企画部' }).click()
+    await expect(main.getByRole('button', { name: '再読み込み' })).toBeVisible()
+    await expect(main.getByText('引っ越し見積')).toHaveCount(0)
+    await page.goBack()
+    await expect(main.getByRole('heading', { name: '営業本部', exact: true })).toBeVisible()
+    await expect(main.getByRole('button', { name: '再読み込み' })).toBeVisible()
+    await page.unroute(stacks)
+    await main.getByRole('button', { name: '再読み込み' }).click()
+    await expect(main.getByText('アプリ 3', { exact: true })).toBeVisible()
+    await expect(main.getByText('日報', { exact: true })).toBeVisible()
+    await expect(main.getByText('引っ越し見積')).toHaveCount(0)
+  })
+
+  test('a directory fallback profile with no status snapshot shows neither a count nor an empty claim @mock @story', async ({ page }) => {
+    await page.route('**/api/console/me', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), directoryPublicURL: '' } })
+    })
+    const stacks = `**/api/v1/projects/${seed.projectId}/application-stacks`
+    await page.route(stacks, route => route.fulfill({ json: { unexpected: true } }))
+    await page.goto(`/-/people/${seed.me.id}`)
+    const main = page.getByRole('main')
+    await expect(main.getByRole('heading', { name: '作ったアプリ', exact: true })).toBeVisible()
+    await expect(main.getByText('まだアプリはありません。')).toHaveCount(0)
+    await page.unroute(stacks)
+    await main.getByRole('button', { name: '再読み込み' }).click()
+    await expect(main.getByText('見積作成', { exact: true })).toBeVisible()
+  })
+
   for (const scope of ['all', 'directory']) {
     test(`department app totals wait for a successful ${scope} refresh @mock @story`, async ({ page, mock }) => {
       await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })

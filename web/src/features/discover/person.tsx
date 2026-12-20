@@ -5,7 +5,7 @@ import type { PersonProfile } from '../../model/contracts/console'
 import { isOneOf } from '../../model/contracts/build'
 import { directoryAppsQuery } from '../../api/queries/console'
 import { copy } from '../../copy'
-import { isFinished, storeOrder } from '../../model/directory'
+import { directoryCandidates, isFinished, storeOrder } from '../../model/directory'
 import { paths } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
 import { Avatar, EmptyState, HrefLink, LoadFailed, PageHeader, Section, Skeleton, useDocumentTitle } from '../../ui'
@@ -27,7 +27,8 @@ export function PersonPage({ profile }: { profile: PersonProfile }) {
   const apps = useQuery(directoryAppsQuery({ ownerId: person.id }))
   const lookup = useAppViews(me.projectId)
   const loading = apps.isPending || lookup.loading
-  const finished = storeOrder((apps.data ?? []).filter((entry) => isFinished(lookup.viewFor(entry))))
+  const complete = apps.isSuccess && !lookup.failed && !lookup.stale
+  const finished = storeOrder(directoryCandidates(apps.data, lookup).filter((entry) => isFinished(lookup.viewFor(entry))))
   const ordered = memberships
     .filter((membership) => membership.inheritedFrom === null)
     .sort((a, b) =>
@@ -57,7 +58,7 @@ export function PersonPage({ profile }: { profile: PersonProfile }) {
         ) : null}
       </PageHeader>
 
-      <Section title={apps.isLoadingError ? text.person.appsLoading : loading ? <span aria-label={copy.common.loading}><Skeleton className="h-5 w-48" /></span> : text.person.apps(finished.length)}>
+      <Section title={loading ? <span aria-label={copy.common.loading}><Skeleton className="h-5 w-48" /></span> : complete ? text.person.apps(finished.length) : text.person.appsLoading}>
         <div className="space-y-4">
           <StatusLoadNotice lookup={lookup} />
           {apps.isRefetchError ? <StaleNotice updatedAt={apps.dataUpdatedAt} refetching={apps.isFetching} onRetry={() => void apps.refetch()} /> : null}
@@ -66,7 +67,7 @@ export function PersonPage({ profile }: { profile: PersonProfile }) {
           ) : loading ? (
             <AppStoreGridSkeleton />
           ) : finished.length === 0 ? (
-            <EmptyState icon={<AppWindow aria-hidden />} title={text.person.noApps} />
+            complete ? <EmptyState icon={<AppWindow aria-hidden />} title={text.person.noApps} /> : null
           ) : (
             <AppStoreGrid entries={finished} lookup={lookup} />
           )}

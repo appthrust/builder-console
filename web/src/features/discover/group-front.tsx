@@ -4,7 +4,7 @@ import type { Group } from '../../model/contracts/console'
 import { isOneOf } from '../../model/contracts/build'
 import { directoryAppsQuery, membersQuery } from '../../api/queries/console'
 import { copy, relativeTime } from '../../copy'
-import { isFinished, makersOf, storeOrder, storeScore, type Maker } from '../../model/directory'
+import { directoryCandidates, isFinished, makersOf, storeOrder, storeScore, type Maker } from '../../model/directory'
 import { paths } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
 import { Avatar, Disclosure, EmptyState, HrefLink, LoadFailed, Markdown, PersonLink, Section, Skeleton } from '../../ui'
@@ -23,7 +23,7 @@ export function GroupFront({ group, subgroups }: { group: Group; subgroups: Grou
   const apps = useQuery(directoryAppsQuery({ groupId: group.id }))
   const lookup = useAppViews(me.projectId)
   const contacts = members.data?.filter((member) => member.inheritedFrom == null && isOneOf(member.role, 'manager')) ?? []
-  const finished = storeOrder((apps.data ?? []).filter((entry) => isFinished(lookup.viewFor(entry))))
+  const finished = storeOrder(directoryCandidates(apps.data, lookup).filter((entry) => isFinished(lookup.viewFor(entry))))
   const introduced = finished.filter((entry) => storeScore(entry) > 0)
   const trial = finished.filter((entry) => storeScore(entry) === 0)
   const makers = makersOf(finished)

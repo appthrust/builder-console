@@ -4,7 +4,7 @@ import { directoryLinks } from '../../api/console'
 import { pathPrefixes, type Group } from '../../model/contracts/console'
 import { type Membership } from '../../model/contracts/console'
 import { appsQuery, directoryAppsQuery, membersQuery } from '../../api/queries/console'
-import { isFinished, storeOrder } from '../../model/directory'
+import { directoryCandidates, isFinished, storeOrder } from '../../model/directory'
 import { AppStoreGrid } from './app-store-card'
 import { copy } from '../../copy'
 import { paths, type GroupTab } from '../../routes/paths'
@@ -96,7 +96,7 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
   // The front page includes requestable apps. Keep their directory cards separate
   // from the full records the caller may open, including during permission changes.
   const listed = new Set(apps.data?.map((app) => app.id))
-  const requestable = storeOrder((directory.data ?? []).filter((entry) =>
+  const requestable = storeOrder(directoryCandidates(directory.data, lookup).filter((entry) =>
     !entry.canOpen && !listed.has(entry.id) && isFinished(lookup.viewFor(entry))))
   // Both the accessible rows and the finished requestable apps contribute to totals.
   const complete = apps.isSuccess && directory.isSuccess && !lookup.loading && !lookup.failed && !lookup.stale

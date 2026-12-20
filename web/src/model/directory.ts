@@ -2,6 +2,12 @@ import { copy } from '../copy'
 import { isUnknownPerson, type DirectoryEntry, type Group, type Person, type PersonRef } from './contracts/console'
 import type { AppView } from './app'
 
+// A failed first status read makes every view look unknown, including apps
+// still deploying. Only classify entries when a status snapshot exists.
+export function directoryCandidates(entries: DirectoryEntry[] | undefined, status: { failed: boolean; loading: boolean }): DirectoryEntry[] {
+  return status.failed || status.loading ? [] : entries ?? []
+}
+
 /** Directory candidates reuse the existing view's draft and initial-publication gates. */
 export function isFinished(view: AppView): boolean {
   return !view.draft && !view.unreadableBuild && view.build === undefined && view.status !== 'deploying'

@@ -7,7 +7,7 @@ import { type DirectoryEntry } from '../../model/contracts/console'
 import { type Group } from '../../model/contracts/console'
 import { directoryAppsQuery } from '../../api/queries/console'
 import { copy } from '../../copy'
-import { groupDirectory, isFinished, storeOrder, type DirectoryGroupCard } from '../../model/directory'
+import { directoryCandidates, groupDirectory, isFinished, storeOrder, type DirectoryGroupCard } from '../../model/directory'
 import { paths } from '../../routes/paths'
 import { useShell } from '../../shell/use-shell'
 import { AppIcon, Card, CardBody, EmptyState, HrefLink, LinkButton, LoadFailed, PageHeader, useDocumentTitle } from '../../ui'
@@ -28,6 +28,8 @@ export function DirectoryPage({ q }: { q: string }) {
   const entries = useQuery(directoryAppsQuery())
   const lookup = useAppViews(me.projectId)
   const ready = entries.data !== undefined && !lookup.loading && groups.length > 0
+  const candidates = directoryCandidates(entries.data, lookup)
+  const stale = entries.isRefetchError || lookup.stale || lookup.failed
 
   return (
     <div className="space-y-6">
@@ -48,15 +50,16 @@ export function DirectoryPage({ q }: { q: string }) {
           action={me.directoryPublicURL ? <LinkButton href={directoryLinks.groups(me.directoryPublicURL)} external>{copy.nav.people}</LinkButton> : undefined}
         />
       ) : q ? (
-        <DirectorySearchResults entries={entries.data} q={q} lookup={lookup} stale={entries.isRefetchError || lookup.stale || lookup.failed} />
+        <DirectorySearchResults entries={candidates} q={q} lookup={lookup} stale={stale} />
       ) : (
-        <DirectoryGroups groups={groups} entries={entries.data} lookup={lookup} personId={me.person.id} />
+        <DirectoryGroups groups={groups} entries={candidates} lookup={lookup} personId={me.person.id} stale={stale} />
       )}
     </div>
   )
 }
 
-function DirectoryGroups({ groups, entries, lookup, personId }: {
+function DirectoryGroups({ groups, entries, lookup, personId, stale }: {
+  stale: boolean
   groups: Group[]
   entries: DirectoryEntry[]
   lookup: AppViews
@@ -69,20 +72,20 @@ function DirectoryGroups({ groups, entries, lookup, personId }: {
 
   return (
     <div className="space-y-6">
-      {cards.every((card) => card.appCount === 0) ? <EmptyState title={copy.directory.empty} /> : null}
+      {!stale && cards.every((card) => card.appCount === 0) ? <EmptyState title={copy.directory.empty} /> : null}
       <ul className="grid gap-4 md:grid-cols-2">
         {cards.map((card) => {
           const myDrafts = ownedUnfinished.filter((entry) =>
             entry.group !== undefined && (entry.group.path === card.group.path || entry.group.path.startsWith(`${card.group.path}/`))
           ).length
-          return <li key={card.group.id} className="min-w-0"><GroupCard card={{ ...card, myDrafts }} /></li>
+          return <li key={card.group.id} className="min-w-0"><GroupCard card={{ ...card, myDrafts }} stale={stale} /></li>
         })}
       </ul>
     </div>
   )
 }
 
-function GroupCard({ card }: { card: DirectoryGroupCard }) {
+function GroupCard({ card, stale }: { card: DirectoryGroupCard; stale: boolean }) {
   return (
     <Card className="h-full">
       <CardBody className="space-y-3">
@@ -92,7 +95,7 @@ function GroupCard({ card }: { card: DirectoryGroupCard }) {
               {card.group.name}
             </HrefLink>
           </h2>
-          <span className="shrink-0 text-xs text-stone-500">{copy.directory.count(card.appCount)}</span>
+          {!stale ? <span className="shrink-0 text-xs text-stone-500">{copy.directory.count(card.appCount)}</span> : null}
         </div>
         {card.children.length > 0 ? (
           <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-stone-600">
