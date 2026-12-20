@@ -1,6 +1,7 @@
 import { expect, freeUrlNameChecks, seed, test, withExpectedFailures } from '../support/fixtures'
 import {
   continueToShare,
+  fillAppDetails,
   openCreateWizard,
   pickBusinessTemplate,
   pickShareScope,
@@ -9,6 +10,40 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('reverse keyboard navigation keeps details and sharing controls below the header @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await openCreateWizard(page)
+    const backTo = async (id: string) => {
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press('Shift+Tab')
+        const current = await page.evaluate(() => {
+          const target = document.activeElement!
+          const rect = target.getBoundingClientRect()
+          return {
+            id: target.id,
+            visible: rect.top >= document.querySelector('header')!.getBoundingClientRect().bottom && rect.bottom <= innerHeight,
+          }
+        })
+        expect(current.visible, current.id).toBe(true)
+        if (current.id === id) return
+      }
+      throw new Error(`Keyboard did not reach ${id}`)
+    }
+    await withExpectedFailures([freeUrlNameChecks(5)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await fillAppDetails(page, { displayName: 'QA Stock', description: '備品', tags: ['経費', '総務'] })
+      await page.getByRole('button', { name: '変える', exact: true }).click()
+      await page.getByRole('textbox', { name: 'URL になる名前' }).fill('qa-stock-161')
+      const next = page.getByRole('button', { name: '次へ', exact: true })
+      await next.focus()
+      await backTo('create-name')
+      await next.click()
+      await expect(page.getByTestId('share-preview')).toBeVisible()
+    })
+    await page.locator('#share-public').focus()
+    await backTo('share-group')
+  })
+
   test('restored share and confirm links recheck a taken URL before allowing creation @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     await withExpectedFailures([

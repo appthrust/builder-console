@@ -894,7 +894,18 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
 
       <Card className="mt-6">
         <CardBody className="px-5 py-6 sm:px-8 sm:py-8">
-          <form ref={formRef} onSubmit={onSubmit} noValidate aria-labelledby="create-step-title">
+          <form
+            ref={formRef}
+            onSubmit={onSubmit}
+            noValidate
+            aria-labelledby="create-step-title"
+            className="[&_:is(input,button,textarea)]:scroll-mt-20"
+            onFocus={({ currentTarget, target }) => {
+              if (currentTarget.contains(target) && target.matches(':is(input,button,textarea):focus-visible')) {
+                target.scrollIntoView({ block: 'nearest' })
+              }
+            }}
+          >
             <h2 id="create-step-title" tabIndex={-1} className="mb-6 text-lg font-semibold text-stone-900 focus:outline-none">
               {stepTitle}
             </h2>
