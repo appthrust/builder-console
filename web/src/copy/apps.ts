@@ -165,6 +165,7 @@ export const apps = {
       unavailable: 'いまはコンテナイメージから作れません。',
       framework: 'フレームワークを選ぶ',
       useTemplate: '空のアプリを選ぶ',
+      templateSelected: '空のアプリを選択中',
       templateHint: '既定は Next.js + PostgreSQL です。',
     },
     details: {

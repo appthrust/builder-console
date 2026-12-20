@@ -51,11 +51,13 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
 }) {
   const values = useStore(form.store, (state) => state.values)
   const excess = intentOverflow(values.intent)
-  const [framework, setFramework] = useState(DEFAULT_TEMPLATE_ID)
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>()
   const ready = (entry: CreateEntry) => !disabled && !loading && !catalogFailed && !stale && !blocked[entry]
   const templates = joinBusinessTemplates(catalog)
   // An omitted category is a framework template (canonical rule); an unknown one is neither.
   const frameworks = catalog.filter((item) => (item.category === undefined || isOneOf(item.category, 'framework')) && item.sourceKinds.some((kind) => isOneOf(kind, 'github-template')))
+  const selectedFramework = values.entry === 'template' ? frameworks.find(item => item.id === values.templateId) : undefined
+  const framework = selectedFramework?.id ?? DEFAULT_TEMPLATE_ID
   const setupAction = setupLink ? <LinkButton to="/-/admin/platform" size="sm" icon={<Settings className="size-4" />}>{text.openPlatform}</LinkButton> : undefined
   // Notices shown once (the destination above this step, the group above the wizard) are not repeated per entry.
   const shownOnce = (reason: string) => reason === destinationNotice || reason === groupNotice
@@ -137,14 +139,20 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
         <ArrowRight aria-hidden className="ml-auto size-4 shrink-0" />
       </button>
 
-      <Disclosure title={copy.create.advanced.toggle} defaultOpen={values.entry === 'image'}>
+      <Disclosure
+        title={copy.create.advanced.toggle}
+        open={advancedOpen ?? (values.entry === 'image' || Boolean(selectedFramework))}
+        onOpenChange={setAdvancedOpen}
+      >
         <div className="space-y-6">
           <div className="space-y-3">
             <h3 className="text-sm font-semibold">{copy.create.start.template.title}</h3>
             <Field id="create-framework" label={copy.create.advanced.framework} hint={copy.create.advanced.templateHint}>
-              <Select id="create-framework" value={framework} onChange={setFramework} options={frameworks.map((item) => ({ value: item.id, label: item.displayName, disabled: !templateUsableFor(item, 'github-template') }))} disabled={!ready('template')} />
+              <Select id="create-framework" value={selectedFramework?.id} placeholder={copy.create.advanced.framework} onChange={onTemplate} options={frameworks.map((item) => ({ value: item.id, label: item.displayName, disabled: !templateUsableFor(item, 'github-template') }))} disabled={!ready('template')} />
             </Field>
-            <Button onClick={() => onTemplate(framework)} disabled={!ready('template') || !frameworks.some((item) => item.id === framework && templateUsableFor(item, 'github-template'))}>{copy.create.advanced.useTemplate}</Button>
+            <Button aria-pressed={Boolean(selectedFramework)} onClick={() => onTemplate(framework)} disabled={!ready('template') || !frameworks.some((item) => item.id === framework && templateUsableFor(item, 'github-template'))}>
+              {selectedFramework ? copy.create.advanced.templateSelected : copy.create.advanced.useTemplate}
+            </Button>
           </div>
           <div className="space-y-4 border-t border-stone-100 pt-5">
             <h3 className="text-sm font-semibold">{text.fromImage}</h3>

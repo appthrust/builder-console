@@ -152,6 +152,7 @@ export const appsEn: typeof apps = {
       unavailable: 'Creating an app from a container image is unavailable right now.',
       framework: 'Choose a framework',
       useTemplate: 'Choose a blank app',
+      templateSelected: 'Blank app selected',
       templateHint: 'The default is Next.js + PostgreSQL.',
     },
     details: {

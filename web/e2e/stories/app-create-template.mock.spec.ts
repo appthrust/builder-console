@@ -9,6 +9,36 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('blank app framework follows the selection through Back, reload and confirmation @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: '詳しい人向け' }).click()
+    const framework = page.getByRole('combobox', { name: 'フレームワークを選ぶ' })
+    const next = page.getByRole('button', { name: '次へ', exact: true })
+    await framework.click()
+    await page.getByRole('option', { name: 'Next.js + PostgreSQL' }).click()
+    await expect(page.getByTestId('template-biz-inventory-postgres')).toHaveAttribute('aria-pressed', 'false')
+    await framework.click()
+    await page.getByRole('option', { name: 'FastAPI + PostgreSQL' }).click()
+    await expect(page.getByRole('button', { name: '空のアプリを選択中' })).toHaveAttribute('aria-pressed', 'true')
+    await withExpectedFailures([freeUrlNameChecks(5)], async () => {
+      await next.click()
+      const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+      await name.fill('QA Framework')
+      await page.getByRole('button', { name: '戻る', exact: true }).click()
+      await expect(framework).toHaveText('FastAPI + PostgreSQL')
+      await page.reload()
+      await expect(framework).toHaveText('FastAPI + PostgreSQL')
+      await framework.click()
+      await page.getByRole('option', { name: 'Remix + PostgreSQL' }).click()
+      await next.click()
+      await expect(name).toHaveValue('QA Framework')
+      await continueToShare(page)
+    })
+    await next.click()
+    await expect(page.getByText('Remix + PostgreSQL', { exact: true })).toBeVisible()
+  })
+
   test('mobile confirmation shows the submitted name and empty description without overflow @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await openCreateWizard(page)
