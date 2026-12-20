@@ -16,6 +16,38 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('cancelling resume keeps the edited comment request and confirming returns to the existing conversation', async ({ page }) => {
+    const path = appPath(maintained)
+    await page.goto(path)
+    await page.getByTestId('improve-with-ai').click()
+    const input = page.getByRole('textbox', { name: 'どこを直しますか？' })
+    await input.fill('見積の発行日を表示したい')
+    await page.getByRole('button', { name: '相談をはじめる' }).click()
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+    const session = page.url()
+    await page.goto(path)
+    const writes: string[] = []
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith(drafts)) writes.push(request.url())
+    })
+    await page.getByRole('button', { name: 'これを AIで直す', exact: true }).first().click()
+    const resume = page.getByRole('button', { name: '続きから直す' })
+    await expect(resume).toBeVisible()
+    const edited = '別の依頼：発行日の並び替え'
+    await input.fill(edited)
+    await resume.click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(page).toHaveURL(path)
+    await expect(input).toBeFocused()
+    await expect(input).toHaveValue(edited)
+    await resume.click()
+    await page.getByRole('button', { name: '保存せずに移動' }).click()
+    await expect(page).toHaveURL(session)
+    await expect(page.getByRole('log')).toContainText('見積の発行日を表示したい')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(writes).toEqual([])
+  })
+
   test('Back protects edited improvement requests and only discards on confirmed navigation', async ({ page }) => {
     const path = appPath(maintained)
     await page.goto(`${path}/-/settings`)

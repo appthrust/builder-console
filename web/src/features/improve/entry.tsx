@@ -168,7 +168,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
     >
       <form id={`${inputId}-form`} className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (ready && !unconfirmed) start.mutate(trimmed) }}>
         {resumable ? (
-          <Notice tone="warning" actions={<Button size="sm" onClick={() => { onOpenChange(false); void navigate({ href: paths.improve(resumable.id) }) }}>{text.drafts.resume}</Button>}>
+          <Notice tone="warning" actions={<Button size="sm" onClick={() => void navigate({ href: paths.improve(resumable.id) })}>{text.drafts.resume}</Button>}>
             {text.entry.openSession}
           </Notice>
         ) : null}
