@@ -97,8 +97,8 @@ test.describe('Directory cutover @directory', () => {
     const group = seed.groups.planning
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(`/${group.path}`)
-    const empty = page.getByText('まだアプリがありません。', { exact: true })
-    const zero = page.getByRole('heading', { name: 'この部署のアプリ（0 件）' })
+    const empty = page.getByText('掲載中のアプリはありません。準備中のアプリは「すべて」から確認できます。', { exact: true })
+    const zero = page.getByRole('heading', { name: '掲載中のアプリ（0 件）' })
     await expect(empty).toBeVisible()
     await expect(zero).toBeVisible()
     const match = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('group') === group.id && url.searchParams.get('scope') === 'directory'
@@ -111,6 +111,10 @@ test.describe('Directory cutover @directory', () => {
     await retry.click()
     await expect(empty).toBeVisible()
     await expect(zero).toBeVisible()
+    await expect(page.getByText('引っ越し見積', { exact: true })).toHaveCount(0)
+    await page.getByRole('link', { name: 'すべて →' }).click()
+    await expect(page.getByRole('main')).toContainText('引っ越し見積')
+    await expect(page.getByRole('main')).toContainText('準備中')
   })
 
   test('department trials stay expanded on Back and reload only for the same account @mock @story', async ({ page, mock }) => {

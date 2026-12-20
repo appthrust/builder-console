@@ -66,7 +66,7 @@ export function GroupFront({ group, subgroups }: { group: Group; subgroups: Grou
           ) : loadingApps ? (
             <AppStoreGridSkeleton />
           ) : finished.length === 0 ? (
-            complete ? <EmptyState title={copy.directory.empty} /> : null
+            complete ? <EmptyState title={copy.group.noFinishedApps} /> : null
           ) : (
             <>
               {introduced.length > 0 ? <AppStoreGrid entries={introduced} lookup={lookup} showGroup={false} /> : null}
