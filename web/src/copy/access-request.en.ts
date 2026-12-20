@@ -27,7 +27,7 @@ export const accessRequestCopyEn: typeof accessRequestCopyJa = {
   note: (app: string, url: string) => `I requested access to “${app}”. Please approve it in the console’s sharing dialog.\n${url}`,
   tooMany: 'Too many requests are pending; wait for an owner to approve them.',
   remaining: (count: number) => `${count} ${count === 1 ? 'character' : 'characters'} left`,
-  messageTooLong: 'Keep your message within 500 characters.',
+  messageTooLong: (count: number) => `Remove ${count} ${count === 1 ? 'character' : 'characters'} to fit the 500-character limit.`,
   unavailable: 'Cannot check right now',
   unavailableBody: 'Wait a moment and try again.',
   sentBody: 'Waiting for an owner’s approval. Once approved, you can open the app.',

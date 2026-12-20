@@ -54,7 +54,7 @@ export function RequestMessage({ message, length, onChange, pending }: {
       id="access-request-message"
       label={words.message}
       hint={remaining >= 0 ? <span className="block text-right">{words.remaining(remaining)}</span> : undefined}
-      error={remaining < 0 ? words.messageTooLong : undefined}
+      error={remaining < 0 ? <span role="status">{words.messageTooLong(-remaining)}</span> : undefined}
     >
       <TextArea ref={input} id="access-request-message" rows={3} value={message}
         onChange={(event) => onChange(event.target.value)} disabled={pending} invalid={remaining < 0} />

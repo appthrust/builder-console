@@ -28,7 +28,7 @@ export const accessRequestCopyJa = {
   note: (app: string, url: string) => `「${app}」へのアクセスをリクエストしました。console の共有ダイアログで承認してください。\n${url}`,
   tooMany: '承認待ちのリクエストが多すぎます。担当者の承認を待ってください。',
   remaining: (count: number) => `残り ${count} 字`,
-  messageTooLong: 'メッセージは 500 字以内で入力してください。',
+  messageTooLong: (count: number) => `500 字以内にするには、あと ${count} 字削ってください。`,
   unavailable: 'いま確認できません',
   unavailableBody: '時間をおいて、もう一度お試しください。',
   // 基盤（Platform）が扱うアプリ

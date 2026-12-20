@@ -2,6 +2,34 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+for (const platform of [false, true]) {
+  test(`request message overflow counts Unicode characters for ${platform ? 'Platform' : 'Console'} @mock @story`, async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    if (platform) {
+      await mock.console('application-iam', { appId: app.id, mode: 'platform' })
+      await page.context().addCookies([{ name: 'appthrust-language', value: 'en', url: new URL('/', test.info().project.use.baseURL).href }])
+    }
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/-/request-access/${app.slug}?reason=not_visible`)
+    const input = page.getByRole('textbox')
+    const send = page.getByRole('button', { name: platform ? 'Request access' : 'アクセスをリクエスト', exact: true })
+    const limit = '字'.repeat(498) + '\n𠮷'
+    await input.fill(limit + 'ab')
+    await expect(input).toHaveAccessibleDescription(platform ? /Remove 2 characters/ : /あと 2 字/)
+    await expect(send).toBeDisabled()
+    await input.press('Backspace')
+    await expect(input).toHaveAccessibleDescription(platform ? /Remove 1 character to/ : /あと 1 字/)
+    await expect(send).toBeDisabled()
+    await input.press('Backspace')
+    await expect(input).toHaveValue(limit)
+    await expect(input).toHaveAccessibleDescription(platform ? '0 characters left' : '残り 0 字')
+    await expect(send).toBeEnabled()
+    await send.press('Enter')
+    await expect(page.getByRole('heading', { name: platform ? 'Request sent' : 'リクエストを送りました' })).toBeFocused()
+  })
+}
+
 test('request retry follows a Platform lookup into the Console form @mock @story', async ({ page, mock }) => {
   await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
   const path = '**/api/v1/application-access-requests?*'
