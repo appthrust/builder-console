@@ -51,6 +51,7 @@ export function DetailsStep({
   onUrlNameSettled: () => void
 }) {
   const entry = useStore(form.store, (state) => state.values.entry)
+  const nameInput = useRef<HTMLInputElement>(null)
   return (
     <div className="space-y-6">
       {entry === 'existing' ? (
@@ -61,11 +62,14 @@ export function DetailsStep({
               connectionId={sourceConnectionId}
               selected={field.state.value}
               onSelect={(repository) => {
+                const previous = field.state.value?.fullName.split('/').at(-1)
+                const name = form.state.values.displayName
                 field.handleChange(repository)
-                if (repository && !form.state.values.displayName) {
-                  form.setFieldValue('displayName', repository.fullName.slice(repository.fullName.indexOf('/') + 1))
+                if (!name || name === previous) {
+                  form.setFieldValue('displayName', repository?.fullName.split('/').at(-1) ?? '')
                 }
                 syncUrlName(form)
+                if (repository) nameInput.current?.focus()
               }}
               error={firstError(field.state.meta.errors)}
             />
@@ -85,6 +89,7 @@ export function DetailsStep({
             <Field id="create-name" label={copy.create.details.name} hint={copy.create.details.nameHint} error={error} required>
               <TextInput
                 id="create-name"
+                ref={nameInput}
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={() => {

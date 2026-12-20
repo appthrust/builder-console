@@ -29,7 +29,9 @@ export function RepositoryPicker({
     return () => clearTimeout(timer)
   }, [term])
   const repositories = useGitHubRepositories(projectId, selected ? undefined : connectionId, query)
-  const allRows = repositories.data?.data ?? []
+  // A previous result can outlive both the debounce and the request for the new term.
+  const pending = term.trim() !== query.trim() || repositories.isPlaceholderData || repositories.isPending
+  const allRows = pending || repositories.isError ? [] : repositories.data?.data ?? []
   const rows = allRows.slice(0, PICKER_ROWS)
   const listId = useId()
 
@@ -57,7 +59,7 @@ export function RepositoryPicker({
               onChange={(event) => setTerm(event.target.value)}
               onKeyDown={(event) => {
                 // Enter picks the only match instead of moving on without a repository.
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
                 event.preventDefault()
                 if (rows.length === 1) onSelect({ fullName: rows[0]!.fullName, defaultBranch: rows[0]!.defaultBranch })
               }}
@@ -71,14 +73,14 @@ export function RepositoryPicker({
             />
           </div>
           <div className="mt-2" aria-live="polite">
-            {repositories.isError ? (
-              <LoadFailed onRetry={() => void repositories.refetch()} error={repositories.error} />
-            ) : repositories.isPending || (repositories.isFetching && rows.length === 0) ? (
+            {pending || (repositories.isFetching && rows.length === 0) ? (
               <div className="space-y-1.5" aria-label={copy.create.existing.loading}>
                 <Skeleton className="h-9" />
                 <Skeleton className="h-9" />
                 <Skeleton className="h-9" />
               </div>
+            ) : repositories.isError ? (
+              <LoadFailed onRetry={() => void repositories.refetch()} error={repositories.error} />
             ) : rows.length === 0 ? (
               <p className="text-sm text-stone-500">{copy.create.existing.empty}</p>
             ) : null}

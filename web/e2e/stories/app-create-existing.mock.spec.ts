@@ -10,6 +10,35 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('Enter never picks a previous search and switching repositories keeps only a custom name @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: /作ったコードから/ }).click()
+    const search = page.getByRole('searchbox', { name: '作ったものの置き場（GitHub）' })
+    const options = page.getByTestId('repository-options')
+    const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+    const change = page.getByRole('button', { name: '選び直す' })
+    await search.fill('sales-dashboard')
+    await expect(options.getByRole('button')).toHaveCount(1)
+    await search.fill('customer-book')
+    await search.press('Enter')
+    await expect(options).toContainText('acme/customer-book')
+    await search.press('Enter')
+    await expect(name).toHaveValue('customer-book')
+    await expect(name).toBeFocused()
+    await withExpectedFailures([freeUrlNameChecks(3)], async () => {
+      await change.click()
+      await search.fill('sales-dashboard')
+      await options.getByRole('button', { name: 'acme/sales-dashboard' }).click()
+      await expect(name).toHaveValue('sales-dashboard')
+      await name.fill('営業管理')
+      await change.click()
+      await search.fill('customer-book')
+      await options.getByRole('button', { name: 'acme/customer-book' }).click()
+      await expect(name).toHaveValue('営業管理')
+      await expect(page.getByTestId('url-name')).toHaveText('customer-book')
+    })
+  })
+
   test('adopts a seeded GitHub repository and opens its app with the saved details @mock @story', async ({ page, mock: _mock }) => {
     const repositoryName = 'acme/sales-dashboard'
     const displayName = '営業ダッシュボード'
