@@ -86,7 +86,9 @@ func buildHTTPHarness(t *testing.T) *buildHTTPFixture {
 				actions = []string{}
 			}
 			role := "Editor"
-			if f.bearer == buildBearer("admin") {
+			if f.scopedCreator {
+				role = "Viewer"
+			} else if f.bearer == buildBearer("admin") {
 				role = "Admin"
 			}
 			write(200, map[string]any{"projectId": "project", "member": true, "roles": []string{role}, "actions": actions})
@@ -96,7 +98,7 @@ func buildHTTPHarness(t *testing.T) *buildHTTPFixture {
 			require.Equal(t, "true", r.Header.Get("X-AppThrust-Require-Legacy"))
 			var input buildsession.DraftInput
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&input))
-			f.draft = buildsession.Draft{ID: "draft", ProjectID: "project", Kind: "creation", OwnerIdentity: buildsession.Owner{Issuer: "issuer", Subject: "editor"}, Title: input.Title, Intent: input.Intent, SpecMarkdown: "platform initial", ETag: `"draft-1"`}
+			f.draft = buildsession.Draft{ID: "draft", ProjectID: "project", DraftRoute: buildsession.DraftRoute{Kind: "creation"}, OwnerIdentity: buildsession.Owner{Issuer: "issuer", Subject: "editor"}, Title: input.Title, Intent: input.Intent, SpecMarkdown: "platform initial", ETag: `"draft-1"`}
 			if !f.missingETag {
 				w.Header().Set("ETag", f.draft.ETag)
 			}
@@ -404,9 +406,9 @@ func TestBuildResolveScopedImprovementRequiresCurrentPrivateDraft(t *testing.T) 
 	f.accessDenied = true // No generic workspace access.
 	f.api.links = nil
 	f.draft = buildsession.Draft{
-		ID: "draft", ProjectID: "project", ScopedAI: true, Kind: "improvement",
-		OwnerIdentity:  buildsession.Owner{Issuer: "issuer", Subject: "editor"},
-		CreatedStackID: "api", Intent: "private intent", // Valid Platform ID, reserved Console slug.
+		ID: "draft", ProjectID: "project", Intent: "private intent",
+		OwnerIdentity: buildsession.Owner{Issuer: "issuer", Subject: "editor"},
+		DraftRoute:    buildsession.DraftRoute{ScopedAI: true, Kind: "improvement", CreatedStackID: "api"}, // Valid Platform ID, reserved Console slug.
 	}
 	w := f.call(t, "GET", base, "", "", "", "BuildResolve", 200)
 	require.JSONEq(t, `{"engine":"platform-v1","draftId":"draft"}`, w.Body.String())
@@ -441,7 +443,7 @@ func TestBuildResolveScopedImprovementRequiresCurrentPrivateDraft(t *testing.T) 
 func TestBuildResolveCannotReclassifyLocalBindingAsScoped(t *testing.T) {
 	f := buildHTTPHarness(t)
 	const base = "/api/console/v1/build-sessions"
-	f.call(t, "POST", base, "create", "", `{"kind":"new-app","groupId":"group-builders","intent":"Private request","locale":"en"}`, "BuildSession", 202)
+	created := sessionBody(t, f.call(t, "POST", base, "create", "", `{"kind":"new-app","groupId":"group-builders","intent":"Private request","locale":"en"}`, "BuildSession", 202))
 	f.draft.Kind, f.draft.ScopedAI, f.draft.CreatedStackID = "improvement", true, "quotes"
 	f.directory.down.Store(true)
 	before := len(f.methods)
@@ -449,6 +451,13 @@ func TestBuildResolveCannotReclassifyLocalBindingAsScoped(t *testing.T) {
 	require.Len(t, f.methods, before, "an unresolved private binding must prevent even a Platform read")
 	f.directory.down.Store(false)
 	f.call(t, "GET", base+"/resolve?draftId=draft", "", "", "", "BuildError", 404)
+	f.draft.DraftRoute = buildsession.DraftRoute{PlanningOnly: true}
+	f.call(t, "GET", base+"/resolve?draftId=draft", "", "", "", "BuildError", 404)
+	f.call(t, "GET", base+"/"+created.ID, "", "", "", "BuildError", 404)
+	f.call(t, "POST", base+"/"+created.ID+"/advance", "advance", `"bs-1"`, `{}`, "BuildError", 403)
+	for _, method := range f.methods[before:] {
+		require.NotContains(t, method, "/dev-workspaces")
+	}
 }
 
 func TestBuildErrorsHaveBoundedRetryAfter(t *testing.T) {

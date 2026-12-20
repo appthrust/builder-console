@@ -30,6 +30,10 @@ export interface ApiGatewayDeps {
 export interface PlatformCallOptions {
   /** Reuse a caller-held key (resumable handoffs); otherwise the transport mints one per write. */
   idempotencyKey?: string
+  /** A conditional write: the exact `ETag` of the version the user saw, sent unchanged as `If-Match`. */
+  ifMatch?: string
+  /** Receives the answer's `ETag` (undefined when absent); only a read whose value is shown should keep it. */
+  onETag?: (etag: string | undefined) => void
   signal?: AbortSignal
 }
 
@@ -69,7 +73,9 @@ export function createApiGateway({ platformTransport, consoleTransport, reportFa
   return {
     async platform(contract, input, options = {}) {
       let status: number | undefined
-      const context: PlatformClientContext = { idempotencyKey: options.idempotencyKey, onResponseStatus: (value) => { status = value } }
+      const context: PlatformClientContext = {
+        idempotencyKey: options.idempotencyKey, ifMatch: options.ifMatch, onResponseETag: options.onETag, onResponseStatus: (value) => { status = value },
+      }
       // The router key is the operation; outputs are read as unknown and only the contract turns them into values.
       const call = (platformTransport as unknown as Record<string, PlatformCall>)[contract.operationId]!
       let output: unknown

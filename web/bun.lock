@@ -5,7 +5,7 @@
     "": {
       "name": "@appthrust/builder-console",
       "dependencies": {
-        "@appthrust/api-schema": "0.1.12",
+        "@appthrust/api-schema": "0.1.13",
         "@appthrust/app-launcher": "^0.1.5",
         "@appthrust/platform-dashboard-i18n": "^0.1.5",
         "@orpc/client": "^1.13.13",
@@ -39,7 +39,7 @@
     },
   },
   "packages": {
-    "@appthrust/api-schema": ["@appthrust/api-schema@0.1.12", "https://npm.pkg.github.com/download/@appthrust/api-schema/0.1.12/0a6edcec7de20d4f00b91fb78b9a1229dd269048", { "dependencies": { "@orpc/contract": "^1.13.13", "@orpc/openapi": "^1.13.13", "@orpc/server": "^1.13.13", "@orpc/zod": "^1.13.13", "zod": "^4.3.6" } }, "sha512-4m/lWlaclZovWq+wAd5UbGwLTYBKAD3IC3U7z2i/0JEkVduI+CSkywqIDIiDvuQOzhBP3fIf8L5bqTt5ByOSoA=="],
+    "@appthrust/api-schema": ["@appthrust/api-schema@0.1.13", "https://npm.pkg.github.com/download/@appthrust/api-schema/0.1.13/7c64d7856905dfa31b68b7f32e32b7facb739199", { "dependencies": { "@orpc/contract": "^1.13.13", "@orpc/openapi": "^1.13.13", "@orpc/server": "^1.13.13", "@orpc/zod": "^1.13.13", "zod": "^4.3.6" } }, "sha512-mn4nmnZMp58E9Ql7Xs/iiDEP/A+erEdi/V3idkEePW8b6DO6Px1TjWtJNF7JRV8mKwYtHfLPC5WzBtjrcBcK1g=="],
 
     "@appthrust/app-launcher": ["@appthrust/app-launcher@0.1.5", "https://npm.pkg.github.com/download/@appthrust/app-launcher/0.1.5/cd4111ef52949489dad41c9f20fc588fd443bd13", { "dependencies": { "@appthrust/platform-dashboard-i18n": "0.1.3", "@tanstack/react-query": "^5.90.21", "lucide-react": "^0.563.0", "radix-ui": "^1.4.3", "zod": "^4.3.6" }, "peerDependencies": { "react": "^19.2.4" } }, "sha512-guI3Gm0ZDm+JSq2C31CtRo4zGbzAZ4ljbTkoSJWNkZS41GL2iEH7nOU/bD58V/e2W3twNnDEJizWP3ZaKexWyA=="],
 

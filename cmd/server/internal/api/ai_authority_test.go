@@ -91,6 +91,22 @@ func TestAIProxyRejectsAmbiguousDraftBodies(t *testing.T) {
 	}
 }
 
+func TestAIProxyRejectsHopByHopDraftPreconditions(t *testing.T) {
+	proxy := WithConsoleAuthority(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("an unfenced write reached the Platform")
+	}), "pj-test", func() *API { return nil })
+	for _, field := range []string{"iF-mAtCh", "IDEMPOTENCY-KEY"} {
+		r := httptest.NewRequest("POST", aiPrefix+"application-drafts/draft/conversation-turns", nil)
+		r.Header.Set("If-Match", `"approved"`)
+		r.Header.Set("Idempotency-Key", "approved-turn")
+		r.Header.Add("Connection", "keep-alive")
+		r.Header.Add("Connection", "te, "+field)
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, r)
+		require.Equal(t, 400, w.Code)
+	}
+}
+
 func TestAIProxyOnlyExactCancellationBypassesContentReads(t *testing.T) {
 	for _, tc := range []struct {
 		method, suffix string

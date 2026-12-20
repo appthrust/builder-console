@@ -2,7 +2,7 @@
 import type { CreationTools, TemplateSummary } from '../../../model/contracts/catalog'
 import { isOneOf } from '../../../model/contracts/build'
 import { useStore } from '@tanstack/react-form'
-import { ArrowRight, Check, FileSpreadsheet, FolderGit2, Settings, Sparkles } from 'lucide-react'
+import { ArrowRight, Check, FileSpreadsheet, FolderGit2, Lock, Settings, Sparkles } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { copy } from '../../../copy'
 import { aiPolicyExplanation } from '../../../copy/ai-policy'
@@ -12,11 +12,27 @@ import { text } from '../copy'
 import { paths } from '../../../routes/paths'
 import { firstError, INTENT_MAX, intentOverflow, startSchema, type CreateFormApi } from '../form'
 import { joinBusinessTemplates, type BusinessTemplate } from '../templates'
+import type { PlanReadiness } from '../../../model/build/private-plan'
+import { planText } from '../../build/private-plan/copy'
+import { blockerText, PlanReadinessList } from '../../build/private-plan/readiness'
 
 export type EntryBlocks = Record<CreateEntry, string | undefined>
 
-export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, aiGroupName, onIntentChange, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
+/**
+ * 「下書きとして保存」: the words above become a private plan, without AI. Independent of the AI entry and of any
+ * department: it stays available while no model may be used. `failure`: the last save's answer.
+ */
+export interface PrivatePlanEntry {
+  readiness: PlanReadiness
+  checking: boolean
+  saving: boolean
+  failure?: { tone: 'warning' | 'error'; text: string }
+  onSave: () => void
+}
+
+export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, aiGroupName, onIntentChange, onBuild, onCustomize, startingBuild, privatePlan, onTemplate, onExisting, onUseImage }: {
   aiGroupName?: string
+  privatePlan?: PrivatePlanEntry
   form: CreateFormApi
   disabled: boolean
   loading: boolean
@@ -86,7 +102,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
               <TextArea
                 id="create-start-intent"
                 value={field.state.value}
-                readOnly={startingBuild}
+                readOnly={startingBuild || privatePlan?.saving}
                 onChange={(event) => {
                   onIntentChange()
                   field.handleChange(event.target.value)
@@ -99,10 +115,26 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
           )}
         </form.Field>
         {aiGroupHint && aiGroupName ? <p id={aiGroupHint} className="break-words text-sm text-stone-600">{text.aiGroup(aiGroupName)}</p> : null}
-        {showAi ? <Button aria-describedby={aiGroupHint} onClick={onBuild} tone="primary" loading={startingBuild} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai') || excess > 0 || !values.intent.trim()} icon={<Sparkles className="size-4" />}>{copy.create.start.build}</Button> : null}
+        {showAi ? <Button aria-describedby={aiGroupHint} onClick={onBuild} tone="primary" loading={startingBuild} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai') || excess > 0 || !values.intent.trim() || privatePlan?.saving} icon={<Sparkles className="size-4" />}>{copy.create.start.build}</Button> : null}
         {/* The destination and group notices stand once, above, not again under this button. */}
         {showAi && (policyExplanation || (blocked.ai && !shownOnce(blocked.ai))) && !loading ? <p className="text-sm text-stone-500">{policyExplanation ?? blocked.ai}</p> : null}
       </div>
+
+      {privatePlan ? (
+        <section aria-labelledby="create-private-plan-title" data-testid="create-private-plan" className="space-y-3 rounded-lg border border-stone-200 p-4">
+          <h3 id="create-private-plan-title" className="flex items-center gap-2 text-sm font-semibold text-stone-900"><Lock aria-hidden className="size-4 text-stone-500" />{planText.create.title}</h3>
+          <p className="text-sm text-stone-600">{planText.create.body}</p>
+          <PlanReadinessList id="create-plan-readiness" readiness={privatePlan.readiness} checking={privatePlan.checking} />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={privatePlan.onSave} loading={privatePlan.saving} icon={<Lock className="size-4" />}
+              disabled={disabled || startingBuild || privatePlan.checking || !privatePlan.readiness.save.ok || excess > 0 || !values.intent.trim()}>
+              {planText.create.save}
+            </Button>
+            {!privatePlan.checking && !privatePlan.readiness.save.ok ? <p className="text-sm text-stone-600">{blockerText('save', privatePlan.readiness)}</p> : null}
+          </div>
+          {privatePlan.failure ? <div role="alert"><Notice tone={privatePlan.failure.tone}>{privatePlan.failure.text}</Notice></div> : null}
+        </section>
+      ) : null}
 
       {/* Excel makes its draft on the first upload, so without a group it does not open at all. */}
       {groupNotice || excelBlocked ? (

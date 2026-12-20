@@ -10,7 +10,8 @@ export async function findResumableDraft(drafts: readonly BuildDraft[], intent: 
   if (!wanted) return undefined
   let newest: BuildDraft | undefined
   for (const draft of drafts) {
-    if (draft.phase.kind !== 'known' || draft.phase.value === 'created' || draft.phase.value === 'archived' || draft.createdApplicationStackId) continue
+    // A private plan is never adopted by an AI start: it leaves private planning only by its owner's explicit consent.
+    if (draft.planningOnly || draft.phase.kind !== 'known' || draft.phase.value === 'created' || draft.phase.value === 'archived' || draft.createdApplicationStackId) continue
     if (newest && Date.parse(draft.updatedAt) <= Date.parse(newest.updatedAt)) continue
     if (await sameBuildOpening(draft.intent, wanted) && belongsToStart(draft.id)) newest = draft
   }

@@ -26,8 +26,9 @@ export function createDraft(projectId: string, payload: CreateApplicationDraftRe
   return apiGateway.platform(createApplicationDraftContract, { projectId, ...payload })
 }
 
+/** A stack's improvement route, or creation with its blocker and the opt-in per-operation private planning status. */
 export function draftCapabilities(projectId: string, stackID?: string): Promise<DraftCapabilities> {
-  return apiGateway.platform(draftCapabilitiesContract, { params: { projectId }, query: stackID ? { stackID } : { includeCreationStatus: 'true' } })
+  return apiGateway.platform(draftCapabilitiesContract, { params: { projectId }, query: stackID ? { stackID } : { includeCreationStatus: 'true', includePlanningStatus: 'true' } })
 }
 
 export function listDrafts(projectId: string): Promise<BuildDraftList> {

@@ -49,6 +49,7 @@ import { ImproveButton } from '../improve/entry'
 import { aiText } from './ai-access'
 import { HiddenDraft, StopRun, useScopedRun } from './scoped-run'
 import { useFirstUrl } from './first-url'
+import { FirstPlanRetryPage, needsPlanRetry, PrivatePlanPage } from './private-plan/page'
 
 export function BuildPage({ draftId }: { draftId: string }) {
   const { me, groups, currentGroup } = useShell()
@@ -58,8 +59,12 @@ export function BuildPage({ draftId }: { draftId: string }) {
   if (!groupId) return <EmptyState icon={<Users />} heading="h1" title={text.page.noGroup.title} body={text.page.noGroup.body} action={<LinkButton href={paths.directory}>{text.page.noGroup.directory}</LinkButton>} />
   // The route loader read the draft once; a later unreadable poll keeps the last good draft (and the
   // composer, preview and progress built on it) under a fixed "could not update" notice among the page's notices.
+  // A private plan never reaches the build session, whose effects send turns and plans on their own. Neither does a
+  // first plan that failed before any conversation: the session cannot continue it, its owner retries it explicitly.
   return <ResourceBoundary query={query} resetKey={draftId} loading={<Loading className="px-5" />}>
-    {(draft, stale) => <Session key={draftId} draft={draft} groupId={groupId} stale={stale} />}
+    {(draft, stale) => draft.planningOnly ? <PrivatePlanPage key={draftId} draftId={draftId} />
+      : needsPlanRetry(draft, me.person.subject) ? <FirstPlanRetryPage key={draftId} draftId={draftId} />
+      : <Session key={draftId} draft={draft} groupId={groupId} stale={stale} />}
   </ResourceBoundary>
 }
 

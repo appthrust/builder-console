@@ -1,6 +1,7 @@
 import { isCancelledError, queryOptions, skipToken, useQuery, type QueryClient } from '@tanstack/react-query'
 import { jobState, type BuildDraft } from '../../model/contracts/build'
 import { draftCapabilities, getDraft, listDrafts } from '../build'
+import { privatePlanApi } from '../private-plan'
 import { POLL_INTERVAL_MS, readRetryDelay, retryReadQuery } from './shared'
 import { privateRead, privateReads } from './private-read'
 
@@ -19,6 +20,8 @@ export const BUILD_POLL_MS = 3_000
 export const buildKeys = {
   all: ['build'] as const,
   draft: (projectId: string, draftId: string) => ['build', draftId, projectId, 'draft'] as const,
+  /** A private plan read with the validator of exactly the version shown. */
+  privatePlan: (projectId: string, draftId: string) => ['build', draftId, projectId, 'private-plan'] as const,
   workspace: (projectId: string, draftId: string, workspaceId: string | undefined) => ['build', draftId, projectId, 'workspace', workspaceId] as const,
   workbooks: (projectId: string, draftId: string, version: string) => ['build', draftId, projectId, 'workbooks', version] as const,
   workbook: (projectId: string, draftId: string, workbookId: string) => ['build', draftId, projectId, 'workbook', workbookId] as const,
@@ -67,6 +70,24 @@ export async function readDraft(client: QueryClient, projectId: string, draftId:
     if (cached) return cached
     throw error
   }
+}
+
+/**
+ * A private plan: the draft and the `ETag` of that same response, always together, so a conditional write carries
+ * exactly the version on screen. Re-read only while a consultation answer is being written (or its state is unknown).
+ */
+export function privatePlanOptions(projectId: string, draftId: string) {
+  return queryOptions({
+    queryKey: buildKeys.privatePlan(projectId, draftId),
+    ...privateReads,
+    queryFn: projectId && draftId ? (ctx) => privateRead(ctx, (signal) => privatePlanApi.read(projectId, draftId, signal)) : skipToken,
+    retry: retryReadQuery,
+    retryDelay: readRetryDelay,
+    refetchInterval: (query) => {
+      const states = query.state.data?.draft.conversationTurns.map(jobState) ?? []
+      return states.includes('active') ? BUILD_POLL_MS : states.includes('unknown') ? POLL_INTERVAL_MS : false
+    },
+  })
 }
 
 export function draftsOptions(projectId: string) {

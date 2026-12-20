@@ -148,6 +148,12 @@ func WithConsoleAuthority(next http.Handler, projectID string, current func() *A
 				writeAuthorityError(w, r, httpx.NotFound())
 				return
 			}
+			if route.collection == "application-drafts" {
+				if err := checkDraftHeaders(r.Header); err != nil {
+					writeAuthorityError(w, r, err)
+					return
+				}
+			}
 		}
 		if route.required == "" {
 			next.ServeHTTP(w, r)

@@ -94,6 +94,14 @@
 //   person (explicit succession); Console owners and sharing are unchanged.
 // - `POST /api/v1/__mock/adoption` controls first-manager adoption (coverage 503, re-created UID, 409, refusals):
 //   ./mock-application-adoption.ts.
+// - `POST /api/v1/__mock/planning {save?, consult?, implement?}` sets the opt-in private planning status
+//   (`includePlanningStatus`). Every draft read and private-plan write is answered with an `ETag`; a draft write
+//   with `If-Match` is conditional on it (412 `DraftVersionChanged`). A private plan (`planningOnly`) keeps its kind,
+//   derives its specification from its words and keeps it in step with them until one is written separately; its
+//   transition (`startImplementation`) needs that exact single `If-Match`, its consultation answers without a
+//   workspace, and a refused prerequisite answers as Platform does (403 permission, 412 `region`/`policy`, else
+//   409 for implementation or 503 for consultation). The first plan honours `If-Match` and `expectedSpecSha256`
+//   (412 `DraftSpecChanged`) after replaying its `Idempotency-Key`.
 // - `POST /api/v1/__mock/reset` returns {reset: true} and reseeds the entire mock,
 //   reapplying MOCK_ROLE (default Editor), MOCK_REGISTRY and MOCK_CODEX.
 import { createHash, randomBytes } from 'node:crypto'
@@ -101,7 +109,7 @@ import {
   type Application,
   type ApplicationBranchComponentConfigEntry,
   type ApplicationDraft,
-  type ApplicationDraftCapabilities,
+  ApplicationDraftCapabilities,
   type ApplicationDraftConversationTurn,
   type ApplicationDraftImplementationFailure,
   ApplicationDraftImplementationFailureReason,
@@ -1242,6 +1250,8 @@ function seedPlatform() {
     codexUnavailableReason: undefined as ApplicationDraftCreationToolRegistryResponse['codexUnavailableReason'],
     codexPolicy: undefined as string | undefined,
     aiQuotaExhausted: false,
+    /** `__mock/planning`: the opt-in private planning status. */
+    planning: { save: 'available', consult: 'available', implement: 'available' } as NonNullable<ApplicationDraftCapabilities['planning']>,
     /** `__mock/turn-failure`: the error the next settling turn of `kind` fails with (once). */
     turnFailure: undefined as { error: string; kind: NonNullable<ApplicationDraftConversationTurn['kind']> } | undefined,
     rejectNextValidation: false,
@@ -1266,6 +1276,8 @@ function seedPlatform() {
     workspaceOperations: new Map<string, DevWorkspaceOperationRead>(),
     operationPushes: new Set<string>(),
     turnReplays: new Map<string, ApplicationDraftConversationTurn>(),
+    /** Plan generations by `draftId:Idempotency-Key`, with the request they answered (replayed, never run twice). */
+    generationReplays: new Map<string, { generationId: string; fingerprint: string }>(),
     /** AppArea: per-component log failures, reset with status 200; tracks actual reads. */
     logs: new Map<string, { status: number; requests: number }>(),
     /** Advances each running plan generation has had (by generation id). */
@@ -1693,6 +1705,34 @@ function operation(kind: string, id: string): PublicOperation {
 
 function draftWire<T extends object>(id: string, draft: T) {
   return state.storedPlans.has(id) ? { ...draft, creationPlan: state.storedPlans.get(id) } : draft
+}
+
+/** A draft's version: any change of what it holds is a new `ETag`. */
+function draftETag(draft: ApplicationDraft): string {
+  return `"${createHash('sha256').update(JSON.stringify(draftWire(draft.id, draft))).digest('hex').slice(0, 32)}"`
+}
+
+/** Platform's specification derived from a private plan's words (application_draft.go `applicationDraftInitialSpec`). */
+function initialSpec(intent: string): string {
+  return `# Application Draft\n\n## Initial Intent\n\n${intent.trim()}\n`
+}
+
+/** Platform's version precondition: 412 with the reason the client classifies (application_draft.go `applicationDraftPrecondition`). */
+const precondition = (reason: string, message: string) => error(412, 'failed_precondition', message, { reason })
+
+/** A draft answer with the validator of the version it shows. */
+function withETag(response: Response, draft: ApplicationDraft): Response {
+  response.headers.set('ETag', draftETag(draft))
+  return response
+}
+
+/** A private plan's consultation answers on the next read, from its own words only (no workspace, no spec change). */
+function settlePrivateTurns(draft: ApplicationDraft) {
+  if (!draft.planningOnly) return
+  for (const turn of draft.conversationTurns ?? []) {
+    if (turn.status !== 'pending' && turn.status !== 'running') continue
+    Object.assign(turn, { status: 'succeeded', finishedAt: stamp(), assistantMessage: `「${draft.title}」について: ${turn.userMessage.slice(0, 120)} を検討するなら、まず使う人と扱うデータを決めましょう。` })
+  }
 }
 
 function mutation<T extends object>(kind: string, id: string, resource: T) {
@@ -2170,7 +2210,15 @@ const routes: MockRoute[] = [
     const stack = state.stacks.get(url.searchParams.get('stackID') ?? '')
     return json({
       canCreate: false, canImprove: !!stack && scopedDeveloper(stack.appName), canProposeLegacy: mockLifecycleAccess().canCreateApps,
+      ...(url.searchParams.get('includePlanningStatus') === 'true' ? { planning: { ...state.planning } } : {}),
     } satisfies ApplicationDraftCapabilities)
+  }],
+  ['POST', /^\/api\/v1\/__mock\/planning$/, async (_, request) => {
+    const body = await request.json() as Partial<NonNullable<ApplicationDraftCapabilities['planning']>>
+    const parsed = ApplicationDraftCapabilities.shape.planning.unwrap().safeParse({ ...state.planning, ...body })
+    if (!parsed.success) return error(400, 'invalid_argument', 'invalid planning status')
+    state.planning = parsed.data
+    return json(state.planning)
   }],
   ['GET', new RegExp(`^${P}/source-change-proposals$`), (m, _request, url) => {
     const filters = url.searchParams
@@ -2241,10 +2289,25 @@ const routes: MockRoute[] = [
     'POST',
     new RegExp(`^${P}/application-drafts$`),
     async (_, request) => {
-      const body = (await request.json()) as { title?: string; intent?: string; kind?: string; applicationStackId?: string; reviewers?: string[] }
+      const body = (await request.json()) as { title?: string; intent?: string; kind?: string; applicationStackId?: string; reviewers?: string[]; planningOnly?: boolean }
       const intent = body.intent?.trim()
       if (!intent || intent.length > 8000) return error(400, 'invalid_argument', "'intent' is required (max 8000)")
       const improvement = body.kind === 'improvement'
+      if (body.planningOnly !== undefined) {
+        if (body.planningOnly !== true || improvement || body.reviewers !== undefined) return error(400, 'invalid_argument', 'Private planning is only for new applications without reviewers')
+        if (body.kind !== undefined && body.kind !== 'creation') return error(400, 'invalid_argument', "'kind' must be creation or improvement")
+        if (state.planning.save !== 'available') return error(403, 'forbidden', 'private planning storage is not available', { reason: state.planning.save })
+        const now = stamp()
+        // The kind is stored as sent (Platform keeps `req.Kind` unchanged, an omitted one stays implicit).
+        const plan: ApplicationDraft = {
+          id: nextId('draft'), projectId: MOCK_PROJECT_ID, title: body.title?.trim() || intent.slice(0, 40), ...(body.kind === 'creation' ? { kind: 'creation' as const } : {}),
+          intent, specMarkdown: initialSpec(intent), architectureMarkdown: '',
+          phase: 'specifying', planningOnly: true, creationPlanGenerations: [], conversationTurns: [], creationExecutions: [], implementationRuns: [], createdSourceRepositories: [],
+          ownerUserId: mockSubject(), ownerIdentity: { issuer: 'https://mock.test', subject: mockSubject(), login: mockSubject() }, createdAt: now, updatedAt: now,
+        }
+        state.drafts.set(plan.id, plan)
+        return withETag(json(mutation('ApplicationDraft', plan.id, plan), 201), plan)
+      }
       if (body.kind !== undefined && body.kind !== 'creation' && !improvement) return error(400, 'invalid_argument', "'kind' must be creation or improvement")
       if (improvement && !body.applicationStackId) return error(400, 'invalid_argument', 'applicationStackId is required for an improvement draft')
       if (!improvement && body.applicationStackId) return error(400, 'invalid_argument', 'applicationStackId is only accepted for an improvement draft')
@@ -2292,11 +2355,18 @@ const routes: MockRoute[] = [
     (m) => {
       const draft = state.drafts.get(m[2]!)
       if (draft?.scopedAI && !scopedDraftAccess(draft)) return error(404, 'not_found', 'application draft not found')
+      if (draft?.planningOnly && draft.ownerIdentity?.subject !== mockSubject()) return error(404, 'not_found', 'application draft not found')
+      // A withdrawn permission to create applications hides a private plan as Platform does (404, never 403).
+      if (draft?.planningOnly && state.planning.save === 'permission') return error(404, 'not_found', 'application draft not found')
+      if (draft?.planningOnly) {
+        settlePrivateTurns(draft)
+        return withETag(json(draftWire(draft.id, draft)), draft)
+      }
       // Jobs progress with time, whichever resource the client polls.
       if (draft) settleImprovement(draft)
       if (draft && state.planGeneration.autoAdvance) advanceDraft(draft)
       if (draft && state.implementationRun.autoAdvance) advanceImplementation(draft)
-      return draft ? json(draftWire(draft.id, draft)) : error(404, 'not_found', 'application draft not found')
+      return draft ? withETag(json(draftWire(draft.id, draft)), draft) : error(404, 'not_found', 'application draft not found')
     },
   ],
   ['POST', new RegExp(`^${P}/application-drafts/([^/]+)/workbooks$`), async (m, request) => {
@@ -2384,6 +2454,40 @@ const routes: MockRoute[] = [
       if (!draft) return error(404, 'not_found', 'application draft not found')
       if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot update application drafts')
       const body = (await request.json()) as UpdateApplicationDraftRequest
+      if (draft.planningOnly && draft.ownerIdentity?.subject !== mockSubject()) return error(404, 'not_found', 'application draft not found')
+      // The generic draft precondition (application_draft.go `applicationDraftMatchVersion`): any listed ETag or `*`.
+      const ifMatch = request.headers.get('If-Match')
+      if (ifMatch && !ifMatch.split(',').some((candidate) => candidate.trim() === '*' || candidate.trim() === draftETag(draft))) {
+        return withETag(precondition('DraftVersionChanged', 'application draft version changed'), draft)
+      }
+      if (draft.planningOnly) {
+        if (body.startImplementation) {
+          if (Object.keys(body).some((key) => key !== 'startImplementation')) return error(400, 'invalid_argument', 'Starting implementation cannot change the reviewed draft')
+          // The transition needs exactly one validator, the current one: never absent, a wildcard or a list.
+          if (request.headers.get('If-Match')?.trim() !== draftETag(draft)) return withETag(precondition('DraftVersionChanged', 'application draft version changed'), draft)
+          if (draft.conversationTurns?.some((turn) => turn.status === 'pending' || turn.status === 'running')) return error(409, 'conflict', 'a consultation answer is being written')
+          const blocked = state.planning.consult !== 'available' ? state.planning.consult : state.planning.implement
+          if (blocked === 'permission' || blocked === 'policy') return error(403, 'forbidden', 'AI implementation is not permitted')
+          if (blocked !== 'available') return error(409, 'conflict', 'AI implementation prerequisites are not available')
+          delete draft.planningOnly
+          draft.updatedAt = stamp()
+          return withETag(json(mutation('ApplicationDraft', draft.id, draft)), draft)
+        }
+        if (Object.keys(body).some((key) => !['title', 'intent', 'specMarkdown', 'architectureMarkdown'].includes(key))) return error(400, 'invalid_argument', 'private planning accepts only title, intent, specMarkdown or architectureMarkdown')
+        if (draft.conversationTurns?.some((turn) => turn.status === 'pending' || turn.status === 'running')) return error(409, 'conflict', 'a consultation answer is being written')
+        if (state.planning.save !== 'available') return error(403, 'forbidden', 'private planning storage is not available', { reason: state.planning.save })
+        if (body.title) draft.title = body.title.trim()
+        if (body.intent) {
+          // A specification derived from the words follows them; one written separately is never replaced.
+          if (body.specMarkdown === undefined && draft.specMarkdown === initialSpec(draft.intent)) draft.specMarkdown = initialSpec(body.intent)
+          draft.intent = body.intent.trim()
+        }
+        if (body.specMarkdown !== undefined) draft.specMarkdown = body.specMarkdown.trim()
+        if (body.architectureMarkdown !== undefined) draft.architectureMarkdown = body.architectureMarkdown.trim()
+        draft.updatedAt = stamp()
+        return withETag(json(mutation('ApplicationDraft', draft.id, draft)), draft)
+      }
+      if (body.startImplementation) return error(409, 'conflict', 'the application draft is not a private plan')
       if (body.renameApplication !== undefined) {
         if ('creationPlan' in body) return error(400, 'invalid_argument', "'renameApplication' and 'creationPlan' are mutually exclusive")
         if (!UpdateApplicationDraftRequest.shape.renameApplication.safeParse(body.renameApplication).success) return error(400, 'invalid_argument', "'renameApplication.name' must be a DNS label")
@@ -2528,10 +2632,30 @@ const routes: MockRoute[] = [
   [
     'POST',
     new RegExp(`^${P}/application-drafts/([^/]+)/creation-plan-generations$`),
-    (m) => {
+    async (m, request) => {
       const draft = state.drafts.get(m[2]!)
       if (!draft) return error(404, 'not_found', 'application draft not found')
       if (draft.kind === 'improvement') return error(412, 'failed_precondition', 'improvement drafts do not generate creation plans')
+      const text = await request.text()
+      const body = (text ? JSON.parse(text) : {}) as { devWorkspaceId?: string; expectedSpecSha256?: string }
+      if (body.expectedSpecSha256 !== undefined && !/^[a-f0-9]{64}$/.test(body.expectedSpecSha256)) return error(400, 'invalid_argument', "'expectedSpecSha256' must be 64 lowercase hex characters")
+      // A kept key replays its plan before any precondition (application_draft_generation.go); another request under it conflicts.
+      const key = request.headers.get('Idempotency-Key')
+      const fingerprint = JSON.stringify({ devWorkspaceId: body.devWorkspaceId, expectedSpecSha256: body.expectedSpecSha256 })
+      const replay = key ? state.generationReplays.get(`${draft.id}:${key}`) : undefined
+      const replayed = replay ? draft.creationPlanGenerations?.find((item) => item.id === replay.generationId) : undefined
+      if (replay && replayed) {
+        if (replay.fingerprint !== fingerprint) return error(409, 'idempotency_conflict', 'Idempotency-Key was already used with a different request')
+        return json(mutation('ApplicationDraftCreationPlanGeneration', replayed.id, replayed), 202)
+      }
+      if (draft.planningOnly) return error(412, 'failed_precondition', 'start implementation before generating a creation plan')
+      if (body.expectedSpecSha256 !== undefined && body.expectedSpecSha256 !== createHash('sha256').update(draft.specMarkdown).digest('hex')) {
+        return withETag(precondition('DraftSpecChanged', 'application draft specification changed'), draft)
+      }
+      const ifMatch = request.headers.get('If-Match')
+      if (ifMatch && !ifMatch.split(',').some((candidate) => candidate.trim() === '*' || candidate.trim() === draftETag(draft))) {
+        return withETag(precondition('DraftVersionChanged', 'application draft version changed'), draft)
+      }
       if (state.role === 'Viewer') return error(403, 'forbidden', 'team role Viewer cannot generate plans')
       if (!draft.creationPlanGenerations?.length && state.planGeneration.priorGenerations) {
         draft.creationPlanGenerations = Array.from({ length: state.planGeneration.priorGenerations }, () => ({
@@ -2547,6 +2671,7 @@ const routes: MockRoute[] = [
       state.generationOutcomes.set(generation.id, { outcome: state.planGeneration.outcome, error: state.planGeneration.error, publish: state.planGeneration.publish })
       draft.creationPlanGenerations = [...(draft.creationPlanGenerations ?? []), generation]
       draft.phase = 'planning'
+      if (key) state.generationReplays.set(`${draft.id}:${key}`, { generationId: generation.id, fingerprint })
       return json(mutation('ApplicationDraftCreationPlanGeneration', generation.id, generation), 202)
     },
   ],
@@ -2569,6 +2694,26 @@ const routes: MockRoute[] = [
     const parsed = CreateApplicationDraftConversationTurnRequest.safeParse(await request.json())
     if (!parsed.success) return error(400, 'invalid_argument', parsed.error.issues[0]?.message ?? 'invalid conversation turn')
     const kind = parsed.data.kind ?? 'conversation'
+    if (draft.planningOnly) {
+      if (draft.ownerIdentity?.subject !== mockSubject()) return error(404, 'not_found', 'application draft not found')
+      if (kind !== 'conversation') return error(409, 'conflict', 'a private plan is consulted in conversation only')
+      const key = request.headers.get('Idempotency-Key')
+      if (!key) return error(400, 'invalid_argument', 'Idempotency-Key is required')
+      const replay = state.turnReplays.get(`${draft.id}:${key}`)
+      if (replay) return replay.userMessage === parsed.data.message ? turnMutation(draft, replay) : error(409, 'conflict', 'Idempotency-Key was already used with a different request')
+      // A new disclosure needs exactly the reviewed version (application_draft_consultation.go), then a live route.
+      if (request.headers.get('If-Match')?.trim() !== draftETag(draft)) return precondition('DraftVersionChanged', 'application draft version changed')
+      const blocked = state.planning.consult
+      if (blocked === 'permission') return error(403, 'forbidden', 'AI consultation is not permitted for this project')
+      if (blocked === 'region') return precondition('region', 'no AI model meets the required processing region')
+      if (blocked === 'policy') return precondition('policy', 'AI consultation is not allowed by the current policy')
+      if (blocked !== 'available') return error(503, 'unavailable', 'AI consultation is unavailable')
+      if (draft.conversationTurns?.some((item) => item.status === 'pending' || item.status === 'running')) return error(409, 'conflict', 'a consultation answer is being written')
+      const turn: ApplicationDraftConversationTurn = { id: nextId('turn'), kind, status: 'pending', startedAt: stamp(), userMessage: parsed.data.message }
+      draft.conversationTurns = [...(draft.conversationTurns ?? []), turn]
+      state.turnReplays.set(`${draft.id}:${key}`, turn)
+      return turnMutation(draft, turn)
+    }
     const message = parsed.data.message || (kind === 'excel-analysis' && (draft.source?.workbooks.length ?? 0) > 1 ? designTextJa.requestMany : excelTextJa.analysis.request)
     const key = request.headers.get('Idempotency-Key')
     const replayKey = key ? `${draft.id}:${key}` : undefined

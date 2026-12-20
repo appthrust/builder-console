@@ -40,6 +40,11 @@ import { aiText } from '../build/ai-access'
 import { text as buildText } from '../build/copy'
 import { newSessionEngine } from '../build/new-session-engine'
 import { BuildStartFailure } from '../build/start-failure'
+import { liveReadiness } from '../../model/build/private-plan'
+import { planText } from '../build/private-plan/copy'
+import { savePrivatePlan } from '../build/private-plan/save'
+import { forgetOtherSubjects, planWriteOutcome } from '../build/private-plan/storage'
+import { isSessionExpiredError } from '../../api/session-expiry'
 import { consoleConfigQuery } from '../../api/queries/console'
 import { clearCreateSession, createSteps, readCreateSession, readGroupSession, restoreCreateDraft, saveCreateSession, type Step } from './persistence'
 import { businessTemplateById, joinBusinessTemplates, type BusinessTemplate } from './templates'
@@ -204,6 +209,8 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const [buildError, setBuildError] = useState<{ error: unknown; intent: string; groupId: string; template?: BusinessTemplate }>()
   const [completed, setCompleted] = useState(false)
   const completedRef = useRef(false)
+  const [savingPlan, setSavingPlan] = useState(false)
+  const [planFailure, setPlanFailure] = useState<{ tone: 'warning' | 'error'; text: string }>()
   const [showDetailsErrors, setShowDetailsErrors] = useState(false)
   /** Saves the wizard (false: the browser could not store it); a lifecycle launch sends nothing unless it is saved. */
   const persist = (): boolean => {
@@ -693,6 +700,31 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       setStartingBuild(false)
     }
   }
+  // Another person signed in to this tab never meets the previous one's kept private-plan words or keys.
+  useEffect(() => { forgetOtherSubjects(projectId, me.person.subject) }, [projectId, me.person.subject])
+  // 下書きとして保存: the words only, as a private plan; nothing is sent to AI. No department is needed: the current one
+  // is recorded when the caller has one, else none (never another chosen for them). The plan's page opens next and
+  // starts nothing by itself.
+  const savePlan = async () => {
+    const intent = values.intent
+    if (savingPlan || startingBuild || !liveReadiness(ai).save.ok || intentOverflow(intent) > 0 || !intent.trim()) return
+    setSavingPlan(true)
+    setPlanFailure(undefined)
+    try {
+      const plan = await savePrivatePlan(projectId, intent, { subject: me.person.subject, ...(aiGroupId ? { groupId: aiGroupId } : {}) })
+      completedRef.current = true
+      setCompleted(true)
+      await navigate({ href: paths.build(plan.id) })
+    } catch (error) {
+      if (isSessionExpiredError(error)) return
+      const outcome = planWriteOutcome(error)
+      setPlanFailure(outcome === 'unconfirmed' ? { tone: 'warning', text: planText.create.unconfirmed }
+        : { tone: 'error', text: outcome === 'refused' ? planText.create.refused : planText.create.failed })
+      if (outcome === 'refused') void ai.refetch()
+    } finally {
+      setSavingPlan(false)
+    }
+  }
   // Disabling the start button or removing the previous retry drops focus to the body.
   // A user who moved elsewhere while waiting keeps both focus and scroll position.
   useEffect(() => {
@@ -857,7 +889,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     }
   }
 
-  const busy = phase !== undefined || startingBuild || cancellingLaunch
+  const busy = phase !== undefined || startingBuild || savingPlan || cancellingLaunch
   // A launch goes on only by the primary button (a held request is resent exactly, never replaced); one being cancelled
   // or one cancelled elsewhere does not go on.
   const launchStopped = launch !== undefined && (launch.cancelRequested === true || launch.continuation?.action === 'cancel' ||
@@ -969,10 +1001,17 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 codexUnavailableReason={tools.data?.codexUnavailableReason}
                 codexPolicy={tools.data?.codexPolicy}
                 aiGroupName={memberGroups.find(group => group.id === aiGroupId)?.name}
-                onIntentChange={() => setBuildError(undefined)}
+                onIntentChange={() => { setBuildError(undefined); setPlanFailure(undefined) }}
                 onBuild={() => void startBuild(values.intent)}
                 onCustomize={(template) => void startBuild(template.seed, template)}
                 startingBuild={startingBuild}
+                privatePlan={canCreate ? {
+                  readiness: liveReadiness(ai),
+                  checking: ai.isPending,
+                  saving: savingPlan,
+                  failure: planFailure,
+                  onSave: () => void savePlan(),
+                } : undefined}
                 onTemplate={chooseTemplate}
                 onExisting={() => { onEntryChange('existing'); patch({ step: 1 }) }}
                 onUseImage={() => void chooseImage()}

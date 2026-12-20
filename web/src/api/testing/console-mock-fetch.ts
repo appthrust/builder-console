@@ -13,15 +13,21 @@ export interface RecordedRequest {
   status: number
   idempotencyKey: string | null
   ifMatch: string | null
+  /** The body a write sent: parsed JSON, else its text (undefined for a read or an empty body). */
+  body: unknown
 }
 
-/** Replaces one answer: `body` rewrites a successful JSON answer; `response` answers instead of the mock. */
+/**
+ * Replaces one answer: `body` rewrites a successful JSON answer; `response` answers instead of the mock; `lost`
+ * lets the mock act and then loses its answer (a 502 without a body, as a dropped gateway connection).
+ */
 export interface Rewrite {
   method: string
   path: RegExp
   once: boolean
   body?: (wire: Record<string, unknown>) => unknown
   response?: () => Response
+  lost?: true
 }
 
 export interface ConsoleMockFetch {
@@ -39,7 +45,12 @@ export function createConsoleMockFetch(): ConsoleMockFetch {
     const url = new URL(request.url)
     const rewrite = rewrites.find((item) => item.method === request.method && item.path.test(url.pathname + url.search))
     if (rewrite?.once) rewrites.splice(rewrites.indexOf(rewrite), 1)
-    const record = (status: number) => requests.push({ method: request.method, path: url.pathname + url.search, status, idempotencyKey: request.headers.get('Idempotency-Key'), ifMatch: request.headers.get('If-Match') })
+    const sent = request.method === 'GET' || request.method === 'HEAD' ? '' : await request.clone().text()
+    let body: unknown
+    try { body = sent ? JSON.parse(sent) : undefined } catch { body = sent }
+    const record = (status: number) => requests.push({
+      method: request.method, path: url.pathname + url.search, status, idempotencyKey: request.headers.get('Idempotency-Key'), ifMatch: request.headers.get('If-Match'), body,
+    })
     if (rewrite?.response) {
       const replaced = rewrite.response()
       record(replaced.status)
@@ -48,6 +59,7 @@ export function createConsoleMockFetch(): ConsoleMockFetch {
     const response = await (url.pathname.startsWith('/api/console/') ? consoleRoutes : platformRoutes)(request, url)
     record(response?.status ?? 404)
     if (!response) return Response.json({ error: 'not_found', message: 'unhandled' }, { status: 404 })
+    if (rewrite?.lost) return new Response(null, { status: 502 })
     if (!rewrite?.body || !response.ok) return response
     return Response.json(rewrite.body((await response.json()) as Record<string, unknown>), { status: response.status, headers: response.headers })
   }

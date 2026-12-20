@@ -136,6 +136,21 @@ func aiError(err error, read bool) error {
 	return response
 }
 
+// ReverseProxy removes headers named by Connection. Never let that turn a
+// conditional edit, consultation or generation into an unconditional write,
+// lose a replay key, or remove the improvement admission decision.
+func checkDraftHeaders(headers http.Header) error {
+	for _, line := range headers.Values("Connection") {
+		for field := range strings.SplitSeq(line, ",") {
+			field = strings.TrimSpace(field)
+			if strings.EqualFold(field, "If-Match") || strings.EqualFold(field, "Idempotency-Key") || strings.EqualFold(field, buildsession.RequireLegacyHeader) {
+				return httpx.Invalid("Invalid Connection header")
+			}
+		}
+	}
+	return nil
+}
+
 func (a *API) admitImprovement(ctx context.Context, claims identity.Identity, r *http.Request, stack string, body map[string]json.RawMessage) error {
 	if a.authorityPlatform == nil {
 		return aiUnavailable()
@@ -150,14 +165,6 @@ func (a *API) admitImprovement(ctx context.Context, claims identity.Identity, r 
 	}
 	// Replace all browser values with the server's decision. Legacy takes
 	// precedence; false pins scoped intake even if Project access changes.
-	// Neither precondition may be stripped as a hop-by-hop header.
-	for _, line := range r.Header.Values("Connection") {
-		for field := range strings.SplitSeq(line, ",") {
-			if strings.EqualFold(strings.TrimSpace(field), buildsession.RequireLegacyHeader) {
-				return httpx.Invalid("Invalid Connection header")
-			}
-		}
-	}
 	r.Header.Set(buildsession.RequireLegacyHeader, strconv.FormatBool(legacy))
 	if !legacy {
 		// Platform discovers a different qualified administrator at intake.

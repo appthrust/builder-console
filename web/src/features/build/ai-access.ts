@@ -30,7 +30,7 @@ const ja = {
   },
   hold: {
     CreatorGrantPending: '作成したアプリの開発権限が反映されるのを待っています。',
-    SourceIdentityPending: 'アプリの作成元を確認しています。確認が終わるまで開発を開始できません。',
+    SourceIdentityPending: 'アプリの作成元を確認しています。確認が進まない場合は、GitHub 接続の管理者にリポジトリの承認状況を確認してください。',
     DatabaseMigrationPending: 'データベースの変更手続きが必要です。管理者にご相談ください。手続きが終わるまで変更は公開されません。',
   } satisfies Record<NonNullable<BuildDraft['holdReason']>, string>,
 }
@@ -63,7 +63,7 @@ const en: typeof ja = {
   },
   hold: {
     CreatorGrantPending: 'Waiting for development access to the new app.',
-    SourceIdentityPending: 'Development will start once the source of this app is confirmed.',
+    SourceIdentityPending: 'Checking the source of this app. If this continues, ask the GitHub connection administrator to check repository approval.',
     DatabaseMigrationPending: 'Contact a database administrator. The changes cannot go live until the database update is complete.',
   },
 }

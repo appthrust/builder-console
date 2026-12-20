@@ -19,6 +19,8 @@ const sessionSchema = z.object({
   ownerSubject: z.string(),
   groupId: z.string(),
   kickoffSent: z.boolean().default(false),
+  /** Consent was requested from a private draft. Never replace a missing first plan with an automatic turn. */
+  fromPrivatePlan: z.literal(true).optional(),
   messages: z.array(messageSchema),
   pending: z.array(z.object({ text: z.string(), at: z.string() })),
   lastPlannedIntent: z.string().optional(),

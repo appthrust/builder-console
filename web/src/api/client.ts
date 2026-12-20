@@ -12,8 +12,16 @@ import { OpenAPILink } from '@orpc/openapi-client/fetch'
 import { lifecycleOperations } from './contracts/platform/lifecycle-router'
 import { assertSessionActive, checkSessionResponse } from './session-expiry'
 
-/** Per-call context: the caller's idempotency key, and an observer of the HTTP status (the gateway checks success statuses). */
-export type PlatformClientContext = { idempotencyKey?: string; onResponseStatus?: (status: number) => void }
+/**
+ * Per-call context: the caller's idempotency key, an observer of the HTTP status (the gateway checks success
+ * statuses), the exact validator a conditional write sends as `If-Match`, and an observer of the answer's `ETag`.
+ */
+export type PlatformClientContext = {
+  idempotencyKey?: string
+  ifMatch?: string
+  onResponseStatus?: (status: number) => void
+  onResponseETag?: (etag: string | undefined) => void
+}
 export type PlatformApiClient = ContractRouterClient<typeof router, PlatformClientContext>
 
 const READ_TIMEOUT_MS = 8_000
@@ -50,7 +58,11 @@ export function createPlatformTransport(options: { fetch?: FetchImpl; origin?: (
   // (an `/api` suffix would produce `/api/api/v1/...`).
   const link = new OpenAPILink<PlatformClientContext>(router, {
     url: options.origin ?? (() => window.location.origin),
-    headers: ({ context }) => context.idempotencyKey ? { 'Idempotency-Key': context.idempotencyKey } : {},
+    headers: ({ context }) => ({
+      ...(context.idempotencyKey ? { 'Idempotency-Key': context.idempotencyKey } : {}),
+      // Sent exactly as the server answered it: never a wildcard, never reformatted.
+      ...(context.ifMatch ? { 'If-Match': context.ifMatch } : {}),
+    }),
     // Lifecycle writes require a caller-held key in their detailed inputs;
     // their read-only POST previews must not acquire a fresh key either.
     fetch: (request, _init, _options, path) => send(request, !lifecycleOperations.has(path[0])),
@@ -58,6 +70,10 @@ export function createPlatformTransport(options: { fetch?: FetchImpl; origin?: (
       async ({ next, context }) => {
         const response = await next()
         context.onResponseStatus?.(response.status)
+        if (context.onResponseETag) {
+          const etag = response.headers.etag
+          context.onResponseETag(typeof etag === 'string' && etag ? etag : undefined)
+        }
         return response
       },
     ],

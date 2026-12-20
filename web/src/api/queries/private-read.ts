@@ -28,15 +28,16 @@ export const privateReads = {
 function forgetPrivateRead(client: QueryClient, key: QueryKey, error: unknown) {
   if (!accessLost(error)) return
   const [area, id, project, kind] = key
+  const draftRead = area === 'build' && (kind === 'draft' || kind === 'private-plan')
   const group = area === 'build-session' && id !== 'resolve' ? key.slice(0, 2)
-    : area === 'build' && kind === 'draft' ? key.slice(0, 3) : key
+    : draftRead ? key.slice(0, 3) : key
   for (const query of client.getQueryCache().findAll({ queryKey: group })) {
     if (query.queryKey !== key) void query.cancel({ silent: true })
     query.setState({ data: undefined, dataUpdatedAt: 0, error: error instanceof Error ? error : new Error('Access denied'), status: 'error', fetchStatus: 'idle' })
   }
   // Lists can outlive a detail page (navigation counts). Drop the hidden row immediately, then
   // ask the server for the current list including any other ownership changes.
-  const list = area === 'build' && kind === 'draft' ? ['build', 'drafts', project]
+  const list = draftRead ? ['build', 'drafts', project]
     : area === 'proposals' && key.length === 3 ? ['proposals', id, 'list'] : undefined
   if (list) {
     const hidden = area === 'build' ? id : project

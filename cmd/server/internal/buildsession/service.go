@@ -179,25 +179,17 @@ func (s *Service) Resolve(ctx context.Context, scope domain.BuildScope, bearer, 
 	if err != nil {
 		return "", draftAccessError(err, false)
 	}
-	if d.ID != draft || d.ProjectID != scope.ProjectID || d.OwnerIdentity.Issuer != scope.OwnerIssuer || d.OwnerIdentity.Subject != scope.OwnerSubject {
+	if d.ID != draft || !d.ownedBy(scope) || (binding.State == store.BuildDraftSession && !d.legacyCreation()) {
 		return "", failure(404, "not_found")
 	}
-	if d.ScopedAI {
-		if binding.State == store.BuildDraftSession {
-			return "", failure(404, "not_found")
-		}
-		switch d.Kind {
-		case "improvement":
-			if !ValidStackID(d.CreatedStackID) {
-				return "", failure(503, "service_unavailable")
-			}
-			return "", nil
-		case "creation":
-		default:
-			return "", failure(503, "service_unavailable")
-		}
+	if !d.DraftRoute.Valid() {
+		return "", failure(503, "service_unavailable")
 	}
-	// Only unbound scoped improvements are independent of Directory.
+	// Only verified, unbound private plans and scoped improvements are
+	// independent of Directory. Scoped creation still checks membership.
+	if d.PlanningOnly || (d.ScopedAI && d.Kind == "improvement") {
+		return "", nil
+	}
 	if binding.State == store.BuildDraftUnbound {
 		if _, err := groups(); err != nil {
 			return "", err
@@ -466,8 +458,14 @@ func (s *Service) projectionBaseline(ctx context.Context, c Caller, a domain.Bui
 	}
 	return domain.BuildSHA256([]byte(d.SpecMarkdown)), nil
 }
+func (d *Draft) ownedBy(scope domain.BuildScope) bool {
+	return d.ProjectID == scope.ProjectID && d.OwnerIdentity.Issuer == scope.OwnerIssuer && d.OwnerIdentity.Subject == scope.OwnerSubject
+}
+func (d *Draft) legacyCreation() bool {
+	return !d.PlatformOnly() && (d.Kind == "" || d.Kind == "creation")
+}
 func (s *Service) checkDraft(a domain.BuildAggregate, d Draft, planning bool) error {
-	if d.ScopedAI || d.ID != a.Session.DraftID || d.ProjectID != a.Session.Scope.ProjectID || d.OwnerIdentity.Issuer != a.Session.Scope.OwnerIssuer || d.OwnerIdentity.Subject != a.Session.Scope.OwnerSubject || (d.Kind != "creation" && d.Kind != "") {
+	if !d.legacyCreation() || d.ID != a.Session.DraftID || !d.ownedBy(a.Session.Scope) {
 		return failure(403, "forbidden")
 	}
 	if planning {
@@ -622,15 +620,17 @@ func (s *Service) driveEffect(ctx context.Context, c Caller, a domain.BuildAggre
 		}
 		var d Draft
 		d, err = s.Platform.CreateDraft(ctx, c.Authorization, e.IdempotencyKey, in)
+		// A capability failure can archive the returned ID. Validate it
+		// before even that path can bind a Platform-only draft.
+		if err == nil && (!d.legacyCreation() || d.ID == "" || !d.ownedBy(a.Session.Scope)) {
+			err = failure(403, "forbidden")
+			break
+		}
 		result = d
 		if err == nil && !strongETag(d.ETag) {
 			err = s.missingCapability()
 		}
 		if err == nil {
-			if d.ScopedAI || d.ID == "" || d.ProjectID != a.Session.Scope.ProjectID || d.OwnerIdentity.Issuer != a.Session.Scope.OwnerIssuer || d.OwnerIdentity.Subject != a.Session.Scope.OwnerSubject {
-				err = failure(403, "forbidden")
-				break
-			}
 			in := WorkspaceInput{Scope: "applicationDraft", DraftID: d.ID}
 			in.Codex.Enabled = true
 			in.Codex.ApprovalPolicy = "unattended"
@@ -682,6 +682,9 @@ func (s *Service) driveEffect(ctx context.Context, c Caller, a domain.BuildAggre
 		}
 		if err == nil {
 			d, err = s.Platform.GetDraft(ctx, c.Authorization, a.Session.DraftID)
+			if err == nil {
+				err = s.checkDraft(a, d, true)
+			}
 		}
 		if err == nil && (d.SpecMarkdown != a.Specification.Markdown || !strongETag(d.ETag)) {
 			err = failure(412, "draft_spec_conflict")
@@ -715,6 +718,9 @@ func (s *Service) driveEffect(ctx context.Context, c Caller, a domain.BuildAggre
 				err = failure(412, "draft_spec_conflict")
 			} else {
 				d, err = s.Platform.PatchDraft(ctx, c.Authorization, a.Session.DraftID, e.IdempotencyKey, e.ExpectedDraftETag, in)
+				if err == nil {
+					err = s.checkDraft(a, d, false)
+				}
 				if err == nil && (!strongETag(d.ETag) || d.ETag == e.ExpectedDraftETag) {
 					err = s.missingCapability()
 				}

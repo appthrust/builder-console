@@ -80,7 +80,7 @@ func (p *servicePlatform) Capabilities(ctx context.Context, b string) prompts.Ca
 }
 func (p *servicePlatform) CreateDraft(ctx context.Context, b, k string, in DraftInput) (Draft, error) {
 	if p.call("draft", b, k, in) {
-		p.draft = Draft{ID: "draft", ProjectID: "project", Kind: in.Kind, Intent: in.Intent, Title: in.Title, SpecMarkdown: "initial platform spec", OwnerIdentity: Owner{"issuer", "subject"}, ETag: `"draft-1"`}
+		p.draft = Draft{ID: "draft", ProjectID: "project", DraftRoute: DraftRoute{Kind: in.Kind}, Intent: in.Intent, Title: in.Title, SpecMarkdown: "initial platform spec", OwnerIdentity: Owner{"issuer", "subject"}, ETag: `"draft-1"`}
 		if p.badETag {
 			p.draft.ETag = ""
 		}
@@ -338,6 +338,24 @@ func TestInitializationAndAttemptCrashBoundaries(t *testing.T) {
 		})
 	}
 }
+func TestLegacyCreateReplayCannotBindPrivatePlan(t *testing.T) {
+	f := newServiceFixture(t)
+	f.p.lost = "draft"
+	require.Error(t, f.create(t))
+	f.p.draft.PlanningOnly = true
+	for _, etag := range []string{`"private"`, ""} {
+		f.p.draft.ETag = etag
+		var denied *Failure
+		require.ErrorAs(t, f.drive(t), &denied)
+		require.Equal(t, 403, denied.Status)
+		require.Empty(t, f.a.Session.DraftID)
+	}
+	// Even a missing ETag must not leave an archived local binding.
+	id, err := f.resolve(t, f.c)
+	require.NoError(t, err)
+	require.Empty(t, id)
+}
+
 func TestLostAnswersReuseExternalKeys(t *testing.T) {
 	for _, kind := range []string{"draft", "workspace", "turn", "patch", "plan"} {
 		t.Run(kind, func(t *testing.T) {

@@ -10,13 +10,17 @@ import { meQuery } from '../api/queries/console'
 import { readRetryDelay, retryReadQuery } from '../api/queries/shared'
 import { BuildPage } from '../features/build/build-page'
 import { ConsoleBuildPage } from '../features/build/console-build-page'
+import { PrivatePlanPage } from '../features/build/private-plan/page'
 import { isImprovementDraft } from '../model/improve'
 import { paths } from './paths'
 import { DraftNotFoundPage, notFoundOnDraft404 } from '../features/build/draft-not-found'
 import { RouteError, rootRoute } from './root'
 
-/** Which engine opens this draft URL; decided by the server's resolver, never by a flag or this tab's storage. */
-export type BuildRouteEngine = { engine: 'console-v1'; sessionId: string } | { engine: 'platform-v1' }
+/**
+ * Which engine opens this draft URL; decided by the server's resolver, never by a flag or this tab's storage. A
+ * Platform draft still in private planning (`planningOnly`) opens its own page, which starts nothing on open.
+ */
+export type BuildRouteEngine = { engine: 'console-v1'; sessionId: string } | { engine: 'platform-v1' } | { engine: 'private-plan' }
 
 const isNotFound = (error: unknown) => isPlatformNotFound(error) || isConsoleError(error, 'not_found')
 
@@ -46,13 +50,14 @@ export async function loadBuildRoute(queryClient: QueryClient, draftId: string):
   })
   // An improvement session has its own page; the build session never runs one.
   if (isImprovementDraft(draft)) throw redirect({ href: paths.improve(draft.id), replace: true })
-  return { engine: 'platform-v1' }
+  return draft.planningOnly ? { engine: 'private-plan' } : { engine: 'platform-v1' }
 }
 
 /** The page for the engine the loader resolved. */
 export function BuildRouteView({ draftId, loaded }: { draftId: string; loaded: BuildRouteEngine }) {
   return loaded.engine === 'console-v1'
     ? <ConsoleBuildPage key={loaded.sessionId} sessionId={loaded.sessionId} />
+    : loaded.engine === 'private-plan' ? <PrivatePlanPage key={draftId} draftId={draftId} />
     : <BuildPage key={draftId} draftId={draftId} />
 }
 

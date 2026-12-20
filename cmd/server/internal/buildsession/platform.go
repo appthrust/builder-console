@@ -49,23 +49,51 @@ type Owner struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
 }
+
+// DraftRoute is the Platform-owned routing projection shared by the resolver
+// and the same-origin proxy. Never infer a route from the browser's request.
+type DraftRoute struct {
+	Kind                      string `json:"kind,omitempty"`
+	PlanningOnly              bool   `json:"planningOnly,omitempty"`
+	ScopedAI                  bool   `json:"scopedAI,omitempty"`
+	CreatedApplicationID      string `json:"createdApplicationId,omitempty"`
+	CreatedStackID            string `json:"createdApplicationStackId,omitempty"`
+	CreatedSourceRepositoryID string `json:"createdSourceRepositoryId,omitempty"`
+	ActiveWorkspaceID         string `json:"activeWorkspaceId,omitempty"`
+	DevWorkspaceID            string `json:"devWorkspaceId,omitempty"`
+	ImplementationWorkspaceID string `json:"implementationWorkspaceId,omitempty"`
+}
+
+func (r *DraftRoute) PlatformOnly() bool { return r.PlanningOnly || r.ScopedAI }
+
+// An omitted kind means creation, including after the private → scoped
+// transition. A private draft has no execution scope or provisioned target.
+func (r *DraftRoute) Valid() bool {
+	switch r.Kind {
+	case "", "creation":
+		return !r.PlanningOnly || (!r.ScopedAI && r.CreatedApplicationID == "" && r.CreatedStackID == "" &&
+			r.CreatedSourceRepositoryID == "" && r.ActiveWorkspaceID == "" && r.DevWorkspaceID == "" && r.ImplementationWorkspaceID == "")
+	case "improvement":
+		return !r.PlanningOnly && ValidStackID(r.CreatedStackID)
+	default:
+		return false
+	}
+}
+
 type Draft struct {
-	ID                   string        `json:"id"`
-	ProjectID            string        `json:"projectId"`
-	Kind                 string        `json:"kind"`
-	ScopedAI             bool          `json:"scopedAI"`
-	Title                string        `json:"title"`
-	Intent               string        `json:"intent"`
-	SpecMarkdown         string        `json:"specMarkdown"`
-	OwnerIdentity        Owner         `json:"ownerIdentity"`
-	ETag                 string        `json:"-"`
-	PublishPreferences   *PublishInput `json:"publishPreferences,omitempty"`
-	Generations          []Generation  `json:"creationPlanGenerations"`
-	ConversationTurns    []Execution   `json:"conversationTurns"`
-	Implementations      []Execution   `json:"implementationRuns"`
-	Executions           []Execution   `json:"creationExecutions"`
-	CreatedApplicationID string        `json:"createdApplicationId"`
-	CreatedStackID       string        `json:"createdApplicationStackId"`
+	DraftRoute
+	ID                 string        `json:"id"`
+	ProjectID          string        `json:"projectId"`
+	Title              string        `json:"title"`
+	Intent             string        `json:"intent"`
+	SpecMarkdown       string        `json:"specMarkdown"`
+	OwnerIdentity      Owner         `json:"ownerIdentity"`
+	ETag               string        `json:"-"`
+	PublishPreferences *PublishInput `json:"publishPreferences,omitempty"`
+	Generations        []Generation  `json:"creationPlanGenerations"`
+	ConversationTurns  []Execution   `json:"conversationTurns"`
+	Implementations    []Execution   `json:"implementationRuns"`
+	Executions         []Execution   `json:"creationExecutions"`
 }
 type Execution struct {
 	ID     string `json:"id"`

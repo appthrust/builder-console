@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/appthrust/builder-console/cmd/server/internal/buildsession"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,6 +29,57 @@ func TestBuildScopedPlanningUsesOnlyPlatformEngine(t *testing.T) {
 	}
 	f.scopedCreator = false
 	require.True(t, f.api.NewAppConversation(r))
+}
+
+func TestBuildResolvePrivatePlanningWithCreationOnly(t *testing.T) {
+	f := buildHTTPHarness(t)
+	f.scopedCreator = true
+	const resolve = buildSessionsPath + "/resolve?draftId=draft"
+	links := f.api.links
+	f.api.links = nil
+	f.draft = buildsession.Draft{
+		ID: "draft", ProjectID: "project", OwnerIdentity: buildsession.Owner{Issuer: "issuer", Subject: "editor"},
+		DraftRoute: buildsession.DraftRoute{PlanningOnly: true},
+	}
+	for _, kind := range []string{"", "creation"} {
+		f.draft.Kind = kind
+		w := f.call(t, "GET", resolve, "", "", "", "BuildResolve", 200)
+		require.JSONEq(t, `{"engine":"platform-v1","draftId":"draft"}`, w.Body.String())
+	}
+	for _, field := range []*string{&f.draft.OwnerIdentity.Issuer, &f.draft.OwnerIdentity.Subject, &f.draft.ProjectID, &f.draft.ID} {
+		original := *field
+		*field = "other"
+		f.call(t, "GET", resolve, "", "", "", "BuildError", 404)
+		*field = original
+	}
+	f.draftStatus = 403
+	f.call(t, "GET", resolve, "", "", "", "BuildError", 404)
+	f.draftStatus = 0
+	f.api.links = links
+	for _, route := range []buildsession.DraftRoute{
+		{PlanningOnly: true, ScopedAI: true},
+		{PlanningOnly: true, Kind: "improvement", CreatedStackID: "quotes"},
+		{PlanningOnly: true, CreatedApplicationID: "quotes"},
+		{PlanningOnly: true, DevWorkspaceID: "workspace"},
+		{ScopedAI: true, Kind: "unknown"},
+	} {
+		f.draft.DraftRoute = route
+		f.call(t, "GET", resolve, "", "", "", "BuildError", 503)
+	}
+	for _, method := range f.methods {
+		require.Equal(t, "GET /api/v1/projects/project/application-drafts/draft", method)
+	}
+
+	// Implementation returns to the regular scoped creation path. It checks
+	// Directory, but neither form of the creation kind needs legacy access.
+	f.draft.DraftRoute = buildsession.DraftRoute{ScopedAI: true}
+	for _, kind := range []string{"", "creation"} {
+		f.draft.Kind = kind
+		w := f.call(t, "GET", resolve, "", "", "", "BuildResolve", 200)
+		require.JSONEq(t, `{"engine":"platform-v1","draftId":"draft"}`, w.Body.String())
+	}
+	f.draft.ScopedAI = false
+	f.call(t, "GET", resolve, "", "", "", "BuildError", 403)
 }
 
 func TestBuildCachedContentRequiresCurrentDraft(t *testing.T) {

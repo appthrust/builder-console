@@ -14,11 +14,9 @@ import (
 // Inspect only the Platform-owned routing fields. Never project a client
 // request into this type or marshal it as the public response.
 type aiTarget struct {
+	buildsession.DraftRoute
 	ID               string             `json:"id"`
 	ProjectID        string             `json:"projectId"`
-	ScopedAI         bool               `json:"scopedAI"`
-	Kind             string             `json:"kind"`
-	StackID          string             `json:"createdApplicationStackId"`
 	Purpose          string             `json:"scopedAIPurpose"`
 	WorkspaceID      string             `json:"workspaceId"`
 	WorkspaceStackID string             `json:"applicationStackId"`
@@ -49,12 +47,15 @@ func (t *aiTarget) validate(route authorityRoute, project string, caller buildse
 	} else if t.ProjectID != project {
 		return aiUnavailable()
 	}
-	if !t.ScopedAI {
+	if route.collection == "application-drafts" && !t.DraftRoute.Valid() {
+		return aiUnavailable()
+	}
+	if !t.PlatformOnly() {
 		return nil
 	}
 	switch route.collection {
 	case "application-drafts":
-		if t.Kind != "creation" && (t.Kind != "improvement" || !buildsession.ValidStackID(t.StackID)) {
+		if t.OwnerIdentity.Issuer == "" || t.OwnerIdentity.Subject == "" {
 			return aiUnavailable()
 		}
 		if t.OwnerIdentity != caller {
@@ -102,7 +103,7 @@ func (a *API) authorizeAIResource(ctx context.Context, claims identity.Identity,
 	}
 	caller := buildsession.Owner{Subject: claims.Principal.Subject}
 	validate := func(target *aiTarget) error {
-		if route.collection == "application-drafts" && target.ScopedAI && caller.Issuer == "" {
+		if route.collection == "application-drafts" && target.PlatformOnly() && caller.Issuer == "" {
 			issuer, err := authenticatedIssuer(bearer)
 			if err != nil {
 				return err
