@@ -10,6 +10,29 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a container image @create', () => {
+  test('an invalid first image choice cannot fall back to the default template @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: '詳しい人向け', exact: true }).click()
+    const image = page.getByLabel('コンテナイメージ', { exact: true })
+    const next = page.getByRole('button', { name: '次へ', exact: true })
+    await image.fill('not an image')
+    await page.getByRole('button', { name: 'このイメージで次へ' }).click()
+    await expect(image).toHaveAttribute('aria-invalid', 'true')
+    await expect(next).toBeDisabled()
+    await page.reload()
+    await expect(image).toHaveValue('not an image')
+    await expect(image).toHaveAttribute('aria-invalid', 'true')
+    await expect(next).toBeDisabled()
+    await image.fill('ghcr.io/acme/qa-report:1.2.3')
+    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+      const available = page.waitForResponse(res => new URL(res.url()).pathname === '/api/console/resolve' && res.status() === 404)
+      await next.click()
+      await expect(page.getByRole('textbox', { name: 'アプリの名前 必須' })).toHaveValue('')
+      await available
+    })
+  })
+
   test('kanji edits reuse the generated URL after a readable name and reload @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     let generated = ''

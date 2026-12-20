@@ -501,9 +501,10 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   }
 
   const chooseImage = async () => {
-    if (!entryReady('image') || !(await validate(['imageRef']))) return
+    if (!entryReady('image')) return
+    // An explicit image choice supersedes the default template even when the reference needs fixing.
     onEntryChange('image')
-    patch({ step: 1 })
+    if (await validate(['imageRef'])) patch({ step: 1 })
   }
 
   /** The fix for a taken name first (the one-click suggestion), else the URL name input. */
