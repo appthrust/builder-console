@@ -7,6 +7,7 @@ export const textJa = {
   missingAdmin: (labels: string) => `${labels}がまだ用意されていません。「基盤の設定」で用意してください。`,
   domainPending: '公開用のドメインは準備中です。準備ができると、この画面で作成を始められます。',
   openPlatform: '基盤の設定を開く',
+  aiGroup: (name: string) => `AI で作るアプリの所属：${name}`,
   sharePreview: 'この設定で見える人',
   creatingHint: '終わるとアプリの画面に移ります。このままお待ちください。',
   abandon: 'やめる',

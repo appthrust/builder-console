@@ -15,7 +15,8 @@ import { joinBusinessTemplates, type BusinessTemplate } from '../templates'
 
 export type EntryBlocks = Record<CreateEntry, string | undefined>
 
-export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
+export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatalog, stale, blocked, destinationNotice, groupNotice, excelBlocked = false, setupLink, catalog, codexAvailable, codexUnavailableReason, codexPolicy, aiGroupName, onBuild, onCustomize, startingBuild, onTemplate, onExisting, onUseImage }: {
+  aiGroupName?: string
   form: CreateFormApi
   disabled: boolean
   loading: boolean
@@ -60,6 +61,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
   const reasons = [...new Set([blocked.existing, blocked.template].filter((reason) => reason !== undefined && !shownOnce(reason)))]
   const policyExplanation = aiPolicyExplanation(codexUnavailableReason, codexPolicy)
   const showAi = codexAvailable || Boolean(policyExplanation)
+  const aiGroupHint = showAi && aiGroupName && !blocked.ai ? 'create-ai-group' : undefined
   const excelEntry = (
     <>
       <FileSpreadsheet aria-hidden className="size-5 shrink-0 text-emerald-700" />
@@ -80,7 +82,8 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
             </Field>
           )}
         </form.Field>
-        {showAi ? <Button onClick={onBuild} tone="primary" loading={startingBuild} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai') || !values.intent.trim()} icon={<Sparkles className="size-4" />}>{copy.create.start.build}</Button> : null}
+        {aiGroupHint && aiGroupName ? <p id={aiGroupHint} className="break-words text-sm text-stone-600">{text.aiGroup(aiGroupName)}</p> : null}
+        {showAi ? <Button aria-describedby={aiGroupHint} onClick={onBuild} tone="primary" loading={startingBuild} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai') || !values.intent.trim()} icon={<Sparkles className="size-4" />}>{copy.create.start.build}</Button> : null}
         {/* The destination and group notices stand once, above, not again under this button. */}
         {showAi && (policyExplanation || (blocked.ai && !shownOnce(blocked.ai))) && !loading ? <p className="text-sm text-stone-500">{policyExplanation ?? blocked.ai}</p> : null}
       </div>
@@ -116,7 +119,7 @@ export function StartStep({ form, disabled, loading, catalogFailed, onRetryCatal
                   </span>
                   {reason && !shownOnce(reason) ? <span className="mt-3 text-xs leading-relaxed text-amber-800">{reason}</span> : null}
                 </button>
-                {showAi ? <Button tone="ghost" disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai')} onClick={() => onCustomize(template)}>{text.customizeWithAi}</Button> : null}
+                {showAi ? <Button tone="ghost" aria-describedby={aiGroupHint} disabled={!codexAvailable || Boolean(policyExplanation) || !ready('ai')} onClick={() => onCustomize(template)}>{text.customizeWithAi}</Button> : null}
                 </div>
               )
             })}

@@ -857,6 +857,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 codexAvailable={tools.data?.codexAvailable === true}
                 codexUnavailableReason={tools.data?.codexUnavailableReason}
                 codexPolicy={tools.data?.codexPolicy}
+                aiGroupName={memberGroups.find(group => group.id === aiGroupId)?.name}
                 onBuild={() => void startBuild(values.intent)}
                 onCustomize={(template) => void startBuild(template.seed)}
                 startingBuild={startingBuild}

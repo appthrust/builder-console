@@ -4,6 +4,7 @@ export const textEn: typeof textJa = {
   missingAdmin: (labels: string) => `Set up ${labels} in Platform settings before continuing.`,
   domainPending: 'The publishing domain is getting ready. You can start creating here as soon as it is ready.',
   openPlatform: 'Open platform settings',
+  aiGroup: (name: string) => `Group for apps created with AI: ${name}`,
   sharePreview: 'Who can see this',
   creatingHint: 'Please wait; your app will open when it is ready.',
   abandon: 'Cancel',

@@ -13,6 +13,10 @@ test.describe('AI build session @app-build-ai', () => {
     const start = async (team: string, opening = title) => {
       await page.goto(`/new?group=sales/east/${team}`)
       await page.getByLabel('やりたいことを書く', { exact: true }).fill(opening)
+      const destination = `AI で作るアプリの所属：${team === 'team-a' ? '営業1課' : '営業2課'}`
+      await expect(page.getByText(destination, { exact: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'AI と作る', exact: true })).toHaveAccessibleDescription(destination)
+      await expect(page.getByRole('button', { name: 'AI でカスタマイズ' }).first()).toHaveAccessibleDescription(destination)
       const turn = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/conversation-turns'))
       await page.getByRole('button', { name: 'AI と作る', exact: true }).click()
       await turn
