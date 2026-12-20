@@ -261,11 +261,6 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     : { scope: 'private', groupIds: [], extraPersonIds: resume.draft ? extraPersonIds : [] }
   const groupError = share.scope === 'group' ? shareGroupsError(values) : undefined
   const shareText = groupError ?? shareSentence(share, groupRows, ownerGroup ? { id: ownerGroup.id, path: ownerGroup.path, name: ownerGroup.name } : undefined)
-  useEffect(() => {
-    if (step === 3 && groupError && search.step !== 'share') {
-      void navigate({ to: '/new', search: { ...search, step: 'share' }, replace: true })
-    }
-  }, [step, groupError, search, navigate])
 
   const templateRows = templates.data?.data ?? []
   const definitionRows = definitions.data?.data ?? []
@@ -356,6 +351,19 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   // Only a new ひな形 or 作ったコードから source needs them.
   // A launch already sent goes on from its own request or operation (Platform keeps the plan).
   const continuing = ((values.entry === 'template' || values.entry === 'existing') && (kept !== undefined || stackStarted)) || Boolean(launch?.key || launch?.operationId)
+  // Links and browser history can skip the steps whose mounted fields normally validate these values.
+  // A continuation uses the already submitted source, not a fresh repository selection.
+  const invalidImage = values.entry === 'image' && !isValidImageReference(values.imageRef)
+  const correction = step > 0 && (!values.entry || invalidImage) ? 'start'
+    : step > 1 && !continuing && (!values.displayName.trim() || !isValidAppName(values.urlName) || (values.entry === 'existing' && !values.repository)) ? 'details'
+      : step === 3 && groupError ? 'share' : undefined
+  const [showDetailsErrors, setShowDetailsErrors] = useState(false)
+  useEffect(() => {
+    if (correction && search.step !== correction) {
+      setShowDetailsErrors(correction === 'details')
+      void navigate({ to: '/new', search: { ...search, step: correction }, replace: true })
+    }
+  }, [correction, search, navigate])
   const continueQueries = [templates, definitions, connections]
   const continueReady = canCreate && continueQueries.every((query) => query.data !== undefined && !query.isError) &&
     (values.entry !== 'template' || (Boolean(templateCatalog) && selectedTemplate !== undefined && templateUsableFor(selectedTemplate, 'github-template')))
@@ -451,6 +459,16 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     })
     return valid
   }
+
+  useEffect(() => {
+    if (step !== 1 || !showDetailsErrors) return
+    const frame = requestAnimationFrame(() => {
+      const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      target?.focus()
+      target?.scrollIntoView({ block: 'center' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [step, showDetailsErrors])
 
   const onEntryChange = (entry: CreateValues['entry']) => {
     if (entry === form.state.values.entry) return
@@ -800,11 +818,10 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const destinationRereading = failure?.destination !== undefined && destinationRead.isFetching
   const keptHold = keptState === 'checking' || keptState === 'unknown'
   const blockedSubmit = !canCreate || publicScopeBlocked || keptGroup !== undefined || !ownerAllowed || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold ||
-    groupError !== undefined || launchStopped || launchRead === 'reading' || resume.draftUnknown === true
+    correction !== undefined || launchStopped || launchRead === 'reading' || resume.draftUnknown === true
   // The confirm step's own fixed notice when no destination is resolved; a blocked answer at submit says the same and is not repeated.
   // Going on from an earlier attempt does not need the destination resolved now.
   const destinationBlockedShown = step === 3 && values.entry === 'template' && destination !== undefined && !resolvedDestination && !continuing
-  const invalidImage = values.entry === 'image' && !isValidImageReference(values.imageRef)
   const primary =
     step === 0
       ? { label: copy.create.next, disabled: invalidImage || !entryReady(values.entry) }
@@ -898,6 +915,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
             ) : step === 1 ? (
               <DetailsStep
                 form={form}
+                showErrors={showDetailsErrors}
                 projectId={projectId}
                 sourceConnectionId={environment.adoption?.id}
                 groups={memberGroups}

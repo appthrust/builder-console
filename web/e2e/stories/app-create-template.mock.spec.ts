@@ -9,6 +9,35 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('wizard links return to missing inputs before sharing or confirmation @mock @story', async ({ page }) => {
+    await page.goto('/new?step=confirm')
+    await expect(page).toHaveURL(/step=start/)
+    await withExpectedFailures([freeUrlNameChecks(5)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+      await name.fill('   ')
+      await page.goto('/new?step=confirm')
+      await expect(page).toHaveURL(/step=details/)
+      await expect(name).toHaveAttribute('aria-invalid', 'true')
+      await name.fill('Team Stock')
+      await page.getByRole('button', { name: '変える', exact: true }).click()
+      const url = page.getByRole('textbox', { name: 'URL になる名前' })
+      await url.fill('help')
+      await page.goto('/new?step=share')
+      await expect(page).toHaveURL(/step=details/)
+      await expect(url).toHaveValue('help')
+      await expect(url).toHaveAttribute('aria-invalid', 'true')
+      await url.fill('team-stock')
+      await page.getByRole('button', { name: '戻る', exact: true }).click()
+      await page.getByRole('button', { name: /作ったコードから/ }).click()
+      await expect(page.getByRole('searchbox')).toBeVisible()
+      await page.goto('/new?step=confirm')
+      await expect(page).toHaveURL(/step=details/)
+      await expect(page.getByRole('searchbox')).toHaveAttribute('aria-invalid', 'true')
+      await expect(name).toHaveValue('Team Stock')
+    })
+  })
+
   test('empty group preview never promises the owner group or permits direct confirmation @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await openCreateWizard(page)

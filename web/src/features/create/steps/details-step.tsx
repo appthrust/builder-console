@@ -26,6 +26,7 @@ export interface TakenUrlName {
 
 export function DetailsStep({
   form,
+  showErrors,
   projectId,
   sourceConnectionId,
   groups,
@@ -36,6 +37,7 @@ export function DetailsStep({
   onUrlNameSettled,
 }: {
   form: CreateFormApi
+  showErrors: boolean
   projectId: string
   sourceConnectionId: string | undefined
   /** Depth-first tree of the groups the caller belongs to: a new app goes only into one of them. */
@@ -71,7 +73,7 @@ export function DetailsStep({
                 syncUrlName(form)
                 if (repository) nameInput.current?.focus()
               }}
-              error={firstError(field.state.meta.errors)}
+              error={firstError(field.state.meta.errors) ?? (showErrors && !field.state.value ? copy.create.existing.required : undefined)}
             />
           )}
         </form.Field>
@@ -84,7 +86,7 @@ export function DetailsStep({
         listeners={{ onChange: () => syncUrlName(form) }}
       >
         {(field) => {
-          const error = firstError(field.state.meta.errors)
+          const error = firstError(field.state.meta.errors) ?? (showErrors && !field.state.value.trim() ? copy.create.details.nameRequired : undefined)
           return (
             <Field id="create-name" label={copy.create.details.name} hint={copy.create.details.nameHint} error={error} required>
               <TextInput
@@ -163,7 +165,7 @@ export function DetailsStep({
               field.handleBlur()
               onUrlNameSettled()
             }}
-            error={firstError(field.state.meta.errors)}
+            error={firstError(field.state.meta.errors) ?? (showErrors ? detailsSchema.shape.urlName.safeParse(field.state.value).error?.issues[0]?.message : undefined)}
             taken={nameTaken?.urlName === field.state.value ? nameTaken : undefined}
             checking={checkingName}
             domain={domain}
