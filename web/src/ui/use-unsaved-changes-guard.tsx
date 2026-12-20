@@ -3,7 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { copy } from '../copy'
 import { ConfirmDialog } from './overlay'
 
-type Guard = { message: string; returnFocusRef?: RefObject<HTMLElement | null> }
+/** A tab or disclosure may need to reveal the editor before the dialog restores focus. */
+export const RevealOnStay = createContext<(() => void) | undefined>(undefined)
+type Guard = { message: string; returnFocusRef?: RefObject<HTMLElement | null>; reveal?: () => void }
 type RegisterGuard = (guard: Guard) => () => void
 const GuardContext = createContext<RegisterGuard | null>(null)
 
@@ -48,7 +50,11 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
       {children}
       <ConfirmDialog
         open={blocker.status === 'blocked'}
-        onOpenChange={(open) => { if (!open) blocker.reset?.() }}
+        onOpenChange={(open) => {
+          if (open) return
+          active?.reveal?.()
+          blocker.reset?.()
+        }}
         title={copy.unsavedChanges.title}
         body={blocker.status === 'blocked' && messages.size > 1 ? (
           <ul className="list-disc space-y-2 pl-5">
@@ -69,8 +75,9 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
 /** Register unsaved work until the form saves or unmounts. Same-page search/hash changes remain usable. */
 export function useUnsavedChangesGuard(dirty: boolean, message: string, returnFocusRef?: Guard['returnFocusRef']): void {
   const register = useContext(GuardContext)
+  const reveal = useContext(RevealOnStay)
   if (!register) throw new Error('useUnsavedChangesGuard requires UnsavedChangesProvider')
   useEffect(() => {
-    if (dirty) return register({ message, returnFocusRef })
-  }, [dirty, message, register, returnFocusRef])
+    if (dirty) return register({ message, returnFocusRef, reveal })
+  }, [dirty, message, register, returnFocusRef, reveal])
 }

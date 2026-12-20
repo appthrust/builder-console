@@ -19,6 +19,7 @@ import type { ConsoleStatus } from '../../copy'
 import { useAppViews } from '../app/use-app-views'
 import { text as buildText } from '../build/copy'
 import { ImproveConversation } from './conversation'
+import { ConversationPanel } from '../build/conversation-panel'
 import { improveStateWord, text } from './copy'
 import { ImproveSidePane } from './side-pane'
 import { useImproveSession } from './use-improve-session'
@@ -95,10 +96,10 @@ function Session({ draft, stale }: { draft: BuildDraft; stale: ReactNode }) {
       }}>{value === 'conversation' ? buildText.conversation.title : text.page.sideTab}{value === 'artifact' && state.phase === 'running' ? <span aria-label={buildText.artifact.states.doing} className="ml-2">◔</span> : null}</button>)}
     </div>
     <div className={cn('flex min-h-0 flex-1 md:grid md:grid-rows-[minmax(0,1fr)]', collapsed ? 'md:grid-cols-[minmax(0,1fr)_2.75rem]' : 'md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_28rem]')}>
-      <div id="build-conversation" role="tabpanel" aria-labelledby="build-tab-conversation" className={cn('min-h-0 min-w-0 flex-1 flex-col md:flex md:border-r md:border-line', tab === 'conversation' ? 'flex' : 'hidden')}>
+      <ConversationPanel tab={tab} setTab={setTab}>
         <ImproveConversation ref={composer} draft={draft} state={state} appUrl={appUrl} locked={session.locked} review={session.review} applyFailed={session.applyFailed} outcome={session.proposal.data && !isOneOf(session.proposal.data.phase, 'Drafting') ? <ProposalOutcome proposal={session.proposal.data} version={state.version} /> : undefined} starting={implementation.pending} sendFailure={session.sendFailure} startFailure={implementation.requestFailure} onSend={session.send} onRetrySend={session.retrySend} onStart={session.start} onConfirmSend={session.confirmSend} onConfirmStart={implementation.confirm} />
         {session.proposal.error ? <LoadFailed error={session.proposal.error} onRetry={() => void session.proposal.refetch()} /> : null}
-      </div>
+      </ConversationPanel>
       <div id="build-artifact" role="tabpanel" aria-labelledby="build-tab-artifact" className={cn('relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain', tab === 'artifact' ? 'block' : 'hidden', collapsed ? 'md:hidden' : 'md:block')}>
         <ImproveSidePane state={state} implementation={implementation.state} versions={draft.holdReason ? [] : improveVersions(draft).filter((version) => !draft.proposalId || !!version.version)} appUrl={isOneOf(session.proposal.data?.phase, 'Applied') || !draft.proposalId ? appUrl : undefined} proposalPending={!!draft.holdReason || !!draft.proposalId && !isOneOf(session.proposal.data?.phase, 'Applied')} onCollapse={() => setArtifactCollapsed(true)} />
       </div>

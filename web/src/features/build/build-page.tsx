@@ -33,6 +33,7 @@ import { ActionError, Button, cn, EmptyState, focusHeading, LinkButton, Loading,
 import { DatabaseChanges } from '../app/database-changes'
 import { ArtifactPane } from './artifact-pane'
 import { ConversationPane, PlanRejectionActions } from './conversation-pane'
+import { ConversationPanel } from './conversation-panel'
 import { PublishStep } from './publish-step'
 import { SessionHeader, StageAction } from './session-header'
 import { useBuildSession } from './use-build-session'
@@ -176,9 +177,9 @@ function Session({ draft, groupId, stale }: { draft: BuildDraft; groupId: string
       }}>{value === 'conversation' ? text.conversation.title : text.page.artifactTab}{value === 'artifact' && progress ? <span aria-label={text.artifact.states.doing} className="ml-2">◔</span> : null}</button>)}
     </div>
     <div className={cn('flex min-h-0 flex-1 md:grid md:grid-rows-[minmax(0,1fr)]', artifactCollapsed ? 'md:grid-cols-[minmax(0,1fr)_2.75rem]' : 'md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_28rem]')}>
-      <div id="build-conversation" role="tabpanel" aria-labelledby="build-tab-conversation" className={cn('min-h-0 min-w-0 flex-1 flex-col md:flex md:border-r md:border-line', tab === 'conversation' ? 'flex' : 'hidden')}>
+      <ConversationPanel tab={tab} setTab={setTab}>
         <ConversationPane messages={build.messages} stage={stage} answering={build.busy} closed={build.closed} unsupported={build.result.unsupported || build.planBlocksStart} thinking={isBuildPending(draft.conversationTurns.at(-1))} waitingForAi={build.waitingForAi} planning={planning} proposalAction={proposalAction} queued={build.queued} progress={progress} prepareOpen={build.prepareOpen} ownerGroupName={ownerGroupName} failure={failure} planRejected={build.planRejected ? (build.planRecheck ? 'recheck' : 'replan') : undefined} canRecheck={build.canRecheck} end={outcome} onSend={build.send} onRetry={build.retry} onUseName={useName} />
-      </div>
+      </ConversationPanel>
       <div id="build-artifact" role="tabpanel" aria-labelledby="build-tab-artifact" className={cn('relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain', tab === 'artifact' ? 'block' : 'hidden', artifactCollapsed ? 'md:hidden' : 'md:block')}>
         <ArtifactPane draft={draft} spec={build.spec} proposal={build.proposal} stage={stage} progress={progress} implementation={build.implementation.state} changeByReply={build.changeByReply} failure={build.failure} url={url} shareText={shareText} signedInUrl={firstUrl.ready} previewDatabaseReset={build.implementation.previewDatabaseReset} onOpenPreview={openPreview} onRetry={build.implementation.retry} onSkipTask={build.implementation.skipTask} onConfirm={build.implementation.confirm} onCollapse={() => setArtifactCollapsed(true)} databaseChanges={<DatabaseChanges projectId={me.projectId} databaseId={!appReadOnly && build.app?.permissions.data ? appView?.stack?.databaseComponentId : undefined} />} shareStep={sharing && build.app && !appReadOnly ? <>{behind}<PublishStep app={build.app} publishId={appView?.platform?.publish?.id} publishPreferences={draft.publishPreferences} onPublished={() => { build.published(); setSharing(false) }} onCancel={() => setSharing(false)} /></> : undefined} />
       </div>

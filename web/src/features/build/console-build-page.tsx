@@ -23,6 +23,7 @@ import { setArtifactCollapsed, shellStore } from '../../shell/store'
 import { useShell } from '../../shell/use-shell'
 import { ActionError, Button, cn, Loading, Notice, ResourceBoundary, focusHeading, useDocumentTitle } from '../../ui'
 import { ConsoleConversation, FailureNotice } from './console-conversation'
+import { ConversationPanel } from './conversation-panel'
 import { useConsoleDraftStages, type ConsoleStages } from './console-draft-stages'
 import { ConsoleSpecPane } from './console-spec-pane'
 import type { ConsoleBuildView } from './console-view'
@@ -105,9 +106,9 @@ function ConsoleLayout({ view, actions, stale, stages, draftError, openArtifact 
       }}>{value === 'conversation' ? text.conversation.title : text.page.artifactTab}{value === 'artifact' && (view.confirmation || busy) ? <span aria-label={view.confirmation ? text.console.proposal.title : text.artifact.states.doing} className="ml-2 inline-block size-1.5 rounded-full bg-accent align-middle" /> : null}</button>)}
     </div>
     <div className={cn('flex min-h-0 flex-1 md:grid md:grid-rows-[minmax(0,1fr)]', stages?.artifact && artifactCollapsed ? 'md:grid-cols-[minmax(0,1fr)_2.75rem]' : 'md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_28rem]')}>
-      <div id="build-conversation" role="tabpanel" aria-labelledby="build-tab-conversation" className={cn('min-h-0 min-w-0 flex-1 flex-col md:flex md:border-r md:border-line', tab === 'conversation' ? 'flex' : 'hidden')}>
+      <ConversationPanel tab={tab} setTab={setTab}>
         <ConsoleConversation view={view} actions={actions} restore={restore} end={stages?.conversationEnd} closedReason={stages?.closed ? text.console.created : undefined} />
-      </div>
+      </ConversationPanel>
       <div id="build-artifact" role="tabpanel" aria-labelledby="build-tab-artifact" className={cn('relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain', tab === 'artifact' ? 'block' : 'hidden', stages?.artifact && artifactCollapsed ? 'md:hidden' : 'md:block')}>
         {stages?.artifact ?? <ConsoleSpecPane view={view} />}
       </div>
