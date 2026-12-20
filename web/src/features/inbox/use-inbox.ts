@@ -16,18 +16,17 @@ import { draftRow, isDraftItem, orderInbox, problemRows, proposalRows, serverRow
 export type Inbox = {
   /** Ordered problem, proposal, accessRequest, feedback, draft. */
   items: InboxItem[]
-  /** Number of rows. */
-  total: number
-  /** GET /api/console/inbox has answered (data or failure); Platform-side rows do not gate it. */
-  ready: boolean
+  /** A partial list is not a confirmed total. */
+  total: number | undefined
+  failure?: { error: unknown; stale: boolean; updatedAt: number; fetching: boolean; retry: () => void }
 }
 
 export function useInbox(): Inbox {
   const { data: me } = useMe()
   const server = useQuery(inboxQuery)
-  const mine = useApps({ scope: 'mine' })
   const views = useAppViews(me.projectId)
   const unfinished = useUnfinished(me, { poll: false })
+  const mine = unfinished.apps
   const incoming = unfinished.incoming.data?.data ?? []
   // Proposals name a Platform application; the visible list maps it back to the console app.
   const visible = useApps({ scope: 'all' }, incoming.length > 0)
@@ -54,7 +53,18 @@ export function useInbox(): Inbox {
         : item.kind === 'improve' ? item.state
         : inboxText.note.draft)),
   ])
-  return { items, total: items.length, ready: server.data !== undefined || server.isError }
+  // The surrounding page already reports status failures (including build drafts).
+  const complete = server.isSuccess && mine.isSuccess && unfinished.incoming.isSuccess &&
+    unfinished.drafts.isSuccess && !views.loading && !views.failed && !views.stale
+  const failed = server.isError ? server : unfinished.incoming.isError ? unfinished.incoming : undefined
+  return {
+    items,
+    total: complete ? items.length : undefined,
+    failure: failed && {
+      error: failed.error, stale: failed.isRefetchError, updatedAt: failed.dataUpdatedAt,
+      fetching: failed.isFetching, retry: () => void failed.refetch(),
+    },
+  }
 }
 
 /**

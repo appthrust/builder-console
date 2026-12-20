@@ -1,6 +1,7 @@
 // 「あなたの対応待ち」 (ux-design §6.3, WF-02): one row per thing to do, most
 // urgent first, each with exactly one next action. Nothing to do → no section.
-import { HrefLink, cn } from '../../ui'
+import { HrefLink, LoadFailed, cn } from '../../ui'
+import { StaleNotice } from '../app/notices'
 import { inboxText } from './copy'
 import type { InboxItem, InboxKind } from './model'
 import { useInbox } from './use-inbox'
@@ -15,24 +16,29 @@ const PILL: Record<InboxKind, string> = {
 
 /** `limit` rows at most; when more wait, 「すべて見る」 leads to `seeAllHref`. */
 export function InboxPanel({ limit = 5, seeAllHref }: { limit?: number; seeAllHref?: string }) {
-  const { items, total } = useInbox()
-  if (total === 0) return null
+  const { items, total, failure } = useInbox()
+  if (!items.length && !failure) return null
   return (
     <section aria-labelledby="inbox-title">
       <div className="mb-3 flex items-end justify-between gap-4">
         <h2 id="inbox-title" className="flex items-baseline gap-2 text-lg font-semibold text-stone-900">
           {inboxText.title}
-          <span className="text-sm font-normal text-stone-500">{inboxText.count(total)}</span>
+          {total !== undefined ? <span className="text-sm font-normal text-stone-500">{inboxText.count(total)}</span> : null}
         </h2>
-        {seeAllHref && total > limit ? (
+        {seeAllHref && items.length > limit ? (
           <HrefLink href={seeAllHref} className="inline-flex min-h-10 shrink-0 items-center text-sm font-medium text-accent-strong hover:underline">
             {inboxText.seeAll}
           </HrefLink>
         ) : null}
       </div>
-      <ul aria-label={inboxText.rowsLabel} className="@container divide-y divide-stone-100 overflow-hidden rounded-lg border border-line bg-white">
-        {items.slice(0, limit).map((item) => <InboxRow key={`${item.kind}-${item.app.id}`} item={item} />)}
-      </ul>
+      {failure ? failure.stale
+        ? <StaleNotice updatedAt={failure.updatedAt} refetching={failure.fetching} onRetry={failure.retry} />
+        : <LoadFailed error={failure.error} onRetry={failure.retry} /> : null}
+      {items.length > 0 ? (
+        <ul aria-label={inboxText.rowsLabel} className="@container divide-y divide-stone-100 overflow-hidden rounded-lg border border-line bg-white">
+          {items.slice(0, limit).map((item) => <InboxRow key={`${item.kind}-${item.app.id}`} item={item} />)}
+        </ul>
+      ) : null}
     </section>
   )
 }

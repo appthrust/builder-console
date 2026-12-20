@@ -2,6 +2,35 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('a partial inbox keeps available actions without claiming a complete count @mock @story', async ({ page }) => {
+  const path = '**/api/console/inbox'
+  const fail = () => page.route(path, route => route.fulfill({ json: { unexpected: true } }))
+  await fail()
+  await page.goto('/')
+  const panel = page.getByRole('region', { name: /^あなたの対応待ち/ })
+  const retry = panel.getByRole('button', { name: '再読み込み' })
+  const home = page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: /^ホーム/ })
+  await expect(retry).toBeVisible()
+  await expect(panel.getByRole('link', { name: /状況を確認する/ })).toBeVisible()
+  await expect(panel).toHaveAccessibleName('あなたの対応待ち')
+  await expect(home).toHaveAccessibleName('ホーム')
+  await page.unroute(path)
+  await retry.click()
+  await expect(panel).toHaveAccessibleName('あなたの対応待ち 3 件')
+  await expect(home).toHaveAccessibleName('ホーム（あなたの対応待ち 3 件）')
+  await page.goto('/mine')
+  const request = panel.getByRole('link', { name: /申請を見る/ })
+  await expect(request).toBeVisible()
+  await fail()
+  await expect(retry).toBeVisible({ timeout: 12_000 })
+  await expect(panel).toContainText('更新できませんでした')
+  await expect(panel).toHaveAccessibleName('あなたの対応待ち')
+  await expect(request).toBeVisible()
+  await page.unroute(path)
+  await retry.click()
+  await expect(panel).toHaveAccessibleName('あなたの対応待ち 3 件')
+})
+
 test('resizing a comment transfers focus only when its toggle disappears under the keyboard @mock @story', async ({ page, request }) => {
   const app = seed.apps.keihi
   const body = '経費の明細を確認してください。申請を更新したので、担当者の欄もあわせて確認してください。以上です'

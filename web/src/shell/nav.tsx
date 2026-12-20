@@ -21,7 +21,7 @@ const itemClasses =
 function useNavBadges() {
   const { items, total } = useInbox()
   return {
-    inbox: total,
+    inbox: total ?? 0,
     problems: items.filter((item) => item.kind === 'problem').length,
     unfinished: items.filter((item) => item.kind === 'draft' || item.kind === 'proposal').reduce((count, item) => count + item.count, 0),
   }
