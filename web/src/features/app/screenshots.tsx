@@ -336,19 +336,19 @@ function ScreenshotViewer({ appId, screenshots, index, onSelect, onClose, return
       }}
       title={shot?.caption || text.screenshots.label}
       description={index !== undefined && total > 1 ? text.screenshots.of(index + 1, total) : undefined}
-      className="sm:max-w-5xl"
+      className="grid grid-rows-[auto_minmax(0,1fr)] sm:max-w-5xl"
     >
       {shot && index !== undefined ? (
-        <div className="space-y-4">
+        <div className="flex h-full flex-col gap-4">
           <img
             src={screenshotUrl(appId, shot.id)}
             alt={shot.caption || text.screenshots.nth(index + 1)}
             width={shot.width}
             height={shot.height}
-            className="mx-auto block h-auto max-h-[70dvh] w-auto max-w-full rounded-md border border-stone-200 bg-stone-50 object-contain"
+            className="mx-auto block h-auto max-h-[70dvh] min-h-16 w-auto max-w-full rounded-md border border-stone-200 bg-stone-50 object-contain"
           />
           {total > 1 ? (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <Button size="sm" icon={<ChevronLeft />} onClick={() => onSelect(previous)}>{text.screenshots.previous}</Button>
               <Button size="sm" onClick={() => onSelect(next)}>
                 {text.screenshots.next}

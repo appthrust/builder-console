@@ -744,6 +744,25 @@ test.describe('Discover navigation @discover', () => {
     await expect(caption).toHaveCount(0)
   })
 
+  test('the photo and navigation fit together when rotating to landscape @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    const app = seed.apps.kintai
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/${app.groupPath}/${app.slug}`)
+    await page.getByRole('button', { name: '今月の勤怠を大きく見る' }).click()
+    const viewer = page.getByRole('dialog')
+    const next = viewer.getByRole('button', { name: '次の写真' })
+    for (const [width, height] of [[320, 640], [640, 320], [1280, 860]] as const) {
+      await page.setViewportSize({ width, height })
+      await expect(viewer.getByRole('img')).toBeInViewport({ ratio: 1 })
+      await expect(next).toBeInViewport({ ratio: 1 })
+      await expect(viewer.getByRole('button', { name: '前の写真' })).toBeInViewport({ ratio: 1 })
+      await expect(viewer.getByRole('button', { name: '閉じる' })).toBeInViewport({ ratio: 1 })
+    }
+    await next.click()
+    await expect(viewer).toContainText('2 / 2 枚')
+  })
+
   test('screenshot actions retain focus and leave modified arrows alone @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}#screenshots`)
