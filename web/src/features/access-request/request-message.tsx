@@ -1,8 +1,24 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { accessRequestCopy as words } from '../../copy/access-request'
 import { Field, TextArea, useUnsavedChangesGuard } from '../../ui'
 
 export const MAX_MESSAGE_LENGTH = 500
+
+/** A successful write removes its button. A poll or a direct visit must not move focus. */
+export function RequestHeading({ title, submitted, withdrawn = false }: {
+  title: string
+  submitted: boolean
+  withdrawn?: boolean
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  const previous = useRef({ submitted, withdrawn })
+  useLayoutEffect(() => {
+    const completed = (submitted && !previous.current.submitted) || (withdrawn && !previous.current.withdrawn)
+    previous.current = { submitted, withdrawn }
+    if (completed && document.activeElement === document.body) heading.current?.focus()
+  }, [submitted, withdrawn])
+  return <h1 ref={heading} tabIndex={-1} className="scroll-mt-24 text-xl font-semibold text-stone-900">{title}</h1>
+}
 
 export function RequestMessage({ message, length, onChange, pending }: {
   message: string

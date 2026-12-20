@@ -531,11 +531,13 @@ test('a person requests a Platform-governed app from its normal URL, withdraws a
   expect(submitted.request.headers()['idempotency-key']).toBeTruthy()
   await expect(page.getByRole('heading', { name: 'リクエストを送りました', exact: true })).toBeVisible()
   await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'リクエストを送りました', exact: true })).toBeFocused()
   await page.screenshot({ path: testInfo.outputPath('audience-request-pending.png'), fullPage: true })
 
   const withdrawn = await captureWrite(page, 'POST', /^\/api\/v1\/application-access-requests\/[^/]+\/withdraw$/, () => page.getByRole('button', { name: 'リクエストを取り下げる', exact: true }).click())
   expect(withdrawn.body).toEqual({})
   await expect(page.getByRole('heading', { name: 'リクエストを取り下げました', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'リクエストを取り下げました', exact: true })).toBeFocused()
   await expect(page.getByRole('button', { name: 'もう一度リクエスト', exact: true })).toBeEnabled()
   // Another reason in the URL changes nothing the Platform answered.
   await page.goto(`/-/request-access/${app.slug}?reason=granted`)

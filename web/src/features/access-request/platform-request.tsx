@@ -13,7 +13,7 @@ import { knownValue } from '../../model/contracts/build'
 import { myRequestView, type AudienceRequest, type MyAudienceRequest } from '../../model/application-iam'
 import { ActionError, Button, CopyButton, Notice } from '../../ui'
 import { StaleNotice, UnconfirmedNotice, useWriteConfirmation } from '../app/notices'
-import { MAX_MESSAGE_LENGTH, RequestMessage } from './request-message'
+import { MAX_MESSAGE_LENGTH, RequestHeading, RequestMessage } from './request-message'
 
 /** What a successful write says about the caller's own request, before it is read back. */
 function answerOf(request: AudienceRequest): MyAudienceRequest {
@@ -97,7 +97,7 @@ export function PlatformRequest({ appName, target, mine, dashboardUrl, personId 
       {stale ? <StaleNotice updatedAt={mine.dataUpdatedAt} refetching={mine.isFetching} onRetry={() => void mine.refetch()} /> : null}
       <div className="text-center" aria-live="polite">
         <Icon aria-hidden className="mx-auto mb-4 size-8 text-stone-500" />
-        <h1 className="text-xl font-semibold text-stone-900">{title}</h1>
+        <RequestHeading title={title} submitted={submit.isSuccess} withdrawn={withdraw.isSuccess} />
         <p className="mt-3 break-words text-sm leading-relaxed text-stone-600">{body}</p>
       </div>
       {!notFound && (view.kind === 'available' || view.kind === 'pending' || view.kind === 'applying' || view.kind === 'closed' || (view.kind === 'granted' && view.returnUrl)) ? (

@@ -16,7 +16,7 @@ import { paths } from '../../routes/paths'
 import { locale } from '../../shell/language'
 import { ActionError, Button, Card, CardBody, CopyButton, Loading, Notice, useDocumentTitle } from '../../ui'
 import { PlatformRequest } from './platform-request'
-import { MAX_MESSAGE_LENGTH, RequestMessage } from './request-message'
+import { MAX_MESSAGE_LENGTH, RequestHeading, RequestMessage } from './request-message'
 
 /**
  * One page for both kinds of app. The Platform is asked first about the app's
@@ -141,7 +141,7 @@ function LegacyRequest({ appName, unknownApp, personId }: { appName: string; unk
               {stale ? <StaleNotice updatedAt={mine.dataUpdatedAt} refetching={mine.isFetching} onRetry={() => void mine.refetch()} /> : null}
               <div className="text-center" aria-live="polite">
                 <Icon aria-hidden className="mx-auto mb-4 size-8 text-stone-500" />
-                <h1 className="text-xl font-semibold text-stone-900">{title}</h1>
+                <RequestHeading title={title} submitted={create.isSuccess} />
                 <p className="mt-3 break-words text-sm leading-relaxed text-stone-600">{body}</p>
               </div>
               {showAppUrl ? (
