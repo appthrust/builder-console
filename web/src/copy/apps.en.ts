@@ -171,6 +171,7 @@ export const appsEn: typeof apps = {
       urlName: 'Name in the URL',
       urlNameAuto: 'Chosen automatically',
       urlNameEdit: 'Change',
+      urlNameReset: 'Use automatic name',
       urlNameHint: 'Up to 63 characters: lowercase English letters, numbers, and hyphens (-).',
       urlNameInvalid: 'Use lowercase English letters, numbers, and hyphens, starting and ending with a letter or number.',
       urlNameEmpty: 'Enter a name for the URL.',

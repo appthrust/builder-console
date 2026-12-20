@@ -9,6 +9,36 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('a pasted URL name is not truncated and automatic naming can be restored @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    const limit = 'a'.repeat(63)
+    await withExpectedFailures([freeUrlNameChecks(4)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+      await name.fill(limit)
+      await expect(page.getByTestId('url-name')).toHaveText(limit)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+      const edit = page.getByRole('button', { name: '変える', exact: true })
+      await edit.click()
+      const input = page.getByRole('textbox', { name: 'URL になる名前' })
+      await input.fill(limit + 'b')
+      await expect(input).toHaveValue(limit + 'b')
+      await expect(input).toHaveAccessibleDescription(/63 文字まで/)
+      await expect(page.getByTestId('url-preview')).toHaveCount(0)
+      await page.getByRole('button', { name: '次へ', exact: true }).click()
+      await expect(input).toHaveAttribute('aria-invalid', 'true')
+      await name.fill('Stock Journal')
+      await expect(input).toHaveValue(limit + 'b')
+      await page.getByRole('button', { name: '自動で決め直す' }).click()
+      await expect(edit).toBeFocused()
+      await expect(page.getByTestId('url-name')).toHaveText('stock-journal')
+      await expect(page.getByTestId('url-preview')).toContainText('stock-journal.')
+      await name.fill('Stock Report')
+      await expect(page.getByTestId('url-name')).toHaveText('stock-report')
+    })
+  })
+
   test('a wizard resumes for its author but not a different signed-in person @mock @story', async ({ page, mock }) => {
     await openCreateWizard(page)
     const name = page.getByRole('textbox', { name: 'アプリの名前 必須', exact: true })

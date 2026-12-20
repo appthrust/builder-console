@@ -2,7 +2,7 @@
 // Existing work asks for its source first.
 import { useStore } from '@tanstack/react-form'
 import { Plus, X } from 'lucide-react'
-import { useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import type { GroupNode } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
 import { appUrl, isValidAppName } from '../../../model/create'
@@ -186,6 +186,7 @@ function UrlNameField({
   domain: string | undefined
 }) {
   const edited = useStore(form.store, (state) => state.values.urlNameEdited)
+  const editButton = useRef<HTMLButtonElement>(null)
   const shown = error ?? (taken ? copy.create.details.urlNameTaken : undefined)
   const url = domain && isValidAppName(value) ? appUrl(value, domain) : undefined
   const suggestion = taken?.suggestion
@@ -203,7 +204,6 @@ function UrlNameField({
             id="create-url"
             value={value}
             onChange={(event) => onChange(event.target.value)}
-            maxLength={63}
             onBlur={onBlur}
             invalid={Boolean(shown)}
             autoComplete="off"
@@ -211,6 +211,16 @@ function UrlNameField({
             autoFocus
             className="max-w-sm font-mono"
           />
+          <Button tone="ghost" size="sm" onClick={() => {
+            form.setFieldValue('urlNameEdited', false)
+            syncUrlName(form)
+            onBlur()
+            requestAnimationFrame(() => {
+              if (document.activeElement === document.body) editButton.current?.focus()
+            })
+          }}>
+            {copy.create.details.urlNameReset}
+          </Button>
         </Field>
       ) : (
         <div>
@@ -218,13 +228,14 @@ function UrlNameField({
             {copy.create.details.urlName}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <code className="rounded-md bg-stone-100 px-2 py-1 font-mono text-stone-900" data-testid="url-name">
+            <code className="min-w-0 break-all rounded-md bg-stone-100 px-2 py-1 font-mono text-stone-900" data-testid="url-name">
               {value}
             </code>
             <span className="text-stone-500">{copy.create.details.urlNameAuto}</span>
             <Button
               tone="ghost"
               size="sm"
+              ref={editButton}
               aria-describedby="create-url-label"
               onClick={() => form.setFieldValue('urlNameEdited', true)}
             >
@@ -242,7 +253,7 @@ function UrlNameField({
         <Button
           id="create-url-suggestion"
           size="sm"
-          className="mt-2 font-mono"
+          className="mt-2 h-auto min-h-10 max-w-full break-all whitespace-normal font-mono md:h-auto md:min-h-8"
           data-testid="url-name-suggestion"
           onClick={() => {
             onChange(suggestion)
@@ -252,13 +263,14 @@ function UrlNameField({
           {copy.create.details.urlNameUse(suggestion)}
         </Button>
       ) : null}
+      {url && !shown ? (
+        <p className="mt-2 text-sm text-stone-500" data-testid="url-preview">
+          {copy.create.details.urlPreview}: <span className="font-mono break-all text-stone-700">{url}</span>
+        </p>
+      ) : null}
       {checking && !shown ? (
         <p role="status" className="mt-2 text-xs text-stone-500" data-testid="url-name-checking">
           {copy.create.details.urlNameChecking}
-        </p>
-      ) : url && !shown ? (
-        <p className="mt-2 text-sm text-stone-500" data-testid="url-preview">
-          {copy.create.details.urlPreview}: <span className="font-mono break-all text-stone-700">{url}</span>
         </p>
       ) : null}
     </div>

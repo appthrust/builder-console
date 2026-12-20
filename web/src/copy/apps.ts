@@ -184,6 +184,7 @@ export const apps = {
       urlName: 'URL になる名前',
       urlNameAuto: '自動で決めました',
       urlNameEdit: '変える',
+      urlNameReset: '自動で決め直す',
       urlNameHint: '半角の英小文字・数字・ハイフン（-）で 63 文字まで。',
       urlNameInvalid: '半角の英小文字・数字・ハイフンで、先頭と末尾は英数字にしてください。',
       urlNameEmpty: 'URL になる名前を入力してください。',
