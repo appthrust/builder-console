@@ -4,6 +4,7 @@ import { useShell } from '../../shell/use-shell'
 
 type ListView = {
   apps?: SortingState
+  releases?: SortingState
   direct?: SortingState
   inherited?: SortingState
   inheritedOpen?: boolean
@@ -36,9 +37,9 @@ export function useListHistory() {
 // TanStack memoizes the sorted row model by the sorting array's identity.
 const UNSORTED: SortingState = []
 
-export function useListSorting(key: 'apps' | 'direct' | 'inherited') {
+export function useListSorting(key: 'apps' | 'direct' | 'inherited' | 'releases', initial: SortingState = UNSORTED) {
   const { view, update } = useListHistory()
-  const sorting = view?.[key] ?? UNSORTED
+  const sorting = view?.[key] ?? initial
   const onSortingChange = (change: Updater<SortingState>) => update({ [key]: functionalUpdate(change, sorting) })
   return { sorting, onSortingChange }
 }

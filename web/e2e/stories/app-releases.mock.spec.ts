@@ -2,6 +2,27 @@ import type { Application, ApplicationReleaseOverview, ApplicationStack, Compone
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
 test.describe('App releases @app-releases', () => {
+  test('release order belongs to one history entry across reload and mobile return @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    const path = `/${app.groupPath}/${app.slug}`
+    await page.goto(path)
+    const releases = page.getByRole('link', { name: '更新履歴', exact: true })
+    await releases.click()
+    await page.getByRole('button', { name: '日時', exact: true }).click()
+    const oldest = page.getByRole('table', { name: '更新履歴（古い順）' }).getByRole('row').nth(1)
+    await expect(oldest).toContainText('v1')
+    await page.reload()
+    await expect(oldest).toContainText('v1')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goBack()
+    await expect(page).toHaveURL(path)
+    await page.goForward()
+    await expect(page.getByRole('list', { name: '更新履歴（古い順）' }).getByRole('listitem').first()).toContainText('v1')
+    await page.goBack()
+    await releases.click()
+    await expect(page.getByRole('list', { name: '更新履歴（新しい順）' }).getByRole('listitem').first()).toContainText('v4')
+  })
+
   test('cancelling after a layout change returns to the same visible release @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.setViewportSize({ width: 1280, height: 860 })

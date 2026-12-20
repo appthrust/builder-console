@@ -17,9 +17,12 @@ import { isOneOf } from '../../model/contracts/build'
 import type { ReleasePhase } from '../../model/contracts/app'
 import { locale } from '../../shell/language'
 import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, LoadFailed, Loading, Notice, StatusPill } from '../../ui'
+import { useListSorting } from '../discover/list-history'
 import { text } from './copy'
 import { webScope } from './platform'
 import { isUnconfirmedWrite, StaleNotice, UnconfirmedNotice, useWriteConfirmation } from './notices'
+
+const NEWEST_FIRST: SortingState = [{ id: 'at', desc: true }]
 
 /** One line of 更新履歴: a release, or a rollback candidate the release list does not carry. */
 interface ReleaseRow {
@@ -151,7 +154,7 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
   const historyRef = useRef<HTMLDivElement>(null)
   const returnFocusRef = useRef<HTMLButtonElement>(null)
   const [started, setStarted] = useState(false)
-  const [sorting, setSorting] = useState<SortingState>([{ id: 'at', desc: true }])
+  const { sorting, onSortingChange } = useListSorting('releases', NEWEST_FIRST)
 
   const mutation = useMutation({
     mutationFn: (targetTransitionId: string) => {
@@ -241,7 +244,7 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
     columns,
     meta,
     state: { sorting },
-    onSortingChange: setSorting,
+    onSortingChange,
     enableSortingRemoval: false,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
