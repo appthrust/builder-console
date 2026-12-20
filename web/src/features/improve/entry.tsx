@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Sparkles } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { isResponseContractError } from '../../api/boundary'
 import { createDraft, createTurn } from '../../api/build'
@@ -123,6 +123,11 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const { start, unconfirmed, confirmLatest } = useImproveStart({ app, stackId, projectId }, () => onOpenChange(false))
   const [intent, setIntent] = useState(draft ?? '')
   const input = useRef<HTMLTextAreaElement>(null)
+  // Position the caret only on opening, not when returning from a discard prompt.
+  const attachInput = useCallback((element: HTMLTextAreaElement | null) => {
+    input.current = element
+    if (element) element.setSelectionRange(element.value.length, element.value.length)
+  }, [])
   const [discarding, setDiscarding] = useState(false)
   // Each opening starts from the caller's draft; without one, what was typed stays across a cancel (as before).
   const [shownOpen, setShownOpen] = useState(open)
@@ -175,7 +180,8 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
         <Field id={inputId} label={text.entry.label} error={excess ? <span role="status">{buildText.composer.overLimit(excess)}</span> : undefined}>
           <TextArea
             id={inputId}
-            ref={input}
+            ref={attachInput}
+            autoFocus={!resumable}
             value={intent}
             readOnly={start.isPending}
             rows={4}

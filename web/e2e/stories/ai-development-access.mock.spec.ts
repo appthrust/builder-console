@@ -16,6 +16,22 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('improvement entry accepts typing immediately and appends to a restored request', async ({ page }) => {
+    await page.goto(appPath(maintained))
+    const open = page.getByTestId('improve-with-ai')
+    const input = page.getByRole('textbox', { name: 'どこを直しますか？' })
+    await open.focus()
+    await page.keyboard.press('Enter')
+    await expect(input).toBeFocused()
+    await page.keyboard.insertText('日付を追加')
+    await page.keyboard.press('Escape')
+    await expect(open).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(input).toBeFocused()
+    await page.keyboard.insertText('してください')
+    await expect(input).toHaveValue('日付を追加してください')
+  })
+
   test('cancelling resume keeps the edited comment request and confirming returns to the existing conversation', async ({ page }) => {
     const path = appPath(maintained)
     await page.goto(path)
@@ -81,6 +97,9 @@ test.describe('AI development access @mock @story @ja', () => {
     const input = page.getByRole('textbox', { name: 'どこを直しますか？' })
     await actions.first().click()
     const original = await input.inputValue()
+    await expect(input).toBeFocused()
+    await page.keyboard.insertText('（追記）')
+    await expect(input).toHaveValue(original + '（追記）')
     const edited = '検索画面に部署名を表示したい'
     await input.fill(edited)
     await input.press('Escape')
