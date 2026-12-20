@@ -9,6 +9,30 @@ const settingsPath = `/${app.groupPath}/${app.slug}/-/settings`
 const envPath = `/api/v1/projects/${seed.projectId}/applications/${app.slug}/branches/production/components/${app.slug}-web/env-vars`
 
 test.describe('App settings environment values @app', () => {
+  test('discarding all settings returns to the empty add form in both layouts @mock @story', async ({ page }) => {
+    await page.goto(`${settingsPath}#env`)
+    const env = page.getByRole('region', { name: '設定値', exact: true })
+    const key = env.getByLabel('名前', { exact: true })
+    const discard = env.getByRole('button', { name: '変更を取り消す', exact: true })
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 640 })
+      await env.getByRole('button', { name: 'APP_TITLE の値を変える' }).click()
+      const edit = env.getByRole('textbox', { name: 'APP_TITLE の新しい値' })
+      await edit.fill('一時的な名前')
+      await edit.press('Enter')
+      await discard.click()
+      await expect(key).toBeFocused()
+      await expect(key).toBeInViewport({ ratio: 1 })
+      await expect(env).not.toContainText('一時的な名前')
+      await page.keyboard.insertText('DRAFT_LABEL')
+      await expect(key).toHaveValue('DRAFT_LABEL')
+      await discard.click()
+      await expect(key).toBeFocused()
+      await expect(key).toBeEmpty()
+      await expect(env.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+    }
+  })
+
   test('the focused add field stays visible after resizing and cancelling Back @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 860 })
     await page.goto(`/${app.groupPath}/${app.slug}`)

@@ -337,7 +337,14 @@ function EnvEditor({ scope, canEdit }: { scope: ComponentScope | undefined; canE
   if (!editingConfig && baseline) setBaseline(undefined)
   const conflict = refusal === 'changed' || (editingConfig && baseline !== undefined && baseline.revision !== config.data?.revision)
 
+  const discarding = useRef(false)
+  useLayoutEffect(() => {
+    if (!discarding.current) return
+    discarding.current = false
+    addName.current?.focus()
+  }, [dirty, editingDirty])
   const discard = () => {
+    discarding.current = true
     setStaged(NO_CHANGES)
     setEditing(undefined)
     form.reset()
