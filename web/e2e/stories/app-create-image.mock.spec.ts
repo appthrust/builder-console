@@ -10,6 +10,30 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a container image @create', () => {
+  test('kanji edits reuse the generated URL after a readable name and reload @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    let generated = ''
+    await withExpectedFailures([freeUrlNameChecks(4)], async () => {
+      await pickImage(page, 'ghcr.io/acme/demo:1')
+      const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+      const url = page.getByTestId('url-name')
+      await name.fill('備品管理')
+      generated = await url.innerText()
+      expect(generated).toMatch(/^app-[0-9a-f]{6}$/)
+      await name.fill('備品管理表')
+      await expect(url).toHaveText(generated)
+      await name.fill('Stock List')
+      await expect(url).toHaveText('stock-list')
+      await page.reload()
+      await expect(name).toHaveValue('Stock List')
+      await name.fill('備品管理')
+      await expect(url).toHaveText(generated)
+      expect(await continueToShare(page)).toBe(generated)
+    })
+    await pickShareScope(page, '自分だけ')
+    await expect(page.getByText(`https://${generated}.commerce.appthrust.test`, { exact: true })).toBeVisible()
+  })
+
   test('returning to an image keeps custom details but cannot advance with an invalid reference @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     await withExpectedFailures([freeUrlNameChecks(3)], async () => {

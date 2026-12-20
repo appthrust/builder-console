@@ -46,6 +46,8 @@ export interface CreateValues {
   /** "URL になる名前"; follows the suggestion until the user edits it (「変える」). */
   urlName: string
   urlNameEdited: boolean
+  /** Stable random suggestion for names without a reading, independent of manual edits. */
+  urlNameFallback?: string
   scope: ShareScope
   /** null = untouched: the owner group. */
   shareGroupIds: string[] | null
@@ -68,6 +70,7 @@ export function commitTagDraft(form: CreateFormApi): void {
 }
 
 export function initialValues(groupId: string): CreateValues {
+  const urlNameFallback = suggestUrlName('')
   return {
     entry: undefined,
     imageRef: '',
@@ -79,7 +82,8 @@ export function initialValues(groupId: string): CreateValues {
     tags: [],
     tagDraft: '',
     groupId,
-    urlName: suggestUrlName(''),
+    urlName: urlNameFallback,
+    urlNameFallback,
     urlNameEdited: false,
     // Without an owner group there is no group to share with by default: the app starts private.
     scope: groupId ? 'group' : 'private',
@@ -186,7 +190,12 @@ export type CreateFormApi = ReactFormExtendedApi<
 export function useCreateForm(groupId: string, restored?: CreateValues): CreateFormApi {
   // Fixed for the page's lifetime: changed defaults would reset the answers
   // (and the suggested URL name is random for names without letters).
-  const [defaultValues] = useState(() => restored ?? initialValues(groupId))
+  const [defaultValues] = useState(() => {
+    if (!restored) return initialValues(groupId)
+    if (restored.urlNameFallback) return restored
+    const generated = !restored.urlNameEdited && /^app-[0-9a-f]{6}$/.test(restored.urlName)
+    return { ...restored, urlNameFallback: generated ? restored.urlName : suggestUrlName('') }
+  })
   return useForm({ defaultValues })
 }
 
@@ -202,8 +211,9 @@ export function syncUrlName(form: CreateFormApi): void {
   if (next !== values.urlName) form.setFieldValue('urlName', next)
 }
 
-export function suggestedUrlName(values: Pick<CreateValues, 'entry' | 'repository' | 'templateId' | 'displayName'>): string {
+export function suggestedUrlName(values: Pick<CreateValues, 'entry' | 'repository' | 'templateId' | 'displayName' | 'urlNameFallback'>): string {
   if (values.entry === 'existing' && values.repository) return urlNameFromRepository(values.repository.fullName)
   const urlWord = values.entry === 'template' ? businessTemplateById(values.templateId)?.urlWord : undefined
-  return urlWord ? suggestUrlName(values.displayName, () => urlWord) : suggestUrlName(values.displayName)
+  const fallback = urlWord ?? values.urlNameFallback
+  return suggestUrlName(values.displayName, fallback ? () => fallback : undefined)
 }

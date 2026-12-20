@@ -42,6 +42,7 @@ const sessionSchema = z.object({
     intent: z.string(), templateId: z.string().optional(), displayName: z.string(), description: z.string(),
     templateDefaults: z.object({ displayName: z.string(), description: z.string() }).optional(),
     tags: z.array(z.string()), tagDraft: z.string().default(''), groupId: z.string(), urlName: z.string(), urlNameEdited: z.boolean(),
+    urlNameFallback: z.string().regex(/^app-[0-9a-f]{6}$/).optional(),
     scope: z.enum(['private', 'group', 'company', 'public']), shareGroupIds: z.array(z.string()).nullable(),
   }),
   step: z.enum(createSteps),
