@@ -10,7 +10,9 @@ export function directoryCandidates(entries: DirectoryEntry[] | undefined, statu
 
 /** Directory candidates reuse the existing view's draft and initial-publication gates. */
 export function isFinished(view: AppView): boolean {
-  return !view.draft && !view.unreadableBuild && view.build === undefined && view.status !== 'deploying'
+  if (view.draft || view.unreadableBuild || view.status === 'deploying') return false
+  // A completed AI draft can outlive publication, but completion alone does not mean it is serving.
+  return !view.build || (view.build.phase === 'done' && view.status === 'live' && Boolean(view.url))
 }
 
 type StoreFields = Pick<DirectoryEntry, 'screenshots' | 'capabilities'> & { guide?: string }

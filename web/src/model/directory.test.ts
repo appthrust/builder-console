@@ -56,11 +56,22 @@ describe('isFinished', () => {
   const builds: AppView['build'][] = [undefined, { draftId: 'draft-1', phase: 'implementing' }, { draftId: 'draft-1', phase: 'done' }]
 
   for (const [status, expected] of statuses) {
-    test(`${status}: only non-drafts without a build or deployment are finished`, () => {
+    test(`${status}: a build without a serving URL stays unlisted`, () => {
       expect(builds.map((build) => isFinished(view({ status, build })))).toEqual([expected, false, false])
       expect(builds.map((build) => isFinished(view({ status, build, draft: true })))).toEqual([false, false, false])
     })
   }
+  test('a live app remains listed after AI creation without exposing unfinished or unreadable builds', () => {
+    const published = { url: 'https://estimate.example.test', build: { draftId: 'estimate', phase: 'done' as const } }
+    expect(isFinished(view(published))).toBe(true)
+    expect(isFinished(view({ ...published, draft: true }))).toBe(false)
+    expect(isFinished(view({ ...published, unreadableBuild: true }))).toBe(false)
+    expect(isFinished(view({ ...published, build: { ...published.build, phase: 'implementing' } }))).toBe(false)
+    for (const status of ['deploying', 'unknown', 'failed', 'unfinished'] as const) {
+      expect(isFinished(view({ ...published, status }))).toBe(false)
+    }
+  })
+
   test('a linked unreadable creating draft is not finished; generic unknown status is unchanged', () => {
     expect(isFinished(view({ status: 'unknown', unreadableBuild: true }))).toBe(false)
     expect(isFinished(view({ status: 'unknown' }))).toBe(true)
