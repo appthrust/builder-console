@@ -59,6 +59,17 @@ const entry: DirectoryEntry = {
 }
 
 describe('matchesDirectoryEntrySearch', () => {
+  test('permanent links match exact IDs even after an app moves', () => {
+    const origin = 'https://console.example.org'
+    const term = appSearchTerm(`${origin}/-/apps/%69nventory/?as=user#comments`, origin)
+    expect(term).toBe('/-/apps/inventory')
+    expect(matchesAppSearch({ ...app, path: 'new/location' }, term)).toBe(true)
+    expect(matchesDirectoryEntrySearch(entry, term)).toBe(true)
+    expect(matchesAppSearch({ ...app, id: 'inventory-extra', description: term }, term)).toBe(false)
+    expect(matchesDirectoryEntrySearch(entry, '/-/apps/INVENTORY')).toBe(false)
+    expect(matchesDirectoryEntrySearch(entry, appSearchTerm('https://other.example.org' + term, origin))).toBe(false)
+    expect(appSearchTerm('/-/apps/bad%zz', origin)).toBe('/-/apps/bad%zz')
+  })
   test('matches exact parent paths, not similarly named siblings or personal apps', () => {
     const ancestors = ancestorNames([
       { path: 'sales/team-a', name: '営業1課' },

@@ -312,6 +312,27 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.getByText(/見つかりませんでした。言葉を変えて/)).toBeVisible()
   })
 
+  test('permanent link search finds the current app or its request action @mock @story', async ({ page, mock }) => {
+    const app = seed.apps.mitsumori
+    const link = `/-/apps/${app.id}`
+    await page.goto('/')
+    const search = page.getByRole('searchbox')
+    await search.fill(`${new URL(page.url()).origin}${link}?as=user#comments`)
+    await search.press('Enter')
+    await expect(search).toHaveValue(link)
+    await page.getByRole('link', { name: '見積作成を管理する' }).click()
+    await expect(page).toHaveURL(`/${app.groupPath}/${app.slug}`)
+    await page.goBack()
+    await expect(search).toHaveValue(link)
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/company')
+    await search.fill(link)
+    await search.press('Enter')
+    await expect(page.getByRole('link', { name: '見積作成を開く' })).toHaveCount(0)
+    await page.getByRole('link', { name: '見積作成を使いたい' }).click()
+    await expect(page).toHaveURL(/request-access\/mitsumori/)
+  })
+
   test('searching a pasted app link keeps only its path and respects viewer access @mock @story', async ({ page, mock }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`
