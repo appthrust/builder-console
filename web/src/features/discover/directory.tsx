@@ -27,12 +27,14 @@ export function DirectoryPage({ q }: { q: string }) {
   // Server substring filtering would discard multi-word and width-normalized matches.
   const entries = useQuery(directoryAppsQuery())
   const lookup = useAppViews(me.projectId)
+  const ready = entries.data !== undefined && !lookup.loading && groups.length > 0
 
   return (
     <div className="space-y-6">
       <PageHeader title={copy.directory.title} lead={copy.directory.lead} />
       <SearchBox id="directory-search" label={copy.directory.search} q={q}
         onSearch={(term) => void navigate({ href: paths.directorySearch(term) })} />
+      {q && !ready ? <ClearSearchLink href={paths.directory} inputId="directory-search" /> : null}
       <StatusLoadNotice lookup={lookup} />
       {entries.isRefetchError ? <StaleNotice updatedAt={entries.dataUpdatedAt} refetching={entries.isFetching} onRetry={() => void entries.refetch()} /> : null}
       {entries.isLoadingError ? (
@@ -46,7 +48,7 @@ export function DirectoryPage({ q }: { q: string }) {
           action={me.directoryPublicURL ? <LinkButton href={directoryLinks.groups(me.directoryPublicURL)} external>{copy.nav.people}</LinkButton> : undefined}
         />
       ) : q ? (
-        <DirectorySearchResults entries={entries.data} q={q} lookup={lookup} />
+        <DirectorySearchResults entries={entries.data} q={q} lookup={lookup} stale={entries.isRefetchError || lookup.stale || lookup.failed} />
       ) : (
         <DirectoryGroups groups={groups} entries={entries.data} lookup={lookup} personId={me.person.id} />
       )}
@@ -124,10 +126,11 @@ function GroupCard({ card }: { card: DirectoryGroupCard }) {
   )
 }
 
-function DirectorySearchResults({ entries, q, lookup }: { entries: DirectoryEntry[]; q: string; lookup: AppViews }) {
+function DirectorySearchResults({ entries, q, lookup, stale }: { entries: DirectoryEntry[]; q: string; lookup: AppViews; stale: boolean }) {
   const { groups } = useShell()
   const ancestors = useMemo(() => ancestorNames(groups), [groups])
   const matches = storeOrder(entries.filter((entry) => isFinished(lookup.viewFor(entry)) && matchesDirectoryEntrySearch(entry, q, ancestors)))
+  const empty = !stale && matches.length === 0
   // Apps without a group gather in one section after the groups, under no group's name.
   const byGroup = new Map<string, { group: DirectoryEntry['group']; entries: DirectoryEntry[] }>()
   for (const entry of matches) {
@@ -144,11 +147,11 @@ function DirectorySearchResults({ entries, q, lookup }: { entries: DirectoryEntr
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 id="directory-results" className="break-words text-lg font-semibold text-stone-900">{copy.home.resultsTitle(q)}</h2>
-          <p aria-live="polite" aria-atomic="true" className="mt-1 text-sm text-stone-500">{text.home.resultsCount(matches.length)}</p>
+          <p aria-live="polite" aria-atomic="true" className="mt-1 text-sm text-stone-500">{matches.length || empty ? text.home.resultsCount(matches.length) : null}</p>
         </div>
         <ClearSearchLink href={paths.directory} inputId="directory-search" />
       </div>
-      {sections.length === 0 ? <EmptyState icon={<Search aria-hidden />} title={copy.home.noResults} /> : sections.map((section) => (
+      {empty ? <EmptyState icon={<Search aria-hidden />} title={copy.home.noResults} /> : sections.map((section) => (
         <section key={section.group?.id ?? '-'} aria-labelledby={`directory-${section.group?.id ?? 'no-group'}`}>
           <h3 id={`directory-${section.group?.id ?? 'no-group'}`} className="mb-2 text-base font-semibold text-stone-900">
             {section.group
