@@ -9,7 +9,13 @@ export function ShareSection({ access, onShare }: { access: AccessDisplay; onSha
   return (
     <SettingsCard id="share" title={copy.app.settings.share}>
       <p className="mb-3 text-sm text-stone-700" data-testid="settings-access-status">{access.label}</p>
-      <Button onClick={onShare}>{sharingCopy.title}</Button>
+      <Button
+        className="scroll-mt-20 scroll-mb-4"
+        onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+        onClick={onShare}
+      >
+        {sharingCopy.title}
+      </Button>
     </SettingsCard>
   )
 }

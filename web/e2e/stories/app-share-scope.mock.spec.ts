@@ -19,6 +19,24 @@ test('settings share anchor does not inherit the viewer introduction scroll posi
   await expect(share).toBeInViewport({ ratio: 1 })
 })
 
+test('closing sharing after a resize returns to the visible settings button @mock @story', async ({ page }) => {
+  const app = seed.apps.mitsumori
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+  const trigger = page.locator('#share').getByRole('button', { name: '共有' })
+  const group = page.getByRole('checkbox', { name: '営業2課' })
+  for (const edit of [true, false]) {
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await trigger.click()
+    await expect(group).not.toBeChecked()
+    if (edit) await group.click()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.keyboard.press('Escape')
+    if (edit) await page.getByRole('button', { name: '保存せずに閉じる', exact: true }).click()
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('Back between app tabs discards sharing edits only after confirmation @mock @story', async ({ page }) => {
   const app = seed.apps.mitsumori
   const path = `/${app.groupPath}/${app.slug}`
