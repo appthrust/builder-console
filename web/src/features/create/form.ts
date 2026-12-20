@@ -45,7 +45,7 @@ export interface CreateValues {
   tagDraft: string
   /** The owner group; '' = 自分だけ, no group (ひな形 only, where the Project allows it: `ownerChoiceAllowed`). */
   groupId: string
-  /** "URL になる名前"; follows the suggestion until the user edits it (「変える」). */
+  /** "URL になる名前"; opening the editor alone does not override the suggestion. */
   urlName: string
   urlNameEdited: boolean
   /** Stable random suggestion for names without a reading, independent of manual edits. */
@@ -202,8 +202,8 @@ export function useCreateForm(groupId: string, restored?: CreateValues): CreateF
 }
 
 /**
- * Keeps "URL になる名前" on the suggestion until the user takes it over with
- * 「変える」: from the picked repository (作ったコードから), else from the name;
+ * Keeps "URL になる名前" automatic until the user changes the value.
+ * The suggestion comes from the picked repository (作ったコードから), else from the name;
  * a kanji-only name on a business template takes the template's English word.
  */
 export function syncUrlName(form: CreateFormApi): void {

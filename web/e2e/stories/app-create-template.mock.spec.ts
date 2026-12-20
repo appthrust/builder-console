@@ -226,6 +226,32 @@ test.describe('App create from a business template @create', () => {
     })
   })
 
+  test('opening the URL editor does not pin an untouched suggestion @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(6)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })
+      const edit = page.getByRole('button', { name: '変える', exact: true })
+      const input = page.getByRole('textbox', { name: 'URL になる名前' })
+      await name.fill('Stock Ledger')
+      await edit.click()
+      await input.press('Escape')
+      await expect(edit).toBeFocused()
+      await name.fill('Stock Archive')
+      await expect(page.getByTestId('url-name')).toHaveText('stock-archive')
+      await edit.click()
+      await name.fill('Stock Report')
+      await expect(input).toHaveValue('stock-report')
+      await page.reload()
+      await expect(page.getByTestId('url-name')).toHaveText('stock-report')
+      await edit.click()
+      await input.fill('manual-stock')
+      await input.press('Escape')
+      await name.fill('Stock Ledger')
+      await expect(input).toHaveValue('manual-stock')
+    })
+  })
+
   test('a pasted URL name is not truncated and automatic naming can be restored @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await openCreateWizard(page)

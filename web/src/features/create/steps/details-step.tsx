@@ -2,7 +2,7 @@
 // Existing work asks for its source first.
 import { useStore } from '@tanstack/react-form'
 import { Plus, X } from 'lucide-react'
-import { useRef, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import type { GroupNode } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
 import { appUrl, isValidAppName } from '../../../model/create'
@@ -203,14 +203,21 @@ function UrlNameField({
   domain: string | undefined
 }) {
   const edited = useStore(form.store, (state) => state.values.urlNameEdited)
+  const [editing, setEditing] = useState(false)
   const editButton = useRef<HTMLButtonElement>(null)
   const urlInput = useRef<HTMLInputElement>(null)
   const shown = error ?? (taken ? copy.create.details.urlNameTaken : undefined)
   const url = domain && isValidAppName(value) ? appUrl(value, domain) : undefined
   const suggestion = taken?.suggestion
+  const closeEditor = () => {
+    setEditing(false)
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) editButton.current?.focus()
+    })
+  }
   return (
     <div>
-      {edited ? (
+      {editing || edited ? (
         <Field
           id="create-url"
           label={copy.create.details.urlName}
@@ -222,7 +229,15 @@ function UrlNameField({
             id="create-url"
             ref={urlInput}
             value={value}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(event) => {
+              if (!edited) form.setFieldValue('urlNameEdited', true)
+              onChange(event.target.value)
+            }}
+            onKeyDown={(event) => {
+              if (edited || event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
+              event.preventDefault()
+              closeEditor()
+            }}
             onBlur={onBlur}
             invalid={Boolean(shown)}
             autoComplete="off"
@@ -234,9 +249,7 @@ function UrlNameField({
             form.setFieldValue('urlNameEdited', false)
             syncUrlName(form)
             onBlur()
-            requestAnimationFrame(() => {
-              if (document.activeElement === document.body) editButton.current?.focus()
-            })
+            closeEditor()
           }}>
             {copy.create.details.urlNameReset}
           </Button>
@@ -256,7 +269,7 @@ function UrlNameField({
               size="sm"
               ref={editButton}
               aria-describedby="create-url-label"
-              onClick={() => form.setFieldValue('urlNameEdited', true)}
+              onClick={() => setEditing(true)}
             >
               {copy.create.details.urlNameEdit}
             </Button>
