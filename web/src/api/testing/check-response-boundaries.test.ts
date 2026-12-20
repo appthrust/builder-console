@@ -23,6 +23,17 @@ function rulesOf(file: string, text: string): Rule[] {
 }
 
 describe('findViolations', () => {
+  test('both sides of a re-export cycle see the same wire boundary, and a later scan sees edits', () => {
+    const files = new Map([
+      ['api/a.ts', "export * from './b'; export * from '@appthrust/api-schema'"],
+      ['api/b.ts', "export * from './a'"],
+      ['features/one.ts', "import * as a from '../api/a'"],
+      ['features/two.ts', "import * as b from '../api/b'"],
+    ])
+    expect(findViolations(files).map(v => v.file)).toEqual(['features/one.ts', 'features/two.ts'])
+    files.set('api/a.ts', "export * from './b'")
+    expect(findViolations(files)).toEqual([])
+  })
   test.each<[string, string, Rule[]]>([
     ['raw Platform client', "import { createPlatformTransport } from '../../api/client'", ['raw-platform-client']],
     ['type-only Platform client', "import type { PlatformApiClient } from '../../api/client'", ['raw-platform-client']],

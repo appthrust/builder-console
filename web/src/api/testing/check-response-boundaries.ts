@@ -54,22 +54,33 @@ function resolveModule(files: ReadonlyMap<string, string>, from: string, specifi
 
 const moduleId = (file: string) => file.replace(/\.tsx?$/, '').replace(/\/index$/, '')
 
-function parse(file: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+// Reuse syntax within one scan, never a partial rule result from a traversal
+// through a cycle. The same module may be reached by many importers.
+class Scan {
+  private readonly parsed = new Map<string, ts.SourceFile>()
+
+  constructor(readonly files: ReadonlyMap<string, string>) {}
+
+  source(file: string): ts.SourceFile {
+    let source = this.parsed.get(file)
+    if (!source) {
+      source = ts.createSourceFile(file, this.files.get(file)!, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+      this.parsed.set(file, source)
+    }
+    return source
+  }
 }
 
 /** The rules a module breaks for its importers by re-exporting raw modules or the wire package (barrels, aliases). */
-function reexportRules(files: ReadonlyMap<string, string>, file: string, seen = new Set<string>()): Set<Rule> {
+function reexportRules(scan: Scan, file: string, seen = new Set<string>()): Set<Rule> {
   const rules = new Set<Rule>()
   const id = moduleId(file)
   if (/^api\/contracts\/console\/schema(?:\/|$)/.test(id) || id === 'api/contracts/platform/lifecycle-router') rules.add('wire-schema-import')
   if (seen.has(file)) return rules
   seen.add(file)
-  const text = files.get(file)
-  if (text === undefined) return rules
-  for (const statement of parse(file, text).statements) {
+  for (const statement of scan.source(file).statements) {
     if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue
-    for (const rule of specifierRules(files, file, statement.moduleSpecifier.text, exportedNames(statement), seen)) rules.add(rule)
+    for (const rule of specifierRules(scan, file, statement.moduleSpecifier.text, exportedNames(statement), seen)) rules.add(rule)
   }
   return rules
 }
@@ -81,14 +92,14 @@ function exportedNames(statement: ts.ExportDeclaration): string[] | undefined {
 }
 
 /** What importing `names` (undefined: everything) from `specifier` breaks. */
-function specifierRules(files: ReadonlyMap<string, string>, from: string, specifier: string, names: string[] | undefined, seen = new Set<string>()): Set<Rule> {
+function specifierRules(scan: Scan, from: string, specifier: string, names: string[] | undefined, seen = new Set<string>()): Set<Rule> {
   if (isWireSpecifier(specifier)) return new Set(['wire-schema-import'])
-  const target = resolveModule(files, from, specifier)
+  const target = resolveModule(scan.files, from, specifier)
   if (!target) return new Set()
   const id = moduleId(target)
   if (Object.hasOwn(RAW_MODULES, id)) return new Set([RAW_MODULES[id]!])
   if (id === 'api/console' && (names === undefined || names.some((name) => Object.hasOwn(RAW_CONSOLE_SYMBOLS, name)))) return new Set(['raw-console-api'])
-  return reexportRules(files, target, seen)
+  return reexportRules(scan, target, seen)
 }
 
 function importedNames(clause: ts.ImportClause | undefined): string[] | undefined {
@@ -102,13 +113,13 @@ function importedNames(clause: ts.ImportClause | undefined): string[] | undefine
 }
 
 /** Local names (and namespace aliases) bound to the wire package in this file, directly or through a barrel. */
-function wireBindings(files: ReadonlyMap<string, string>, file: string, source: ts.SourceFile) {
+function wireBindings(scan: Scan, file: string, source: ts.SourceFile) {
   const names = new Set<string>()
   const namespaces = new Set<string>()
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
     const specifier = statement.moduleSpecifier.text
-    if (!isWireSpecifier(specifier) && !reexportsWire(files, file, specifier)) continue
+    if (!isWireSpecifier(specifier) && !reexportsWire(scan, file, specifier)) continue
     const bindings = statement.importClause?.namedBindings
     if (statement.importClause?.name) names.add(statement.importClause.name.text)
     if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text)
@@ -117,9 +128,9 @@ function wireBindings(files: ReadonlyMap<string, string>, file: string, source: 
   return { names, namespaces }
 }
 
-function reexportsWire(files: ReadonlyMap<string, string>, from: string, specifier: string): boolean {
-  const target = resolveModule(files, from, specifier)
-  return target !== undefined && reexportRules(files, target).has('wire-schema-import')
+function reexportsWire(scan: Scan, from: string, specifier: string): boolean {
+  const target = resolveModule(scan.files, from, specifier)
+  return target !== undefined && reexportRules(scan, target).has('wire-schema-import')
 }
 
 function referencesWire(node: ts.Node, wire: { names: Set<string>; namespaces: Set<string> }): boolean {
@@ -141,21 +152,22 @@ function referencesWire(node: ts.Node, wire: { names: Set<string>; namespaces: S
 /** Every violation in the in-scope files of `files` (src-relative path → source text). */
 export function findViolations(files: ReadonlyMap<string, string>): Violation[] {
   const violations: Violation[] = []
-  for (const [file, text] of files) {
+  const scan = new Scan(files)
+  for (const file of files.keys()) {
     if (!inScope(file)) continue
-    const source = parse(file, text)
+    const source = scan.source(file)
     const add = (rule: Rule, node: ts.Node) => violations.push({ file, rule, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1 })
-    const wire = wireBindings(files, file, source)
+    const wire = wireBindings(scan, file, source)
     const visit = (node: ts.Node) => {
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
         const names = ts.isImportDeclaration(node) ? importedNames(node.importClause) : exportedNames(node)
         // Domain declarations derive Platform vocabulary; re-exporting raw schemas still leaks the wire.
         const domainDefinition = file.startsWith('model/contracts/') && ts.isImportDeclaration(node) && isWireSpecifier(node.moduleSpecifier.text)
-        if (!domainDefinition) for (const rule of specifierRules(files, file, node.moduleSpecifier.text, names)) add(rule, node)
+        if (!domainDefinition) for (const rule of specifierRules(scan, file, node.moduleSpecifier.text, names)) add(rule, node)
       } else if (ts.isCallExpression(node)) {
         const callee = node.expression
         if (callee.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) {
-          for (const rule of specifierRules(files, file, node.arguments[0].text, undefined)) add(rule, node)
+          for (const rule of specifierRules(scan, file, node.arguments[0].text, undefined)) add(rule, node)
         } else if (ts.isIdentifier(callee) && callee.text === 'fetch') {
           add('direct-fetch', node)
         } else if (ts.isPropertyAccessExpression(callee)) {
