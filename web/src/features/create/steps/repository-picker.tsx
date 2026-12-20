@@ -71,27 +71,27 @@ export function RepositoryPicker({
   }, [selected])
 
   return (
-    <Field id="create-repository" label={copy.create.existing.repository} hint={copy.create.existing.repositoryHint} error={error}>
-      {selected ? (
-        <div
-          className="flex flex-wrap items-center gap-3 rounded-md border border-accent bg-accent-soft px-3 py-2"
-          data-testid="picked-repository"
-        >
-          <span className="sr-only">{copy.create.existing.selected}: </span>
-          <span className="min-w-0 font-mono text-sm break-all text-stone-900">{selected.fullName}</span>
-          <Button
-            ref={changeButton}
-            tone="ghost"
-            size="sm"
-            className="ml-auto scroll-mt-20"
-            onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
-            onClick={() => onSelect(undefined)}
+    <div className="max-w-xl">
+      <Field id="create-repository" label={copy.create.existing.repository} hint={copy.create.existing.repositoryHint} error={error}>
+        {selected ? (
+          <div
+            className="flex flex-wrap items-center gap-3 rounded-md border border-accent bg-accent-soft px-3 py-2"
+            data-testid="picked-repository"
           >
-            {copy.create.existing.change}
-          </Button>
-        </div>
-      ) : (
-        <div className="max-w-xl">
+            <span className="sr-only">{copy.create.existing.selected}: </span>
+            <span className="min-w-0 font-mono text-sm break-all text-stone-900">{selected.fullName}</span>
+            <Button
+              ref={changeButton}
+              tone="ghost"
+              size="sm"
+              className="ml-auto scroll-mt-20"
+              onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+              onClick={() => onSelect(undefined)}
+            >
+              {copy.create.existing.change}
+            </Button>
+          </div>
+        ) : (
           <div className="relative">
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-stone-400" />
             <TextInput
@@ -123,6 +123,10 @@ export function RepositoryPicker({
               onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest' })}
             />
           </div>
+        )}
+      </Field>
+      {!selected ? (
+        <>
           <div className="mt-2" aria-live="polite">
             {pending || (repositories.isFetching && rows.length === 0) ? (
               <div className="space-y-1.5" aria-label={copy.create.existing.loading}>
@@ -175,8 +179,8 @@ export function RepositoryPicker({
               {copy.create.existing.more(Math.min(PICKER_ROWS, allRows.length - limit))}
             </Button>
           ) : null}
-        </div>
-      )}
-    </Field>
+        </>
+      ) : null}
+    </div>
   )
 }

@@ -12,6 +12,26 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('missing repository guidance stays beside search even with expanded results @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await openCreateWizard(page)
+    await page.getByRole('button', { name: /作ったコードから/ }).click()
+    const search = page.getByRole('searchbox')
+    const error = page.getByText('置き場を選んでください。', { exact: true })
+    await withExpectedFailures([freeUrlNameChecks(2)], async () => {
+      await fillAppDetails(page, { displayName: 'QA Validation' })
+      await page.getByRole('button', { name: '次の 2 件を表示' }).click()
+      await page.getByRole('button', { name: '次へ', exact: true }).click()
+      await expect(search).toBeFocused()
+      await expect(search).toHaveAccessibleDescription('置き場を選んでください。')
+      await expect(error).toBeInViewport({ ratio: 1 })
+      await search.fill('customer')
+      await page.getByRole('button', { name: 'acme/customer-book' }).click()
+      await expect(error).toHaveCount(0)
+      await expect(page.getByRole('textbox', { name: 'アプリの名前 必須' })).toHaveValue('QA Validation')
+    })
+  })
+
   test('tabbing back through repository results reveals the search above the list @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await openCreateWizard(page)
