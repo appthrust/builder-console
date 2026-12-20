@@ -169,6 +169,22 @@ function expectVariables(body: unknown, featureValue?: string) {
 }
 
 test.describe('App settings update @app', () => {
+  test('staying after a tab change reveals the last edited field on a narrow screen @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.goto(`/${app.groupPath}/${app.slug}/-/settings`)
+    const name = page.getByRole('textbox', { name: /^アプリの名前/ })
+    const description = page.getByRole('textbox', { name: '説明', exact: true })
+    await name.fill('見積作成・編集中')
+    await description.fill('入力を続ける説明')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.getByRole('link', { name: '更新履歴', exact: true }).click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(description).toBeFocused()
+    await expect(description).toBeInViewport({ ratio: 1 })
+    await expect(description).toHaveValue('入力を続ける説明')
+    await expect(name).toHaveValue('見積作成・編集中')
+  })
+
   test('Back with the mobile menu open lets the user cancel directly into the edited field @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     const app = seed.apps.mitsumori

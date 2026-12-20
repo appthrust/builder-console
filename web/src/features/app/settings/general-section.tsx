@@ -85,7 +85,10 @@ export function GeneralSection({ app, canEdit }: { app: BusinessApp; canEdit: bo
           event.preventDefault()
           void form.handleSubmit()
         }}
-        className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_12rem]"
+        className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_12rem] [&_:is(input,textarea)]:scroll-mt-48 md:[&_:is(input,textarea)]:scroll-mt-24 [&_:is(input,textarea)]:scroll-mb-4"
+        onFocus={({ target }) => {
+          if (target === lastEdited.current) target.scrollIntoView({ block: 'nearest' })
+        }}
       >
         <form.Field name="displayName">
           {(field) => {
