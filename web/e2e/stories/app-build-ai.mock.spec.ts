@@ -7,6 +7,27 @@ const KICKOFF_REPLY = textJa.questions.kickoffReply
 // Build Session replaces the former AI-dialog/wizard story. Mock lifecycle is
 // advanced only after each asynchronous write has been acknowledged.
 test.describe('AI build session @app-build-ai', () => {
+  test('a failed customization identifies its template and cannot retry a different selection @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/new')
+    const input = page.getByLabel('やりたいことを書く', { exact: true })
+    await input.fill('経理用の経費集計を作りたい')
+    const customize = page.getByRole('button', { name: 'AI でカスタマイズ', exact: true })
+    const failure = page.locator('#build-start-failure')
+    const retry = page.getByRole('button', { name: 'もう一度試す', exact: true })
+    await page.route('**/config', route => route.fulfill({ json: { unexpected: true } }), { times: 2 })
+    await customize.first().click()
+    await expect(failure).toContainText('在庫管理')
+    await page.getByTestId('template-biz-master-postgres').click()
+    await expect(retry).toHaveCount(0)
+    await customize.nth(1).click()
+    await expect(failure).toContainText('マスター管理')
+    await expect(input).toHaveValue('経理用の経費集計を作りたい')
+    const write = await captureWrite(page, 'POST', `/api/v1/projects/${seed.projectId}/application-drafts`, () => retry.click())
+    expect(write.body).toMatchObject({ intent: expect.stringContaining('取引先や品目') })
+    await expect(page.getByRole('log', { name: 'AI との会話' })).toContainText('取引先や品目')
+  })
+
   test('editing a failed AI opening retires the old retry and sends only the new request @mock @story', async ({ page }) => {
     await page.goto('/new')
     const input = page.getByLabel('やりたいことを書く', { exact: true })

@@ -42,7 +42,7 @@ import { newSessionEngine } from '../build/new-session-engine'
 import { BuildStartFailure } from '../build/start-failure'
 import { consoleConfigQuery } from '../../api/queries/console'
 import { clearCreateSession, createSteps, readCreateSession, readGroupSession, restoreCreateDraft, saveCreateSession, type Step } from './persistence'
-import { businessTemplateById, joinBusinessTemplates } from './templates'
+import { businessTemplateById, joinBusinessTemplates, type BusinessTemplate } from './templates'
 import { ConfirmStep, type AdoptionImage, type KeptSourceState } from './steps/confirm-step'
 import { DetailsStep, type TakenUrlName } from './steps/details-step'
 import { ShareStep } from './steps/share-step'
@@ -199,7 +199,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const [cancellingLaunch, setCancellingLaunch] = useState(false)
   const [launchCancelled, setLaunchCancelled] = useState(() => cancelledBeforeReopen)
   useEffect(() => { cancelledBeforeReopen = false }, [])
-  const [buildError, setBuildError] = useState<{ error: unknown; intent: string; groupId: string }>()
+  const [buildError, setBuildError] = useState<{ error: unknown; intent: string; groupId: string; template?: BusinessTemplate }>()
   const [completed, setCompleted] = useState(false)
   const completedRef = useRef(false)
   const [showDetailsErrors, setShowDetailsErrors] = useState(false)
@@ -416,6 +416,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const chooseTemplate = (id: string) => {
     const selected = templateRows.find((item) => item.id === id)
     if (!selected || !templateUsableFor(selected, 'github-template')) return
+    if (buildError && buildError.template?.id !== id) setBuildError(undefined)
     const current = form.state.values
     if (current.entry === 'template' && current.templateId === id) {
       // Reselecting after a language change refreshes only the defaults originally shown.
@@ -492,6 +493,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   }, [step, showDetailsErrors])
 
   const onEntryChange = (entry: CreateValues['entry']) => {
+    setBuildError(undefined)
     if (entry === form.state.values.entry) return
     applySourceDefaults(entry)
     form.setFieldValue('entry', entry)
@@ -671,7 +673,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     await navigate({ href: paths.app(app.path) })
   }
 
-  const startBuild = async (intent: string) => {
+  const startBuild = async (intent: string, template?: BusinessTemplate) => {
     if (startingBuild || !aiGroupId || !entryReady('ai') || intentOverflow(intent) > 0 || !intent.trim()) return
     setStartingBuild(true)
     setBuildError(undefined)
@@ -683,7 +685,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
       setCompleted(true)
       await navigate({ href: paths.build(session.id) })
     } catch (error) {
-      setBuildError({ error, intent, groupId: aiGroupId })
+      setBuildError({ error, intent, groupId: aiGroupId, template })
     } finally {
       setStartingBuild(false)
     }
@@ -959,7 +961,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
                 aiGroupName={memberGroups.find(group => group.id === aiGroupId)?.name}
                 onIntentChange={() => setBuildError(undefined)}
                 onBuild={() => void startBuild(values.intent)}
-                onCustomize={(template) => void startBuild(template.seed)}
+                onCustomize={(template) => void startBuild(template.seed, template)}
                 startingBuild={startingBuild}
                 onTemplate={chooseTemplate}
                 onExisting={() => { onEntryChange('existing'); patch({ step: 1 }) }}
@@ -1075,8 +1077,11 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
         </CardBody>
       </Card>
       {step === 0 && buildError && buildError.groupId === aiGroupId ? (
-        <div id="build-start-failure" className="mt-4">
-          <BuildStartFailure error={buildError.error} busy={startingBuild} onRetry={() => void startBuild(buildError.intent)} />
+        <div id="build-start-failure" className="mt-4 scroll-mt-20">
+          {buildError.template ? (
+            <p className="mb-2 text-sm font-medium">{text.retryTemplate(buildError.template.name)}</p>
+          ) : null}
+          <BuildStartFailure error={buildError.error} busy={startingBuild} onRetry={() => void startBuild(buildError.intent, buildError.template)} />
         </div>
       ) : null}
     </div>

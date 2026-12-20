@@ -140,6 +140,7 @@ export const textEn: typeof textJa = {
   retryBuild: 'Try again',
   inputKept: 'Your input has been kept.',
   customizeWithAi: 'Customize with AI',
+  retryTemplate: (name: string) => `Customize with AI: ${name}`,
   keptGroup: {
     title: 'You can’t continue creating this app',
     body: (group: string) => `This unfinished app belongs to ${group}, and you no longer belong to ${group}. Ask your administrator to add you to ${group}, then reopen this page.`,

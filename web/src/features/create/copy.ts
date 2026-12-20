@@ -172,6 +172,7 @@ export const textJa = {
   retryBuild: 'もう一度試す',
   inputKept: '入力した内容は残っています。',
   customizeWithAi: 'AI でカスタマイズ',
+  retryTemplate: (name: string) => `AI でカスタマイズ：${name}`,
   /** A resumed creation whose app already exists in a group the caller no longer belongs to: it is not continued (nor moved) here. */
   keptGroup: {
     title: 'このアプリの作成は続けられません',
