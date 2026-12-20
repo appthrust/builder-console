@@ -25,6 +25,23 @@ test.describe('App data @app-data', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
+  test('mobile page controls bring the new records into view without losing keyboard position @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`${dataUrl}?table=public.stock_movements&orderBy=id&direction=asc`)
+    const results = page.getByRole('group', { name: '入出庫', exact: true })
+    const next = page.getByRole('button', { name: '次の 50 行' })
+    const previous = page.getByRole('button', { name: '前の 50 行' })
+    for (const [button, sequence] of [[next, 51], [next, 101], [previous, 51], [previous, 1]] as const) {
+      await button.click()
+      await expect(results).toBeFocused()
+      const first = results.getByRole('link').first()
+      await expect(first).toContainText(String(sequence).padStart(12, '0'))
+      await expect(first).toBeInViewport({ ratio: 1 })
+      await page.keyboard.press('Tab')
+      await expect(first).toBeFocused()
+    }
+  })
+
   test('mobile data search stays visible when clearing and typing another term @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(`${dataUrl}?table=public.suppliers`)

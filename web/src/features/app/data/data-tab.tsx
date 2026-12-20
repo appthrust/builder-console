@@ -147,6 +147,22 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
     ...(q ? { q } : {}),
   })
 
+  const results = useRef<HTMLDivElement>(null)
+  const paging = useRef<{ offset: number; trigger: Element | null } | null>(null)
+  const changePage = (next: number, replace = false) => {
+    paging.current = { offset: next, trigger: document.activeElement }
+    go({ ...grid, offset: next ? String(next) : undefined }, replace, false)
+  }
+  useEffect(() => {
+    const request = paging.current
+    if (!request || rows.isPlaceholderData || rows.isPending) return
+    paging.current = null
+    if (offset !== request.offset || !rows.isSuccess || search.row) return
+    if (document.activeElement !== request.trigger && document.activeElement !== document.body) return
+    results.current?.focus({ preventScroll: true })
+    results.current?.scrollIntoView({ block: 'start' })
+  }, [offset, collection.id, search.row, rows.isPlaceholderData, rows.isPending, rows.isSuccess])
+
   // Only the history entry that submitted the change may drop its row link.
   const locationKey = useLocation({ select: (location) => location.state.__TSR_key })
   const [updated, setUpdated] = useState<{ locationKey?: string; row: string }>()
@@ -261,7 +277,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
         failure={blocked}
       >
         {(page, stale) => (
-          <div className="space-y-3">
+          <div ref={results} role="group" aria-labelledby="data-collection-title" tabIndex={-1} className="scroll-mt-20 space-y-3">
             {/* One notice by the grid: the rows' own, else the 表 descriptions'. */}
             {stale ?? (catalogQuery.stale ? <StaleNotice updatedAt={catalogQuery.stale.updatedAt} refetching={catalogQuery.isFetching} onRetry={catalogQuery.refetch} /> : null)}
             {confirmation.unconfirmed && !sheetOpen ? <UnconfirmedNotice confirming={confirmation.confirming} onConfirm={() => void confirmation.confirm()} /> : null}
@@ -290,7 +306,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
               emptyState={
                 offset > 0 ? (
                   <EmptyState icon={<Table2 />} title={dataText.emptyPage} action={
-                    <Button onClick={() => go({ ...grid, offset: undefined }, true)}>{dataText.firstPage}</Button>
+                    <Button onClick={() => changePage(0, true)}>{dataText.firstPage}</Button>
                   } />
                 ) : q ? (
                   <EmptyState icon={<Search />} title={dataText.noMatches(q)} action={<Button onClick={clearSearch}>{dataText.clearSearch}</Button>} />
@@ -301,7 +317,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
               offset={offset}
               limit={DATA_PAGE_SIZE}
               hasNext={page.truncated}
-              onPage={(next) => go({ ...grid, offset: next ? String(next) : undefined })}
+              onPage={changePage}
               fetchedAt={fetchedAt}
               refreshing={rows.isFetching}
               onRefresh={() => {
