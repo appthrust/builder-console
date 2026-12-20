@@ -98,6 +98,8 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
   const listed = new Set(apps.data?.map((app) => app.id))
   const requestable = storeOrder((directory.data ?? []).filter((entry) =>
     !entry.canOpen && !listed.has(entry.id) && isFinished(lookup.viewFor(entry))))
+  // Both the accessible rows and the finished requestable apps contribute to totals.
+  const complete = apps.isSuccess && directory.isSuccess && !lookup.loading && !lookup.failed && !lookup.stale
   const canCreateHere = me.canCreateApps && me.effectiveGroupIds.includes(group.id)
   const countIn = (child: Group) => {
     const within = (app: { group?: Pick<Group, 'path'> }) =>
@@ -120,7 +122,7 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
                 >
                   <FolderTree aria-hidden className="size-4 text-stone-400" />
                   {child.name}
-                  {apps.data && directory.data && !lookup.loading ? <span className="rounded-full bg-stone-100 px-1.5 text-xs text-stone-500">{countIn(child)}</span> : null}
+                  {complete ? <span className="rounded-full bg-stone-100 px-1.5 text-xs text-stone-500">{countIn(child)}</span> : null}
                 </HrefLink>
               </li>
             ))}
@@ -134,7 +136,7 @@ function GroupApps({ group, subgroups }: { group: Group; subgroups: Group[] }) {
         <AppListSkeleton />
       ) : apps.isLoadingError ? (
         <LoadFailed error={apps.error} onRetry={() => void apps.refetch()} />
-      ) : apps.data.length || (directory.isSuccess && !lookup.loading && !requestable.length) ? (
+      ) : apps.data.length || (complete && !requestable.length) ? (
         <AppTable
           apps={apps.data}
           lookup={lookup}

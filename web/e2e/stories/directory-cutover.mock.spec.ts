@@ -1,6 +1,41 @@
 import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 test.describe('Directory cutover @directory', () => {
+  for (const scope of ['all', 'directory']) {
+    test(`department app totals wait for a successful ${scope} refresh @mock @story`, async ({ page, mock }) => {
+      await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+      const group = seed.groups.sales
+      await page.goto(`/${group.path}/-/apps`)
+      const children = page.getByRole('region', { name: 'サブグループ' })
+      const east = children.getByRole('link', { name: /^営業1部/ })
+      const request = page.getByRole('link', { name: '見積作成を使いたい' })
+      await expect(east).toHaveAccessibleName('営業1部 3')
+      const match = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === scope && url.searchParams.get('group') === group.id
+      await page.route(match, route => route.fulfill({ json: { unexpected: true } }))
+      const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+      await expect(retry).toBeVisible({ timeout: 12_000 })
+      await expect(east).toHaveAccessibleName('営業1部')
+      await expect(request).toBeVisible()
+      await page.unroute(match)
+      await retry.click()
+      await expect(east).toHaveAccessibleName('営業1部 3')
+    })
+  }
+
+  test('an unavailable status does not confirm an empty department app tab @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const stacks = `**/api/v1/projects/${seed.projectId}/application-stacks`
+    await page.route(stacks, route => route.fulfill({ json: { unexpected: true } }))
+    await page.goto('/sales/east/team-b/-/apps')
+    const empty = page.getByText('このグループのアプリはまだありません。', { exact: true })
+    const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+    await expect(retry).toBeVisible()
+    await expect(empty).toHaveCount(0)
+    await page.unroute(stacks)
+    await retry.click()
+    await expect(empty).toBeVisible()
+  })
+
   test('department contacts show a failed refresh without losing the last known contact @mock @story', async ({ page }) => {
     const group = seed.groups.soumu
     await page.goto(`/${group.path}`)
