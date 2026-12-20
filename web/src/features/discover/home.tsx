@@ -210,26 +210,28 @@ function SearchResults({ q, lookup }: { q: string; lookup: AppViews }) {
   const directory = useQuery({ ...directoryAppsQuery(), enabled: results.isSuccess && needsDirectory })
   const others = needsDirectory ? directory.data?.filter((entry) => !entry.canOpen && matchesDirectoryEntrySearch(entry, q, ancestors)) : undefined
   const searching = results.isFetching || (needsDirectory && directory.isFetching)
+  const stale = results.isRefetchError ? results : needsDirectory && directory.isRefetchError ? directory : undefined
   const count = needsDirectory ? others?.length : results.data ? matches.length : undefined
+  const incomplete = stale && !count
   return (
     <section aria-labelledby="home-results" aria-busy={searching}>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
         <h2 id="home-results" className="flex min-w-0 flex-wrap items-baseline gap-2 text-lg font-semibold text-stone-900">
           <span className="min-w-0 break-words">{copy.home.resultsTitle(q)}</span>
           <span aria-live="polite" aria-atomic="true" className="shrink-0 text-sm font-normal text-stone-500">
-            {searching ? text.home.searching : count === undefined ? '' : text.home.resultsCount(count)}
+            {searching ? text.home.searching : count === undefined || incomplete ? '' : text.home.resultsCount(count)}
           </span>
         </h2>
         <ClearSearchLink href={paths.home} inputId="home-search" state={keepHomeList} />
       </div>
-      {results.isRefetchError ? <StaleNotice updatedAt={results.dataUpdatedAt} refetching={results.isFetching} onRetry={() => void results.refetch()} /> : null}
+      {stale ? <StaleNotice updatedAt={stale.dataUpdatedAt} refetching={stale.isFetching} onRetry={() => void stale.refetch()} /> : null}
       {results.isPending ? (
         <AppLaunchGridSkeleton count={3} />
       ) : results.isLoadingError ? (
         <LoadFailed error={results.error} onRetry={() => void results.refetch()} />
       ) : matches.length > 0 ? (
         <AppLaunchGrid apps={matches} lookup={lookup} label={copy.home.resultsTitle(q)} />
-      ) : directory.isPending ? (
+      ) : incomplete ? null : directory.isPending ? (
         <AppListSkeleton rows={1} />
       ) : directory.isLoadingError ? (
         <LoadFailed error={directory.error} onRetry={() => void directory.refetch()} />

@@ -306,6 +306,30 @@ test.describe('Discover navigation @discover', () => {
     await expect(ready).toContainText('開く ↗')
   })
 
+  test('home search warns when request candidates go stale and only confirms zero after retry @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.goto('/?q=見積%20PDF')
+    const candidate = page.getByRole('link', { name: '見積作成を使いたい' })
+    await expect(candidate).toBeVisible()
+    const match = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === 'directory'
+    await page.route(match, route => route.fulfill({ json: { unexpected: true } }))
+    const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+    await expect(retry).toBeVisible({ timeout: 12_000 })
+    await expect(candidate).toBeVisible()
+    const input = page.getByRole('searchbox')
+    await input.fill('該当なしQA121')
+    await input.press('Enter')
+    const heading = page.getByRole('heading', { name: /該当なしQA121/ })
+    await expect(heading).toBeVisible()
+    await expect(heading).not.toContainText('0 件')
+    await expect(page.getByText(/見つかりませんでした。言葉を変えて/)).toHaveCount(0)
+    await page.unroute(match)
+    await retry.click()
+    await expect(heading).toContainText('0 件')
+    await expect(page.getByText(/見つかりませんでした。言葉を変えて/)).toBeVisible()
+    await expect(retry).toHaveCount(0)
+  })
+
   test('home search counts the displayed apps, including request-only matches @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.goto('/')
