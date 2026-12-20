@@ -30,6 +30,24 @@ test('local save notices do not survive re-editing or another editor’s changes
   await expect(notice).toHaveCount(0)
 })
 
+test('cancelling navigation returns to the unsaved proposal switch after resizing @mock @story', async ({ page }) => {
+  const app = seed.apps.keihi
+  await page.goto(`/${app.groupPath}/${app.slug}/-/settings#contribution`)
+  const toggle = page.getByRole('switch', { name: '改善提案を受け付ける' })
+  await toggle.click()
+  await page.setViewportSize({ width: 320, height: 640 })
+  const logs = page.getByRole('link', { name: 'ログ', exact: true })
+  await logs.click()
+  await page.getByRole('button', { name: '入力を続ける' }).click()
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toBeInViewport({ ratio: 1 })
+  await expect(toggle).not.toBeChecked()
+  await page.keyboard.press('Space')
+  await expect(toggle).toBeChecked()
+  await logs.click()
+  await expect(page.getByTestId('logs')).toBeVisible()
+})
+
 test('proposal scope follows the saved audience without reviving another save notice @mock @story', async ({ page, request, mock }) => {
   const app = seed.apps.mitsumori
   await page.goto(`/${app.groupPath}/${app.slug}/-/settings#contribution`)

@@ -1,5 +1,5 @@
 import { Switch } from 'radix-ui'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { isPersonalBorn, isUnknownPerson, managementGroupName, type BusinessApp, type ContributionScope, type Person } from '../../../model/contracts/console'
 import { useQuery } from '@tanstack/react-query'
 import { groupsQuery } from '../../../api/queries/console'
@@ -35,7 +35,8 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
   }
   const next = saved ? contributionScopeFor(accepting, saved) : undefined
   const dirty = next !== undefined && next !== saved
-  useUnsavedChangesGuard(canEdit && dirty && !mutation.isPending, text.settings.unsaved(text.settings.contribution))
+  const switchRef = useRef<HTMLButtonElement>(null)
+  useUnsavedChangesGuard(canEdit && dirty && !mutation.isPending, text.settings.unsaved(text.settings.contribution), switchRef)
   const switchId = useId()
   const owners = app.owners.filter((owner): owner is Person => !isUnknownPerson(owner)).map((owner) => owner.displayName)
   // Group contribution goes to the managing group, which an app born without a department never has (also once
@@ -56,7 +57,9 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
         {!saved ? <Notice tone="warning">{text.unsupported.contribution}</Notice> : null}
         <div className="flex items-start gap-3">
           <Switch.Root
+            ref={switchRef}
             id={switchId}
+            onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })}
             checked={accepting}
             onCheckedChange={(checked) => {
               setSavedHere(undefined)
@@ -64,7 +67,7 @@ export function ContributionSection({ app, canEdit }: { app: BusinessApp; canEdi
             }}
             disabled={disabled || (noGroup && !accepting)}
             aria-describedby={accepting ? `${switchId}-who ${switchId}-help` : `${switchId}-help`}
-            className="relative mt-0.5 inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full bg-stone-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:bg-accent"
+            className="relative mt-0.5 inline-flex h-6 w-10 shrink-0 scroll-mt-48 scroll-mb-4 cursor-pointer items-center rounded-full bg-stone-300 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:bg-accent md:scroll-mt-24"
           >
             <Switch.Thumb className="block size-5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-[1.125rem]" />
           </Switch.Root>
