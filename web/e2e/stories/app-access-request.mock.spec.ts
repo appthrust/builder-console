@@ -2,6 +2,30 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('inbox retry preserves keyboard navigation on another failure and on empty recovery @mock @story', async ({ page, mock }) => {
+  await mock.console('caller', { personId: 'p-tanaka', role: 'Admin' })
+  await page.setViewportSize({ width: 320, height: 640 })
+  let recovered = false
+  await page.route('**/api/console/inbox', route => route.fulfill({ json: recovered ? { items: [] } : { unexpected: true } }))
+  for (const path of ['/', '/mine']) {
+    recovered = false
+    await page.goto(path)
+    const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+    await retry.click()
+    await expect(retry).toBeFocused()
+    recovered = true
+    await page.keyboard.press('Enter')
+    const result = page.getByRole('heading', { name: 'あなたの対応待ち 0 件' })
+    await expect(result).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(result).toHaveCount(0)
+    await expect(page.locator('main :focus')).toHaveCount(1)
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /あなたの対応待ち/ })).toHaveCount(0)
+  }
+})
+
 test('one inbox retry recovers failed sources without duplicating the My Apps retry @mock @story', async ({ page }) => {
   const mine = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === 'mine'
   const inbox = '**/api/console/inbox'

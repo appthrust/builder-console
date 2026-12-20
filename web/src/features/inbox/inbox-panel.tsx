@@ -1,6 +1,6 @@
 // 「あなたの対応待ち」 (ux-design §6.3, WF-02): one row per thing to do, most
 // urgent first, each with exactly one next action. Nothing to do → no section.
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { HrefLink, LoadFailed, cn } from '../../ui'
 import { StaleNotice } from '../app/notices'
 import { inboxText } from './copy'
@@ -23,26 +23,36 @@ export function InboxPanel({ limit = 5, seeAllHref, mineHandledByPage = false }:
 }) {
   const { items, total, failure } = useInbox({ mineHandledByPage })
   const heading = useRef<HTMLHeadingElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  const [showEmptyResult, setShowEmptyResult] = useState(false)
   const retryRequested = useRef(false)
   const retry = () => {
     retryRequested.current = true
     failure?.retry()
   }
   useLayoutEffect(() => {
-    if (!retryRequested.current || total === undefined && !failure) return
-    if (failure?.fetching) return
+    if (!retryRequested.current || failure?.fetching || (!failure && total === undefined)) return
     retryRequested.current = false
-    // The retry control disappears on success. Never interrupt another task.
-    if (!failure && document.activeElement === document.body) {
-      heading.current?.focus({ preventScroll: true })
-      heading.current?.scrollIntoView({ block: 'nearest' })
+    if (document.activeElement !== document.body) return
+    // A successful empty read removes the panel. Keep its result available
+    // to the keyboard user until they move on, not on ordinary page loads.
+    if (total === 0) {
+      setShowEmptyResult(true)
+      return
     }
+    const target = notice.current?.querySelector('button') ?? heading.current
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest' })
   }, [total, failure])
-  if (!items.length && !failure) return null
+  useLayoutEffect(() => {
+    if (showEmptyResult) heading.current?.focus()
+  }, [showEmptyResult])
+  if (!items.length && !failure && !showEmptyResult) return null
   return (
     <section aria-labelledby="inbox-title">
       <div className="mb-3 flex items-end justify-between gap-4">
-        <h2 ref={heading} tabIndex={-1} id="inbox-title" className="flex scroll-mt-24 items-baseline gap-2 text-lg font-semibold text-stone-900">
+        <h2 ref={heading} tabIndex={-1} id="inbox-title" onBlur={() => setShowEmptyResult(false)}
+          className="flex scroll-mt-24 items-baseline gap-2 text-lg font-semibold text-stone-900">
           {inboxText.title}
           {total !== undefined ? <span className="text-sm font-normal text-stone-500">{inboxText.count(total)}</span> : null}
         </h2>
@@ -52,9 +62,13 @@ export function InboxPanel({ limit = 5, seeAllHref, mineHandledByPage = false }:
           </HrefLink>
         ) : null}
       </div>
-      {failure ? failure.stale
-        ? <StaleNotice updatedAt={failure.updatedAt} refetching={failure.fetching} onRetry={retry} />
-        : <LoadFailed error={failure.error} onRetry={retry} /> : null}
+      {failure ? (
+        <div ref={notice}>
+          {failure.stale
+            ? <StaleNotice updatedAt={failure.updatedAt} refetching={failure.fetching} onRetry={retry} />
+            : <LoadFailed error={failure.error} onRetry={retry} />}
+        </div>
+      ) : null}
       {items.length > 0 ? (
         <ul aria-label={inboxText.rowsLabel} className="@container divide-y divide-stone-100 overflow-hidden rounded-lg border border-line bg-white">
           {items.slice(0, limit).map((item) => <InboxRow key={`${item.kind}-${item.app.id}`} item={item} />)}
