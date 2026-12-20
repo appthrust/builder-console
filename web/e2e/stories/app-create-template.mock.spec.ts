@@ -10,6 +10,35 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('explicit template reselection translates defaults without rewriting saved edits @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    const account = await page.context().newPage()
+    await account.goto('/-/account')
+    const name = page.locator('#create-name')
+    const description = page.locator('#create-description')
+    const inventory = page.getByTestId('template-biz-inventory-postgres')
+    await withExpectedFailures([freeUrlNameChecks(6)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await account.getByRole('radio', { name: 'English' }).click()
+      await page.reload()
+      await expect(name).toHaveValue('在庫管理')
+      await page.getByRole('button', { name: 'Back', exact: true }).click()
+      await inventory.click()
+      await page.getByRole('button', { name: 'Next', exact: true }).click()
+      await expect(name).toHaveValue('Inventory')
+      await expect(description).toHaveValue(/Track stock/)
+      await description.fill('Custom notes')
+      await account.getByRole('radio', { name: '日本語' }).click()
+      await page.reload()
+      await expect(name).toHaveValue('Inventory')
+      await page.getByRole('button', { name: '戻る', exact: true }).click()
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await expect(name).toHaveValue('在庫管理')
+      await expect(description).toHaveValue('Custom notes')
+    })
+    await account.close()
+  })
+
   test('restored field errors use the current language and clear independently @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     await withExpectedFailures([freeUrlNameChecks(3)], async () => {

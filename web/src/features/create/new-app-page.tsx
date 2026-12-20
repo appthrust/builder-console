@@ -417,7 +417,13 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     const selected = templateRows.find((item) => item.id === id)
     if (!selected || !templateUsableFor(selected, 'github-template')) return
     const current = form.state.values
-    if (current.entry === 'template' && current.templateId === id) return
+    if (current.entry === 'template' && current.templateId === id) {
+      // Reselecting after a language change refreshes only the defaults originally shown.
+      const previous = current.templateDefaults
+      const template = businessTemplateById(id)
+      if (!previous || !template || draft || resume.draft || continuing ||
+        (previous.displayName === template.name && previous.description === template.lead)) return
+    }
     applySourceDefaults('template', id)
     form.setFieldValue('templateId', id)
     form.setFieldValue('entry', 'template')
