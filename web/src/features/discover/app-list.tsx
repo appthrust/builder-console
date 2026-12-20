@@ -20,6 +20,7 @@ import { useListSorting } from './list-history'
 import { AppIcon, Button, ConfirmDialog, CopyButton, DataTable, HrefLink, Notice, OpenLink, Skeleton, StatusPill } from '../../ui'
 import { useDiscardDraft } from '../app/mutations'
 import { PendingBadge } from '../app/pending-badge'
+import { lastUpdate } from '../app/platform'
 import type { AppViews } from '../app/use-app-views'
 import { StaleNotice, UnconfirmedNotice, useWriteConfirmation } from '../app/notices'
 import { text } from './copy'
@@ -45,7 +46,11 @@ export function usePendingAccessRequestCounts() {
 
 /** Keep the reason and next action readable, including in narrow problem rows. */
 export function AppStatus({ app, lookup }: { app: BusinessApp; lookup: AppViews }) {
-  if (lookup.loading) {
+  return <StatusCell app={app} view={lookup.viewFor(app)} loading={lookup.loading} />
+}
+
+function StatusCell({ app, view, loading }: AppRow & { loading: boolean }) {
+  if (loading) {
     return (
       <span className="inline-flex items-center gap-2 text-xs text-stone-400">
         <Skeleton className="h-5 w-14 rounded-full" />
@@ -53,7 +58,6 @@ export function AppStatus({ app, lookup }: { app: BusinessApp; lookup: AppViews 
       </span>
     )
   }
-  const view = lookup.viewFor(app)
   return (
     <div className="min-w-0">
       <StatusPill status={view.status} label={view.label} second={view.second} />
@@ -104,8 +108,8 @@ function UnfinishedActions({ app, view }: { app: BusinessApp; view: AppView }) {
   )
 }
 
-function AppUrlActions({ app, lookup }: { app: BusinessApp; lookup: AppViews }) {
-  const url = lookup.viewFor(app).url
+function AppUrlActions({ app, view }: AppRow) {
+  const url = view.url
   if (!url) return null
   return (
     <div className="flex shrink-0 items-center gap-1" aria-label={text.list.urlLabel(app.displayName)}>
@@ -135,7 +139,8 @@ export function StatusLoadNotice({ lookup }: { lookup: AppViews }) {
 }
 
 const STATUS_ORDER = { failed: 0, unfinished: 1, deploying: 2, live: 3, unknown: 4 } as const
-const column = createColumnHelper<BusinessApp>()
+type AppRow = { app: BusinessApp; view: AppView }
+const column = createColumnHelper<AppRow>()
 
 /**
  * Sortable app table (名前 / 状態 / 担当者 / グループ / 更新). Rows link to the
@@ -159,16 +164,18 @@ export function AppTable({
   pendingCounts?: ReadonlyMap<string, number>
 }) {
   const { sorting, onSortingChange } = useListSorting('apps')
+  // TanStack caches accessor values per row. Refresh them when release data arrives.
+  const rows = useMemo(() => apps.map(app => ({ app, view: lookup.viewFor(app) })), [apps, lookup])
   const columns = useMemo(() => {
     const labels = copy.appList.columns
     return [
-      column.accessor('displayName', {
+      column.accessor(row => row.app.displayName, {
         id: 'name',
         header: labels.name,
         meta: { className: expandReason ? 'w-[22%] max-w-0' : 'w-[28%] max-w-0', primary: true },
-        sortingFn: (a, b) => a.original.displayName.localeCompare(b.original.displayName, locale()),
+        sortingFn: (a, b) => a.original.app.displayName.localeCompare(b.original.app.displayName, locale()),
         cell: ({ row }) => {
-          const app = row.original
+          const { app } = row.original
           return (
             <span className="flex min-w-0 items-center gap-3">
               <AppIcon icon={app.icon} name={app.displayName} size="sm" />
@@ -185,16 +192,16 @@ export function AppTable({
           )
         },
       }),
-      column.accessor((app) => (lookup.loading ? 'unknown' : lookup.viewFor(app).status), {
+      column.accessor(({ view }) => (lookup.loading ? 'unknown' : view.status), {
         id: 'status',
         header: labels.status,
         meta: { className: expandReason ? 'w-[42%] min-w-48' : 'w-[30%] min-w-40' },
         sortingFn: (a, b) =>
           STATUS_ORDER[a.getValue<keyof typeof STATUS_ORDER>('status')] -
           STATUS_ORDER[b.getValue<keyof typeof STATUS_ORDER>('status')],
-        cell: ({ row }) => <AppStatus app={row.original} lookup={lookup} />,
+        cell: ({ row }) => <StatusCell {...row.original} loading={lookup.loading} />,
       }),
-      column.accessor(ownerNames, {
+      column.accessor(({ app }) => ownerNames(app), {
         id: 'owners',
         header: labels.owners,
         sortingFn: (a, b) => a.getValue<string>('owners').localeCompare(b.getValue<string>('owners'), locale()),
@@ -202,20 +209,20 @@ export function AppTable({
       }),
       ...(showGroup
         ? [
-            column.accessor((app) => app.group?.name ?? copy.app.noGroup, {
+            column.accessor(({ app }) => app.group?.name ?? copy.app.noGroup, {
               id: 'group',
               header: labels.group,
               // Apps without a group sort after every group.
-              sortingFn: (a, b) => (a.original.group ? 0 : 1) - (b.original.group ? 0 : 1) || (a.original.group?.path ?? '').localeCompare(b.original.group?.path ?? ''),
+              sortingFn: (a, b) => (a.original.app.group ? 0 : 1) - (b.original.app.group ? 0 : 1) || (a.original.app.group?.path ?? '').localeCompare(b.original.app.group?.path ?? ''),
               cell: ({ row }) => (
-                <span className="block max-w-40 truncate text-stone-600" title={row.original.group?.path}>
-                  {row.original.group?.name ?? copy.app.noGroup}
+                <span className="block max-w-40 truncate text-stone-600" title={row.original.app.group?.path}>
+                  {row.original.app.group?.name ?? copy.app.noGroup}
                 </span>
               ),
             }),
           ]
         : []),
-      column.accessor('updatedAt', {
+      column.accessor(({ app, view }) => lastUpdate(app, view) ?? app.updatedAt, {
         id: 'updated',
         header: labels.updated,
         meta: { className: 'w-28' },
@@ -230,21 +237,22 @@ export function AppTable({
         id: 'url',
         header: 'URL',
         meta: { className: 'w-24', label: 'URL' },
-        cell: ({ row }) => <AppUrlActions app={row.original} lookup={lookup} />,
+        cell: ({ row }) => <AppUrlActions {...row.original} />,
       }),
     ]
   }, [lookup, showGroup, expandReason, pendingCounts])
 
   const table = useReactTable({
-    data: apps,
+    data: rows,
+    autoResetPageIndex: false,
     columns,
     state: { sorting },
     onSortingChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getRowId: (app) => app.id,
+    getRowId: ({ app }) => app.id,
   })
-  return <DataTable table={table} caption={caption} rowHref={appHref} emptyState={emptyState} />
+  return <DataTable table={table} caption={caption} rowHref={({ app }) => appHref(app)} emptyState={emptyState} />
 }
 
 /** Placeholder rows while an app list loads. */

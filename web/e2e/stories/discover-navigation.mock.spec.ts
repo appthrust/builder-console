@@ -152,6 +152,18 @@ test.describe('Discover navigation @discover', () => {
     await expect(drawer.getByRole('link', { name: '営業2課', exact: true })).toBeVisible()
   })
 
+  test('department last update includes the release shown in app details @mock @story', async ({ page }) => {
+    await page.goto(`/${seed.groups.planning.path}/-/apps`)
+    const row = page.getByRole('row').filter({ hasText: '引っ越し見積' })
+    await expect(row.locator('time')).toHaveText(/分前/)
+    const updated = await row.locator('time').innerText()
+    await row.getByRole('link', { name: /^引っ越し見積/ }).click()
+    await expect(page.getByText(`最終更新 ${updated}`, { exact: true })).toBeVisible()
+    await page.goBack()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(page.locator('main li time:visible')).toHaveText(updated)
+  })
+
   test('app list sorting survives details and reload without adding history entries @mock @story', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: '自分のアプリ', exact: true }).click()
