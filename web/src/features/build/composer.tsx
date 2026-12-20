@@ -66,7 +66,6 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
     element.style.height = 'auto'
     const wanted = Math.min(Math.max(element.scrollHeight, lineHeight * MIN_ROWS + padding), lineHeight * MAX_ROWS + padding)
     element.style.height = `${wanted}px`
-    element.style.overflowY = element.scrollHeight > wanted ? 'auto' : 'hidden'
   }, [text])
 
   const submit = useCallback(() => {
@@ -84,7 +83,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
   }
 
   const reason = disabled ? disabledReason : undefined
-  return <div className="shrink-0 border-t border-stone-200 pt-3">
+  return <div className="shrink-0 border-t border-stone-200 pt-3 [@media(max-height:36rem)]:pt-1">
     {trimmed && <UnsentReply input={textarea} />}
     {excess > 0 ? <p id="build-reply-limit" role="status" className="mb-2 text-xs text-bad-ink">{uiText.composer.overLimit(excess)}</p> : null}
     {reason ? <p id="build-reply-disabled" className="mb-2 text-xs leading-relaxed text-stone-500">{reason}</p> : null}
@@ -93,9 +92,14 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
       <Button size="sm" onClick={() => { setText(offer); setOffer(undefined); textarea.current?.focus() }}>{uiText.composer.restoreReplace}</Button>
       <Button size="sm" tone="ghost" onClick={() => setOffer(undefined)}>{uiText.composer.restoreKeep}</Button>
     </div> : null}
-    {chips?.length ? <div className="mb-2" role="group" aria-label={chipsTitle ?? uiText.composer.suggestions}>
+    {chips?.length ? <div className="mb-2 [@media(max-height:36rem)]:mb-1" role="group" aria-label={chipsTitle ?? uiText.composer.suggestions}>
       {chipsTitle ? <p className="mb-1.5 text-sm font-medium text-stone-800">{chipsTitle}</p> : null}
-      <div className="flex flex-wrap gap-1.5">
+      <div
+        className="flex flex-wrap gap-1.5 [@media(max-height:36rem)]:flex-nowrap [@media(max-height:36rem)]:overflow-x-auto"
+        onFocus={({ target, currentTarget }) => {
+          if (currentTarget.scrollWidth > currentTarget.clientWidth) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }}
+      >
         {chips.map((chip) => <Button key={chip.value} size="sm" tone={chipsTitle ? 'secondary' : 'ghost'} className={cn(!chipsTitle && 'border border-stone-200')} disabled={disabled} onClick={() => { onChip(chip.value, chip.label); textarea.current?.focus() }}>{chip.label}</Button>)}
       </div>
     </div> : null}
@@ -112,10 +116,10 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         aria-describedby={`${excess ? 'build-reply-limit ' : ''}${reason ? 'build-reply-disabled ' : ''}build-reply-keys`}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
-        className="block w-full resize-none rounded-lg bg-transparent py-3 pr-14 pl-4 text-sm leading-6 text-stone-900 placeholder:text-stone-400 focus:outline-none disabled:cursor-not-allowed disabled:text-stone-500"
+        className="block max-h-[clamp(3rem,50dvh-8rem,13rem)] w-full resize-none overflow-y-auto rounded-lg bg-transparent py-3 pr-14 pl-4 text-sm leading-6 text-stone-900 placeholder:text-stone-400 focus:outline-none disabled:cursor-not-allowed disabled:text-stone-500"
       />
       <p id="build-reply-keys" className="sr-only">{uiText.composer.keyHint}</p>
-      <Button type="submit" tone="primary" size="sm" aria-label={uiText.composer.send} title={uiText.composer.keyHint} className="absolute right-2 bottom-2 w-9 rounded-md px-0" disabled={!canSend}><SendHorizontal aria-hidden /></Button>
+      <Button type="submit" tone="primary" size="sm" aria-label={uiText.composer.send} title={uiText.composer.keyHint} className="absolute right-2 bottom-2 w-9 rounded-md px-0 [@media(max-height:24rem)]:bottom-1" disabled={!canSend}><SendHorizontal aria-hidden /></Button>
     </form>
   </div>
 })

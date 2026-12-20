@@ -16,6 +16,37 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('short improvement conversations keep the transcript and long reply visible on rotation', async ({ page, mock }) => {
+    await page.goto(appPath(maintained))
+    await page.getByTestId('improve-with-ai').click()
+    await page.getByRole('dialog').getByRole('textbox').fill('見積を日別で絞り込む')
+    await page.getByRole('button', { name: '相談をはじめる' }).click()
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+    await mock.advance()
+    await mock.advance()
+    await expect(page.getByRole('button', { name: '状態で絞り込みたい' })).toBeVisible({ timeout: 15_000 })
+    const input = page.locator('#build-reply')
+    const send = page.getByRole('button', { name: '送信', exact: true })
+    const long = '字'.repeat(4001)
+    await input.fill(long)
+    for (const [width, height] of [[320, 480], [640, 320], [480, 320]] as const) {
+      await page.setViewportSize({ width, height })
+      await expect(page.getByRole('log')).toBeInViewport()
+      await expect(input).toBeInViewport({ ratio: 1 })
+      await expect(send).toBeInViewport({ ratio: 1 })
+      await expect(input).toHaveValue(long)
+      await expect(send).toBeDisabled()
+    }
+    await page.setViewportSize({ width: 320, height: 480 })
+    await input.press('Shift+Tab')
+    const last = page.getByRole('button', { name: '日付の範囲で絞り込みたい' })
+    await expect(last).toBeFocused()
+    await expect(last).toBeInViewport({ ratio: 1 })
+    await input.fill('日付の範囲で絞り込みたい')
+    await send.click()
+    await expect(input).toHaveValue('')
+  })
+
   test('landscape keyboard submission reveals the failed check and retry without leaving the input', async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 320 })
     await page.goto(appPath(maintained))
