@@ -150,7 +150,12 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
       <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} legacy behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
 
       {/* 「利用者にはこう見えます →」 continues the tab row's rule on wide screens and sits above the tabs on phones. */}
-      <div className="mt-8 flex flex-col-reverse sm:flex-row sm:items-start">
+      <div
+        className="mt-8 flex flex-col-reverse sm:flex-row sm:items-start [&_a]:scroll-mt-20"
+        onFocus={({ target }) => {
+          if (target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }}
+      >
         <div className="min-w-0 flex-1">
           <LinkTabs label={text.header.tabsLabel} tabs={tabs} current={current} />
         </div>

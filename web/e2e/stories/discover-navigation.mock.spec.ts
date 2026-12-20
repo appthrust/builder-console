@@ -1245,6 +1245,28 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.locator('#comments')).toBeInViewport()
   })
 
+  test('reverse tabbing from the guide keeps preview and app tabs below the header @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide`)
+    await page.getByRole('button', { name: '編集', exact: true }).click()
+    await page.getByRole('textbox', { name: 'つかいかた', exact: true }).fill('未保存の手順')
+    await page.getByRole('link', { name: '設定', exact: true }).click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(page.getByRole('textbox', { name: 'つかいかた', exact: true })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    for (const name of [/利用者にはこう見えます/, /^ログ$/, /^設定$/]) {
+      await page.keyboard.press('Shift+Tab')
+      const link = page.getByRole('link', { name })
+      await expect(link).toBeFocused()
+      await expect(link).toBeInViewport({ ratio: 1 })
+      expect(await link.evaluate(element => {
+        const rect = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+      })).toBe(true)
+    }
+  })
+
   test('leaving user preview restores the original section and sorted data view @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const base = `/${app.groupPath}/${app.slug}/-`
