@@ -2,6 +2,24 @@ import type { Application, ApplicationReleaseOverview, ApplicationStack, Compone
 import { test, expect, seed, captureWrite } from '../support/fixtures'
 
 test.describe('App releases @app-releases', () => {
+  test('cancelling after a layout change returns to the same visible release @mock @story', async ({ page }) => {
+    const app = seed.apps.mitsumori
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(`/${app.groupPath}/${app.slug}/-/releases`)
+    for (const [version, width] of [['v1', 320], ['v2', 1280]] as const) {
+      const trigger = page.getByRole('button', { name: `${version} この版に戻す`, exact: true })
+      await trigger.click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toContainText(`版 ${version} に戻します`)
+      await page.setViewportSize({ width, height: 640 })
+      if (width === 320) await page.keyboard.press('Escape')
+      else await dialog.getByRole('button', { name: 'キャンセル' }).click()
+      await expect(trigger).toBeFocused()
+      await expect(trigger).toBeInViewport({ ratio: 1 })
+      await expect(page.getByTestId('current-version')).toHaveText('v3')
+    }
+  })
+
   test('date sorting changes the caption and a different running version invalidates confirmation @mock @story', async ({ page, request }) => {
     const app = seed.apps.mitsumori
     await page.goto(`/${app.groupPath}/${app.slug}/-/releases`)

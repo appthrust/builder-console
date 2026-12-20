@@ -7,7 +7,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table'
 import { History, RotateCcw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { OpenValue } from '../../api/boundary'
 import { keys } from '../../api/queries/shared'
 import { releasesQuery, releaseStateKey, rollbackComponent, useReleaseState } from '../../api/queries/app'
@@ -62,6 +62,8 @@ function rollbackButton(option: RollbackOption, meta: RollbackMeta) {
       disabled={meta.busy}
       icon={<RotateCcw />}
       onClick={() => meta.choose(option)}
+      data-rollback-target={option.transitionId}
+      className="scroll-mt-20 scroll-mb-4"
       aria-label={`${option.version} ${copy.app.releases.rollback}`}
     >
       {copy.app.releases.rollback}
@@ -146,6 +148,8 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
   const rollback = deriveRollbackView(releaseState.data)
   const releaseIdentity = JSON.stringify([releaseStateKey(scope), releaseState.data?.targetImageDigest, rollback.currentVersion])
   const [pendingTarget, setPendingTarget] = useState<RollbackOption & { releaseIdentity: string }>()
+  const historyRef = useRef<HTMLDivElement>(null)
+  const returnFocusRef = useRef<HTMLButtonElement>(null)
   const [started, setStarted] = useState(false)
   const [sorting, setSorting] = useState<SortingState>([{ id: 'at', desc: true }])
 
@@ -223,6 +227,7 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
     () => ({
       busy,
       choose: (option) => {
+        returnFocusRef.current = null
         setStarted(false)
         resetMutation()
         setPendingTarget({ ...option, releaseIdentity })
@@ -277,7 +282,7 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
             : <LoadFailed onRetry={() => void releaseState.refetch()} error={releaseState.error} />
         ) : null}
 
-        <div data-testid="release-history" className="space-y-3">
+        <div ref={historyRef} data-testid="release-history" className="space-y-3">
           {overview.isError && overview.data ? <StaleNotice updatedAt={overview.dataUpdatedAt} refetching={overview.isFetching} onRetry={() => void overview.refetch()} /> : null}
           {overview.isPending ? (
             <Loading />
@@ -298,8 +303,20 @@ export function ReleasesTab({ projectId, view }: { projectId: string; view: AppV
 
       <ConfirmDialog
         open={!readOnly && pendingTarget !== undefined}
+        returnFocusRef={returnFocusRef}
         onOpenChange={(open) => {
-          if (!open && !mutation.isPending) setPendingTarget(undefined)
+          if (open || mutation.isPending) return
+          // The original trigger may now be hidden in the other layout.
+          if (pendingTarget && historyRef.current) {
+            for (const button of historyRef.current.querySelectorAll<HTMLButtonElement>('[data-rollback-target]')) {
+              if (button.dataset.rollbackTarget === pendingTarget.transitionId && button.getClientRects().length) {
+                returnFocusRef.current = button
+                button.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                break
+              }
+            }
+          }
+          setPendingTarget(undefined)
         }}
         title={text.releases.confirmTitle}
         body={
