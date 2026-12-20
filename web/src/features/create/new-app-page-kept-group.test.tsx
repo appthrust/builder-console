@@ -91,7 +91,7 @@ async function keptApp(groupId: string): Promise<BusinessApp> {
 function savedValues(draft: BusinessApp | undefined, groupId: string): CreateValues {
   return {
     entry: 'image', imageRef, repository: undefined, intent: '', templateId: undefined, displayName: draft?.displayName ?? '備品貸出', description: '', tags: [],
-    groupId, urlName: draft?.slug ?? 'bihin', urlNameEdited: false, scope: 'private', shareGroupIds: null,
+    tagDraft: '', groupId, urlName: draft?.slug ?? 'bihin', urlNameEdited: false, scope: 'private', shareGroupIds: null,
   }
 }
 

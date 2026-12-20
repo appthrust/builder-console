@@ -38,6 +38,7 @@ export interface CreateValues {
   displayName: string
   description: string
   tags: string[]
+  tagDraft: string
   /** The owner group; '' = 自分だけ, no group (ひな形 only, where the Project allows it: `ownerChoiceAllowed`). */
   groupId: string
   /** "URL になる名前"; follows the suggestion until the user edits it (「変える」). */
@@ -46,6 +47,18 @@ export interface CreateValues {
   scope: ShareScope
   /** null = untouched: the owner group. */
   shareGroupIds: string[] | null
+}
+
+export function commitTagDraft(form: CreateFormApi): void {
+  const { tags, tagDraft } = form.state.values
+  if (!tagDraft) return
+  const next = new Set(tags)
+  for (const part of tagDraft.split(/[,、，]/)) {
+    const tag = part.trim()
+    if (tag) next.add(tag)
+  }
+  if (next.size > tags.length) form.setFieldValue('tags', [...next])
+  form.setFieldValue('tagDraft', '')
 }
 
 export function initialValues(groupId: string): CreateValues {
@@ -58,6 +71,7 @@ export function initialValues(groupId: string): CreateValues {
     displayName: '',
     description: '',
     tags: [],
+    tagDraft: '',
     groupId,
     urlName: suggestUrlName(''),
     urlNameEdited: false,

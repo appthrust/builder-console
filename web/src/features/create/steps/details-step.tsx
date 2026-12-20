@@ -2,13 +2,13 @@
 // Existing work asks for its source first.
 import { useStore } from '@tanstack/react-form'
 import { Plus, X } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useRef, type KeyboardEvent } from 'react'
 import type { GroupNode } from '../../../model/contracts/console'
 import { copy } from '../../../copy'
 import { appUrl, isValidAppName } from '../../../model/create'
 import { Button, Field, Select, TextInput } from '../../../ui'
 import { text } from '../copy'
-import { detailsSchema, firstError, ownerGroupError, syncUrlName, type CreateFormApi } from '../form'
+import { commitTagDraft, detailsSchema, firstError, ownerGroupError, syncUrlName, type CreateFormApi } from '../form'
 import { RepositoryPicker } from './repository-picker'
 
 /** The select's value for 自分だけ: a Radix select item cannot carry the form's '' (no group). */
@@ -117,7 +117,7 @@ export function DetailsStep({
           <form.Field name="tags">
             {(field) => (
               <Field id="create-tags" label={copy.create.details.tags} hint={copy.create.details.tagsHint}>
-                <TagEditor tags={field.state.value} onChange={(tags) => field.handleChange(tags)} />
+                <TagEditor form={form} tags={field.state.value} onChange={(tags) => field.handleChange(tags)} />
               </Field>
             )}
           </form.Field>
@@ -288,15 +288,15 @@ function UrlNameField({
   )
 }
 
-function TagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
-  const [draft, setDraft] = useState('')
+function TagEditor({ form, tags, onChange }: { form: CreateFormApi; tags: string[]; onChange: (tags: string[]) => void }) {
+  const draft = useStore(form.store, (state) => state.values.tagDraft)
+  const input = useRef<HTMLInputElement>(null)
   const add = () => {
-    const tag = draft.trim()
-    if (tag && !tags.includes(tag)) onChange([...tags, tag])
-    setDraft('')
+    commitTagDraft(form)
+    input.current?.focus()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
     event.preventDefault()
     add()
   }
@@ -305,11 +305,14 @@ function TagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string
       {tags.length > 0 ? (
         <ul className="flex flex-wrap gap-1.5">
           {tags.map((tag) => (
-            <li key={tag} className="inline-flex items-center gap-1 rounded-full bg-stone-100 py-0.5 pr-1 pl-2.5 text-sm text-stone-700">
-              {tag}
+            <li key={tag} className="inline-flex max-w-full items-center gap-1 rounded-xl bg-stone-100 py-0.5 pr-1 pl-2.5 text-sm text-stone-700">
+              <span className="min-w-0 break-all">{tag}</span>
               <button
                 type="button"
-                onClick={() => onChange(tags.filter((item) => item !== tag))}
+                onClick={() => {
+                  onChange(tags.filter((item) => item !== tag))
+                  input.current?.focus()
+                }}
                 aria-label={copy.create.details.tagRemove(tag)}
                 className="rounded-full p-0.5 text-stone-500 hover:bg-stone-200 hover:text-stone-900"
               >
@@ -320,7 +323,7 @@ function TagEditor({ tags, onChange }: { tags: string[]; onChange: (tags: string
         </ul>
       ) : null}
       <div className="flex max-w-sm gap-2">
-        <TextInput id="create-tags" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={onKeyDown} autoComplete="off" />
+        <TextInput ref={input} id="create-tags" value={draft} onChange={(event) => form.setFieldValue('tagDraft', event.target.value)} onKeyDown={onKeyDown} autoComplete="off" />
         <Button onClick={add} disabled={!draft.trim()} icon={<Plus className="size-4" />}>
           {copy.create.details.tagAdd}
         </Button>

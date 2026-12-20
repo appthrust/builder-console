@@ -175,7 +175,7 @@ export const apps = {
       description: '説明（任意）',
       descriptionHint: '何をするアプリかを一言で。',
       tags: 'タグ（任意）',
-      tagsHint: 'Enter で追加します。',
+      tagsHint: 'カンマや読点で区切れます。Enter または「次へ」で追加します。',
       tagAdd: '追加',
       tagRemove: (tag: string) => `タグ「${tag}」を外す`,
       group: '所属グループ',

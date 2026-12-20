@@ -108,7 +108,7 @@ async function resumedAtA(progressFor: (context: { draft: CreateProgress['draft'
   const progress = await progressFor({ draft, destination, projectId: me.projectId })
   saveCreateSession({
     version: 1, step: 'confirm', progress,
-    values: { entry: 'template', imageRef: '', repository: undefined, intent: '', templateId, displayName: '在庫管理', description: '', tags: [], groupId: group.id, urlName: name, urlNameEdited: false, scope: 'private', shareGroupIds: null },
+    values: { entry: 'template', imageRef: '', repository: undefined, intent: '', templateId, displayName: '在庫管理', description: '', tags: [], tagDraft: '', groupId: group.id, urlName: name, urlNameEdited: false, scope: 'private', shareGroupIds: null },
   })
   await mock('/api/v1/__mock/repository-destination', { state: moveTo })
 

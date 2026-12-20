@@ -162,7 +162,7 @@ export const appsEn: typeof apps = {
       description: 'Description (optional)',
       descriptionHint: 'Briefly describe what the app does.',
       tags: 'Tags (optional)',
-      tagsHint: 'Press Enter to add.',
+      tagsHint: 'Separate tags with commas. Press Enter or select Next to add them.',
       tagAdd: 'Add',
       tagRemove: (tag: string) => `Remove tag “${tag}”`,
       group: 'Owning group',

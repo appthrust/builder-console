@@ -40,7 +40,7 @@ const sessionSchema = z.object({
     entry: z.enum(['existing', 'template', 'image']).optional(), imageRef: z.string(),
     repository: z.object({ fullName: z.string(), defaultBranch: z.string() }).optional(),
     intent: z.string(), templateId: z.string().optional(), displayName: z.string(), description: z.string(),
-    tags: z.array(z.string()), groupId: z.string(), urlName: z.string(), urlNameEdited: z.boolean(),
+    tags: z.array(z.string()), tagDraft: z.string().default(''), groupId: z.string(), urlName: z.string(), urlNameEdited: z.boolean(),
     scope: z.enum(['private', 'group', 'company', 'public']), shareGroupIds: z.array(z.string()).nullable(),
   }),
   step: z.enum(createSteps),

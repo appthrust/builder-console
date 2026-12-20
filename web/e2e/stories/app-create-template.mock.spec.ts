@@ -9,6 +9,31 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('tag drafts survive reload and Next adds distinct pasted tags @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(5)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      const input = page.getByLabel('タグ（任意）', { exact: true })
+      const long = 'x'.repeat(90)
+      await input.fill(long)
+      await input.press('Enter')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+      await input.fill('経費, 総務、経費，出張')
+      await page.getByRole('button', { name: `タグ「${long}」を外す` }).click()
+      await expect(input).toBeFocused()
+      await page.reload()
+      await expect(input).toHaveValue('経費, 総務、経費，出張')
+      await page.getByRole('button', { name: '次へ', exact: true }).click()
+      await expect(page.getByRole('heading', { name: '誰に見せますか？' })).toBeVisible()
+      await page.goBack()
+      await expect(input).toHaveValue('')
+      for (const tag of ['経費', '総務', '出張']) {
+        await expect(page.getByRole('button', { name: `タグ「${tag}」を外す` })).toBeVisible()
+      }
+    })
+  })
+
   test('URL conflict follows the owner group and accepting a suggestion keeps editing focus @mock @story', async ({ page, mock }) => {
     await mock.console('app-draft', {})
     await page.setViewportSize({ width: 320, height: 640 })

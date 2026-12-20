@@ -30,7 +30,7 @@ import { useShell } from '../../shell/use-shell'
 import { Button, Card, CardBody, focusHeading, LinkButton, LoadFailed, Notice, PageHeader, Stepper, useDocumentTitle, useUnsavedChangesGuard } from '../../ui'
 import { checkNameAvailability, suggestFreeUrlName, type AvailabilityRequest, type NameAvailability } from './availability'
 import { text } from './copy'
-import { effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
+import { commitTagDraft, effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
 import { CandidateNotice, CreatingPanel, DraftUnknownNotice, FailureNotice, FieldFailureNotice, LaunchCancelledNotice, LifecycleNotice, StaleCatalogNotice, StorageNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
 import { cancelLaunch, choosableDrafts, chooseDraft, finishCancelled, LAUNCH_PAUSE_MS, launchOf, readLaunch, submitLaunch } from './launch'
 import { beginBuild, resolveBuildGroup } from '../build/entry'
@@ -528,6 +528,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
         if (run.state.nameTaken?.urlName === urlName) focusTakenName()
         return
       }
+      commitTagDraft(form)
       patch({ step: 2 })
     } finally {
       patch({ advancing: false })
