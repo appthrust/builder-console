@@ -15,8 +15,12 @@ const PILL: Record<InboxKind, string> = {
 }
 
 /** `limit` rows at most; when more wait, 「すべて見る」 leads to `seeAllHref`. */
-export function InboxPanel({ limit = 5, seeAllHref }: { limit?: number; seeAllHref?: string }) {
-  const { items, total, failure } = useInbox()
+export function InboxPanel({ limit = 5, seeAllHref, mineHandledByPage = false }: {
+  limit?: number
+  seeAllHref?: string
+  mineHandledByPage?: boolean
+}) {
+  const { items, total, failure } = useInbox({ mineHandledByPage })
   if (!items.length && !failure) return null
   return (
     <section aria-labelledby="inbox-title">

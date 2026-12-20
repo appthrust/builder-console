@@ -34,7 +34,7 @@ export function MinePage({ status, stack, tool }: MineSearch) {
     <div className="space-y-6">
       <PageHeader title={copy.mine.title} lead={problemOnly ? text.mine.problemLead : copy.mine.lead}
         actions={problemOnly ? <LinkButton href={paths.mine()}>{text.mine.seeAll}</LinkButton> : undefined} />
-      {problemOnly ? null : <InboxPanel limit={Number.POSITIVE_INFINITY} />}
+      {problemOnly ? null : <InboxPanel limit={Number.POSITIVE_INFINITY} mineHandledByPage />}
       <StatusLoadNotice lookup={lookup} />
       {apps.isRefetchError ? <StaleNotice updatedAt={apps.dataUpdatedAt} refetching={apps.isFetching} onRetry={() => void apps.refetch()} /> : null}
       {apps.isPending || (problemOnly && lookup.loading) ? (

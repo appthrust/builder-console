@@ -21,7 +21,7 @@ export type Inbox = {
   failure?: { error: unknown; stale: boolean; updatedAt: number; fetching: boolean; retry: () => void }
 }
 
-export function useInbox(): Inbox {
+export function useInbox({ mineHandledByPage = false } = {}): Inbox {
   const { data: me } = useMe()
   const server = useQuery(inboxQuery)
   const views = useAppViews(me.projectId)
@@ -56,13 +56,26 @@ export function useInbox(): Inbox {
   // The surrounding page already reports status failures (including build drafts).
   const complete = server.isSuccess && mine.isSuccess && unfinished.incoming.isSuccess &&
     unfinished.drafts.isSuccess && !views.loading && !views.failed && !views.stale
-  const failed = server.isError ? server : unfinished.incoming.isError ? unfinished.incoming : undefined
+  const total = complete ? items.length : undefined
+  if (complete) return { items, total }
+
+  // My Apps already owns the retry for its list. On Home that read is
+  // part of the inbox, just like requests and incoming proposals.
+  const sources = mineHandledByPage ? [server, unfinished.incoming] : [server, unfinished.incoming, mine]
+  const failed = sources.filter(query => query.isError)
+  if (!failed.length) return { items, total }
+  const first = failed.find(query => query.isLoadingError) ?? failed[0]
   return {
     items,
-    total: complete ? items.length : undefined,
-    failure: failed && {
-      error: failed.error, stale: failed.isRefetchError, updatedAt: failed.dataUpdatedAt,
-      fetching: failed.isFetching, retry: () => void failed.refetch(),
+    total,
+    failure: {
+      error: first.error,
+      stale: first.isRefetchError,
+      updatedAt: Math.min(...failed.map(query => query.dataUpdatedAt)),
+      fetching: failed.some(query => query.isFetching),
+      retry: () => {
+        for (const query of failed) void query.refetch({ cancelRefetch: false })
+      },
     },
   }
 }

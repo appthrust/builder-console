@@ -2,6 +2,31 @@ import { captureWrite, expect, seed, test } from '../support/fixtures'
 
 const badge = 'access-request-pending-badge'
 
+test('one inbox retry recovers failed sources without duplicating the My Apps retry @mock @story', async ({ page }) => {
+  const mine = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === 'mine'
+  const inbox = '**/api/console/inbox'
+  await page.route(mine, route => route.fulfill({ json: { unexpected: true } }))
+  await page.goto('/mine')
+  const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+  await expect(retry).toHaveCount(1)
+  await expect(page.getByRole('link', { name: /経費精算: 申請を見る/ })).toBeVisible()
+  await page.goto('/')
+  const panel = page.getByRole('region', { name: /^あなたの対応待ち/ })
+  await expect(panel.getByRole('button', { name: '再読み込み' })).toBeVisible()
+  await page.route(inbox, route => route.fulfill({ json: { unexpected: true } }))
+  await page.reload()
+  await expect(retry).toHaveCount(1)
+  await expect(panel).toHaveAccessibleName('あなたの対応待ち')
+  await page.unroute(inbox)
+  await page.unroute(mine)
+  const restored = [page.waitForResponse(response => mine(new URL(response.url()))),
+    page.waitForResponse(response => response.url().endsWith('/api/console/inbox'))]
+  await retry.click()
+  await Promise.all(restored)
+  await expect(panel).toHaveAccessibleName('あなたの対応待ち 3 件')
+  await expect(retry).toHaveCount(0)
+})
+
 test('a partial inbox keeps available actions without claiming a complete count @mock @story', async ({ page }) => {
   const path = '**/api/console/inbox'
   const fail = () => page.route(path, route => route.fulfill({ json: { unexpected: true } }))
