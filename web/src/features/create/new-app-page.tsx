@@ -101,6 +101,8 @@ interface RunState {
   resume: CreateProgress
   /** Step 1: a check of the URL name is running (blur or 次へ). */
   checkingName?: boolean
+  /** Only this visit can carry the completed details check into sharing and confirmation. */
+  checkedNameKey?: string
   /** Step 1: 次へ waits for validation and that check. */
   advancing?: boolean
   /** The URL name found taken, with a free variant once known. */
@@ -181,7 +183,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
 
   const initialStep = createSteps.indexOf(search.step ?? saved?.step ?? 'start') as Step
   const run = useCreateStore<RunState>({ step: initialStep, resume: saved?.progress ?? {} })
-  const { step, phase, failure, checkingName, advancing, nameTaken, resume } = useSelector(run)
+  const { step, phase, failure, checkingName, checkedNameKey, advancing, nameTaken, resume } = useSelector(run)
   // An app this attempt already made, in a group the caller no longer belongs to: the creation is not continued here,
   // and never moved to another group as part of it (moving an app is its settings' own action).
   const keptGroup = resume.draft?.group && !isMemberGroup(resume.draft.group.id) ? resume.draft.group : undefined
@@ -543,6 +545,25 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     patch({ checkingName: false })
   }
 
+  // A restored link has no in-memory check. Never probe an already submitted creation.
+  const currentNameKey = nameCheckKey(values.urlName)
+  const needsNameCheck = step >= 2 && !correction && !continuing && !resume.draft && !resume.unconfirmed &&
+    !resume.unsettled && !resume.candidate && !resume.draftUnknown && checkedNameKey !== currentNameKey
+  const canCheckName = needsNameCheck && ownerAllowed && entryReady(values.entry)
+  useEffect(() => {
+    if (!canCheckName) return
+    let active = true
+    void checkName(values.urlName).then(answer => {
+      if (!active || !answer || run.state.step < 2) return
+      if (answer.taken) {
+        void navigate({ to: '/new', search: { ...search, step: 'details' }, replace: true })
+      } else {
+        patch({ checkedNameKey: currentNameKey })
+      }
+    })
+    return () => { active = false }
+  }, [canCheckName, currentNameKey, step])
+
   const next = async () => {
     // Leaving the step that owns a rejected field re-confirms its value.
     if (run.state.failure?.field?.step === step) patch({ failure: undefined })
@@ -570,7 +591,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
         return
       }
       commitTagDraft(form)
-      patch({ step: 2 })
+      patch({ step: 2, checkedNameKey: nameCheckKey(urlName) })
     } finally {
       patch({ advancing: false })
     }
@@ -818,7 +839,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const destinationRereading = failure?.destination !== undefined && destinationRead.isFetching
   const keptHold = keptState === 'checking' || keptState === 'unknown'
   const blockedSubmit = !canCreate || publicScopeBlocked || keptGroup !== undefined || !ownerAllowed || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold ||
-    correction !== undefined || launchStopped || launchRead === 'reading' || resume.draftUnknown === true
+    correction !== undefined || needsNameCheck || launchStopped || launchRead === 'reading' || resume.draftUnknown === true
   // The confirm step's own fixed notice when no destination is resolved; a blocked answer at submit says the same and is not repeated.
   // Going on from an earlier attempt does not need the destination resolved now.
   const destinationBlockedShown = step === 3 && values.entry === 'template' && destination !== undefined && !resolvedDestination && !continuing
@@ -826,7 +847,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
     step === 0
       ? { label: copy.create.next, disabled: invalidImage || !entryReady(values.entry) }
       : step < 3
-        ? { label: copy.create.next, disabled: step === 2 && publicScopeBlocked }
+        ? { label: copy.create.next, disabled: step === 2 && (publicScopeBlocked || needsNameCheck) }
         : { label: search.resume || launch ? copy.create.confirm.resume : retrying ? copy.create.confirm.retry : copy.create.confirm.submit, disabled: !(continuing ? continueReady : !invalidImage && entryReady(values.entry)) || !catalog || !domain || blockedSubmit }
 
   const onSubmit = (event: FormEvent) => {
@@ -887,6 +908,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
               </div>
             ) : null}
 
+            {canCheckName ? <p role="status" className="mb-3 text-sm text-stone-500">{copy.create.details.urlNameChecking}</p> : null}
             {step === 0 ? (
               <StartStep
                 form={form}

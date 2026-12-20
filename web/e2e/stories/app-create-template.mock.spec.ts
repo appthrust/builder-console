@@ -9,6 +9,42 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('restored share and confirm links recheck a taken URL before allowing creation @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    await withExpectedFailures([
+      freeUrlNameChecks(7),
+      {
+        method: 'POST',
+        path: '/api/v1/projects/{projectId}/application-source-repositories/validate',
+        status: 409,
+        count: 3,
+        reason: 'mitsumori exists on both direct visits and on blur before accepting the suggestion',
+      },
+    ], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await page.getByRole('button', { name: '変える', exact: true }).click()
+      await page.getByRole('textbox', { name: 'URL になる名前' }).fill('mitsumori')
+      const suggestion = page.getByTestId('url-name-suggestion')
+      for (const step of ['share', 'confirm']) {
+        await page.goto(`/new?step=${step}`)
+        await expect(page).toHaveURL(/step=details/)
+        await expect(suggestion).toContainText('mitsumori-2')
+      }
+      const conflict = page.waitForResponse(response => response.url().endsWith('/application-source-repositories/validate') && response.status() === 409)
+      await page.getByRole('textbox', { name: 'URL になる名前' }).press('Tab')
+      await conflict
+      await suggestion.click()
+      const next = page.getByRole('button', { name: '次へ', exact: true })
+      await next.click()
+      await expect(page.getByTestId('share-preview')).toBeVisible()
+      await next.click()
+      await expect(page.getByTestId('confirm-summary')).toBeVisible()
+      await page.reload()
+      await expect(page.getByRole('button', { name: '作る', exact: true })).toBeEnabled()
+      await expect(page.getByText('https://mitsumori-2.commerce.appthrust.test', { exact: true })).toBeVisible()
+    })
+  })
+
   test('wizard links return to missing inputs before sharing or confirmation @mock @story', async ({ page }) => {
     await page.goto('/new?step=confirm')
     await expect(page).toHaveURL(/step=start/)
@@ -51,8 +87,11 @@ test.describe('App create from a business template @create', () => {
     await page.getByRole('button', { name: '次へ', exact: true }).click()
     await expect(page.locator('[aria-invalid="true"]')).toBeFocused()
     await expect(page.locator('#share-groups-error')).toBeInViewport()
-    await page.goto('/new?step=confirm')
-    await expect(page).toHaveURL(/step=share/)
+    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+      await page.goto('/new?step=confirm')
+      await expect(page).toHaveURL(/step=share/)
+      await expect(page.getByRole('button', { name: '次へ', exact: true })).toBeEnabled()
+    })
     await expect(preview).not.toContainText('営業1課')
     await page.getByRole('checkbox', { name: '営業2課' }).click()
     await expect(preview).toContainText('営業2課 に公開')
@@ -246,8 +285,12 @@ test.describe('App create from a business template @create', () => {
     await mock.console('caller', { personId: seed.me.id, role: 'Editor' })
     await expect(create).toBeDisabled({ timeout: 12_000 })
     await expect(page.getByText(/公開範囲を選び直してください/)).toBeVisible()
-    await page.reload()
-    await expect(create).toBeDisabled()
+    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+      const checked = page.waitForResponse(response => new URL(response.url()).pathname === '/api/console/resolve')
+      await page.reload()
+      expect((await checked).status()).toBe(404)
+      await expect(create).toBeDisabled()
+    })
     await page.getByRole('button', { name: '戻る', exact: true }).click()
     await expect(page.getByRole('button', { name: '次へ', exact: true })).toBeDisabled()
     await pickShareScope(page, '自分だけ')
