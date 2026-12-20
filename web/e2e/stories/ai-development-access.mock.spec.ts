@@ -16,6 +16,32 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('the improvement opening keeps the full paste and sends exactly 4000 Unicode characters', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(appPath(maintained))
+    const open = page.getByTestId('improve-with-ai')
+    await open.click()
+    const dialog = page.getByRole('dialog')
+    const field = dialog.getByRole('textbox')
+    const submit = dialog.getByRole('button', { name: '相談をはじめる' })
+    const message = '字'.repeat(3998) + '\n𠮷'
+    await field.fill(message + '末')
+    await field.press('Control+Enter')
+    await expect(field).toHaveValue(message + '末')
+    await expect(field).toHaveAccessibleDescription(/あと 1 字/)
+    await expect(submit).toBeDisabled()
+    await field.press('Escape')
+    await open.click()
+    await expect(field).toHaveValue(message + '末')
+    await field.fill(message)
+    await expect(submit).toBeEnabled()
+    const turn = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/conversation-turns'))
+    const write = await captureWrite(page, 'POST', drafts, () => field.press('Control+Enter'))
+    expect(write.body).toMatchObject({ intent: message })
+    expect((await turn).postDataJSON()).toEqual({ message })
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+  })
+
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }) })
 
   for (const scenario of [

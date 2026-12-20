@@ -13,7 +13,8 @@ import { copy } from '../../copy'
 import { improvementFor } from '../../model/improve'
 import { paths } from '../../routes/paths'
 import { ActionError, Button, Dialog, Field, Notice, TextArea } from '../../ui'
-import { MAX_LENGTH } from '../build/composer'
+import { replyOverflow } from '../../model/build/reply-length'
+import { text as buildText } from '../build/copy'
 import { text } from './copy'
 import { UnconfirmedNotice } from '../build/unconfirmed-notice'
 import { proposalOptions } from '../../api/queries/proposal'
@@ -131,7 +132,8 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const inputId = useId()
   const status = platformErrorEnvelope(start.error)?.status
   const trimmed = intent.trim()
-  const ready = trimmed.length > 0 && trimmed.length <= MAX_LENGTH && !start.isPending && !resumable
+  const excess = replyOverflow(trimmed)
+  const ready = trimmed.length > 0 && !excess && !start.isPending && !resumable
   const refused = refusal?.(start.error) ??
     (platformErrorEnvelope(start.error)?.code === 'source_change_proposal_reviewer_required' ? proposalText.reviewerRequired
       : status === 403 ? aiText.platform : undefined)
@@ -157,16 +159,18 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
             {text.entry.openSession}
           </Notice>
         ) : null}
-        <Field id={inputId} label={text.entry.label}>
+        <Field id={inputId} label={text.entry.label} error={excess ? <span role="status">{buildText.composer.overLimit(excess)}</span> : undefined}>
           <TextArea
             id={inputId}
             value={intent}
             rows={4}
-            maxLength={MAX_LENGTH}
+            invalid={excess > 0}
             placeholder={text.entry.placeholder}
             onChange={(event) => setIntent(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && ready && !unconfirmed) { event.preventDefault(); start.mutate(trimmed) }
+              if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing || event.keyCode === 229) return
+              event.preventDefault()
+              if (ready && !unconfirmed) start.mutate(trimmed)
             }}
           />
         </Field>

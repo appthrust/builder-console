@@ -1,7 +1,7 @@
 import { SendHorizontal } from 'lucide-react'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, useUnsavedChangesGuard } from '../../ui'
-import { REPLY_LIMIT, replyOverflow } from '../../model/build/reply-length'
+import { replyOverflow } from '../../model/build/reply-length'
 import { cn } from '../../ui/cn'
 import { text as uiText } from './copy'
 
@@ -25,12 +25,10 @@ export interface ComposerProps {
    * input takes it; text typed since is never replaced without asking: the composer offers the swap instead.
    */
   restore?: { text: string; nonce: number }
-  /** Trimmed, non-empty, at most `MAX_LENGTH` characters. */
+  /** Trimmed, non-empty and within the conversation limit. */
   onSubmit(text: string): void
   onChip(value: string, label: string): void
 }
-
-export const MAX_LENGTH = REPLY_LIMIT
 
 function UnsentReply({ input }: { input: React.RefObject<HTMLTextAreaElement | null> }) {
   useUnsavedChangesGuard(true, uiText.composer.unsent, input)
