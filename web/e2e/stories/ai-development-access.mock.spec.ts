@@ -66,6 +66,18 @@ test.describe('AI development access @mock @story @ja', () => {
     await expect(input).toHaveValue('日付の範囲で絞り込みたい')
     await send.click()
     await expect(input).toHaveValue('')
+    await expect(input).toBeDisabled()
+    await mock.advance()
+    await expect(input).toBeFocused({ timeout: 10_000 })
+    await page.keyboard.insertText('月末の見積だけ表示')
+    await expect(input).toHaveValue('月末の見積だけ表示')
+    await input.press('Enter')
+    await expect(input).toBeDisabled()
+    const artifact = page.getByRole('tab', { name: '直しているもの' })
+    await artifact.click()
+    await mock.advance()
+    await expect(input).toBeEnabled({ timeout: 10_000 })
+    await expect(artifact).toBeFocused()
   })
 
   test('landscape keyboard submission reveals the failed check and retry without leaving the input', async ({ page }) => {

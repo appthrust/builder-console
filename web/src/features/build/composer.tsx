@@ -40,6 +40,12 @@ const MAX_ROWS = 8
 
 export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer({ chips, chipsTitle, disabled, disabledReason, placeholder, restore, onSubmit, onChip }, ref) {
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const lostFocus = useRef(false)
+  useLayoutEffect(() => {
+    if (disabled || !lostFocus.current) return
+    lostFocus.current = false
+    if (document.activeElement === document.body) textarea.current?.focus({ preventScroll: true })
+  }, [disabled])
   useImperativeHandle(ref, () => textarea.current as HTMLTextAreaElement)
   const [text, setText] = useState('')
   const [offer, setOffer] = useState<string>()
@@ -131,6 +137,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         disabled={disabled}
         placeholder={placeholder}
         aria-describedby={`${excess ? 'build-reply-limit ' : ''}${reason ? 'build-reply-disabled ' : ''}build-reply-keys`}
+        onBlur={(event) => { lostFocus.current = event.currentTarget.disabled }}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         className="block max-h-[clamp(3rem,50dvh-8rem,13rem)] w-full resize-none overflow-y-auto rounded-lg bg-transparent py-3 pr-14 pl-4 text-sm leading-6 text-stone-900 placeholder:text-stone-400 focus:outline-none disabled:cursor-not-allowed disabled:text-stone-500"
