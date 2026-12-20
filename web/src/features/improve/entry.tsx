@@ -132,6 +132,10 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
     input.current = element
     if (element) element.setSelectionRange(element.value.length, element.value.length)
   }, [])
+  const focusResumeOnOpen = useCallback((button: HTMLButtonElement | null) => {
+    // A newly discovered session can also insert this button while the user is typing.
+    if (button && !button.closest('[role="dialog"]')?.contains(document.activeElement)) button.focus()
+  }, [])
   const [discarding, setDiscarding] = useState(false)
   // Each opening starts from the caller's draft; without one, what was typed stays across a cancel (as before).
   const [shownOpen, setShownOpen] = useState(open)
@@ -209,7 +213,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
     >
       <form id={`${inputId}-form`} className="space-y-4" onSubmit={(event) => { event.preventDefault(); submit() }}>
         {resumable && !pending ? (
-          <Notice tone="warning" actions={<Button size="sm" onClick={() => void navigate({ href: paths.improve(resumable.id) })}>{text.drafts.resume}</Button>}>
+          <Notice tone="warning" actions={<Button ref={focusResumeOnOpen} size="sm" onClick={() => void navigate({ href: paths.improve(resumable.id) })}>{text.drafts.resume}</Button>}>
             {text.entry.openSession}
           </Notice>
         ) : null}
