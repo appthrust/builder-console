@@ -10,6 +10,7 @@ import { draftOf, turnOf } from '../../api/testing/build-domain'
 import { setLanguage } from '../../shell/language'
 import { text } from './copy'
 import { ImproveButton, ImproveDialog } from './entry'
+import { UnsavedChangesProvider } from '../../ui/use-unsaved-changes-guard'
 
 const at = '2026-11-01T00:00:00Z'
 const wire = (overrides: Partial<ApplicationDraft> = {}): ApplicationDraft => ({
@@ -46,7 +47,7 @@ async function render(node: ReactNode) {
   document.body.append(container)
   const root = createRoot(container)
   const rootRoute = createRootRoute()
-  const route = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => <>{node}</> })
+  const route = createRoute({ getParentRoute: () => rootRoute, path: '/', component: () => <UnsavedChangesProvider>{node}</UnsavedChangesProvider> })
   const destination = createRoute({ getParentRoute: () => rootRoute, path: '/-/improve/$draftId', component: () => <p>改善</p> })
   const router = createRouter({ routeTree: rootRoute.addChildren([route, destination]), history: createMemoryHistory({ initialEntries: ['/'] }) })
   await router.load()

@@ -12,6 +12,7 @@ export const textEn: typeof textJa = {
     label: 'What should change?',
     placeholder: 'e.g. Add filters to the list',
     submit: 'Start',
+    unsent: 'Your improvement request has not been sent. Leaving will discard your edits.',
     discardTitle: 'Discard your edits to the request?',
     discardBody: 'Closing will discard your edits. The original text will not change.',
     discard: 'Discard edits and close',

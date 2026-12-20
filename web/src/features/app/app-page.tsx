@@ -146,7 +146,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
-      <AppHeader app={app} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} shareButton={shareButton} onShare={openShare} onDelete={openDelete} />
+      <AppHeader app={app} tab={tab} view={view} projectId={projectId} sharing={access.label} canEdit={canEdit} pendingCount={pendingCount} partialCount={partialCount} shareButton={shareButton} onShare={openShare} onDelete={openDelete} />
       <BuildFailureNotice failure={view.stack?.buildFailure} projectId={projectId} stackId={app.stackId ?? undefined} title={app.displayName} canEdit={canEdit} legacy behind={view.latestBuildFailed ? { runUrl: sourceRepository?.build?.runUrl } : undefined} />
 
       {/* 「利用者にはこう見えます →」 continues the tab row's rule on wide screens and sits above the tabs on phones. */}
@@ -203,6 +203,7 @@ function MaintainerAppPage({ app, tab }: { app: BusinessApp; tab: AppTab }) {
 
 function AppHeader({
   app,
+  tab,
   view,
   projectId,
   sharing,
@@ -214,6 +215,7 @@ function AppHeader({
   onDelete,
 }: {
   app: BusinessApp
+  tab: AppTab
   view: AppView
   projectId: string
   sharing: string
@@ -264,7 +266,7 @@ function AppHeader({
         </div>
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-4">
           {canEdit && view.stack?.applicationId ? <LinkButton href={paths.proposals(view.stack.applicationId)} size="sm">{proposalText.title}<PendingBadge count={proposals.data?.data.length ?? 0} /></LinkButton> : null}
-          {improvable && app.stackId ? <ImproveButton app={app} stackId={app.stackId} projectId={projectId} legacy /> : null}
+          {improvable && app.stackId ? <ImproveButton key={`${app.id}:${tab}`} app={app} stackId={app.stackId} projectId={projectId} legacy /> : null}
           <Button ref={shareButton} onClick={onShare} icon={<Users />} aria-label={sharingCopy.title} aria-description={partialCount ? audienceCopy.moreRequests : undefined}>{sharingCopy.title}<PendingBadge count={pendingCount} partial={partialCount} /></Button>
           {canEdit ? (
             <DropdownMenu>

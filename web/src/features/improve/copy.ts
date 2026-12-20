@@ -16,6 +16,7 @@ export const textJa = {
     label: 'どこを直しますか？',
     placeholder: '例: 一覧に絞り込みを足したい',
     submit: '相談をはじめる',
+    unsent: '改善の依頼はまだ送信されていません。移動すると入力内容が消えます。',
     discardTitle: '依頼文の変更を破棄しますか？',
     discardBody: '閉じると編集した内容が消えます。元の文章は変わりません。',
     discard: '変更を破棄して閉じる',

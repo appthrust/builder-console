@@ -16,6 +16,32 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('Back protects edited improvement requests and only discards on confirmed navigation', async ({ page }) => {
+    const path = appPath(maintained)
+    await page.goto(`${path}/-/settings`)
+    await page.getByRole('link', { name: '概要', exact: true }).click()
+    const input = page.getByRole('textbox', { name: 'どこを直しますか？' })
+    const comment = page.getByRole('button', { name: 'これを AIで直す', exact: true }).first()
+    const standard = page.getByTestId('improve-with-ai')
+    for (const action of [comment, standard]) {
+      await action.click()
+      await input.fill('部署名を追加')
+      await page.goBack()
+      await page.getByRole('button', { name: '入力を続ける' }).click()
+      await expect(input).toBeFocused()
+      await expect(input).toHaveValue('部署名を追加')
+      await page.goBack()
+      await page.getByRole('button', { name: '保存せずに移動' }).click()
+      await expect(page).toHaveURL(`${path}/-/settings`)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await page.goForward()
+      await expect(page).toHaveURL(path)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    await standard.click()
+    await expect(input).toHaveValue('')
+  })
+
   test('comment improvement asks before discarding edits and keeps requests separate', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto(appPath(maintained))

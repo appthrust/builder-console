@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Sparkles } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { isResponseContractError } from '../../api/boundary'
 import { createDraft, createTurn } from '../../api/build'
 import { buildKeys, capabilitiesOptions, draftsOptions } from '../../api/queries/build'
@@ -12,7 +13,7 @@ import { platformErrorEnvelope } from '../../api/platform-error'
 import { copy } from '../../copy'
 import { improvementFor } from '../../model/improve'
 import { paths } from '../../routes/paths'
-import { ActionError, Button, ConfirmDialog, Dialog, Field, Notice, TextArea } from '../../ui'
+import { ActionError, Button, ConfirmDialog, Dialog, Field, Notice, TextArea, useUnsavedChangesGuard } from '../../ui'
 import { replyOverflow } from '../../model/build/reply-length'
 import { text as buildText } from '../build/copy'
 import { text } from './copy'
@@ -30,7 +31,7 @@ type ImproveTarget = { app: Pick<BusinessApp, 'displayName'>; stackId: string; p
  * After an unreadable answer the session may exist: `confirmLatest` reads the list back and opens the one that
  * was made; nothing is resent from here.
  */
-function useImproveStart({ app, stackId, projectId }: ImproveTarget) {
+function useImproveStart({ app, stackId, projectId }: ImproveTarget, onCreated?: () => void) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const start = useMutation({
@@ -41,6 +42,8 @@ function useImproveStart({ app, stackId, projectId }: ImproveTarget) {
       return draft
     },
     onSuccess: async (draft) => {
+      // Release this dialog's navigation guard before routing, even on an immediate response.
+      if (onCreated) flushSync(onCreated)
       void queryClient.invalidateQueries({ queryKey: buildKeys.drafts(projectId) })
       await navigate({ href: paths.improve(draft.id) })
     },
@@ -117,7 +120,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   refusal?: (error: unknown) => string | undefined
 }) {
   const navigate = useNavigate()
-  const { start, unconfirmed, confirmLatest } = useImproveStart({ app, stackId, projectId })
+  const { start, unconfirmed, confirmLatest } = useImproveStart({ app, stackId, projectId }, () => onOpenChange(false))
   const [intent, setIntent] = useState(draft ?? '')
   const input = useRef<HTMLTextAreaElement>(null)
   const [discarding, setDiscarding] = useState(false)
@@ -135,6 +138,8 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const inputId = useId()
   const status = platformErrorEnvelope(start.error)?.status
   const trimmed = intent.trim()
+  const changed = draft === undefined ? Boolean(trimmed) : intent !== draft
+  useUnsavedChangesGuard(open && changed && !unconfirmed, text.entry.unsent, input)
   const excess = replyOverflow(trimmed)
   const ready = trimmed.length > 0 && !excess && !start.isPending && !resumable
   const refused = refusal?.(start.error) ??
@@ -147,7 +152,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
   const change = (next: boolean) => {
     if (start.isPending) return
     if (next) onOpenChange(true)
-    else if (draft !== undefined && intent !== draft) setDiscarding(true)
+    else if (draft !== undefined && changed) setDiscarding(true)
     else close()
   }
   const dialog = (
@@ -172,6 +177,7 @@ export function ImproveDialog({ app, stackId, projectId, open, onOpenChange, dra
             id={inputId}
             ref={input}
             value={intent}
+            readOnly={start.isPending}
             rows={4}
             invalid={excess > 0}
             placeholder={text.entry.placeholder}
