@@ -12,6 +12,33 @@ const BUILD_SESSIONS = '/api/console/v1/build-sessions'
 const headers = { connection: 'close' }
 
 test.describe('Creating needs a group membership @create', () => {
+  test('the top bar creates in the selected membership unless the displayed group is eligible @mock @story', async ({ page, mock }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const create = page.getByRole('banner').getByRole('link', { name: '＋ 新しいアプリ' })
+    await page.goto(`/${seed.groups.soumu.path}`)
+    await expect(page.getByRole('button', { name: /表示中: 総務部/ })).toBeVisible()
+    await create.click()
+    await expect(page).toHaveURL(url => url.searchParams.get('group') === seed.groups.teamA.path)
+    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+      const checked = page.waitForResponse(response => {
+        const url = new URL(response.url())
+        return url.pathname === '/api/console/resolve' && url.searchParams.get('path') === `/${seed.groups.teamA.path}/inventory`
+      })
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await expect(page.getByLabel(/^所属グループ/)).toHaveText(seed.groups.teamA.name)
+      expect((await checked).status()).toBe(404)
+    })
+
+    await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
+    await page.goto(`/${seed.groups.teamA.path}`)
+    await expect(create).toHaveAttribute('href', `/new?group=${encodeURIComponent(seed.groups.teamA.path)}`)
+    await page.goto(`/${seed.groups.soumu.path}`)
+    await expect(create).toHaveAttribute('href', `/new?group=${seed.groups.sales.path}`)
+    await mock.console('leave-groups')
+    await page.reload()
+    await expect(create).toHaveAttribute('href', '/new')
+  })
+
   test('a member chooses only among the groups they belong to, whatever group the link names @mock @story', async ({ page, request }, testInfo) => {
     // The server's rule: a group the caller does not belong to is refused, for a Console administrator too.
     const refused = await request.post('/api/console/apps', { headers, data: { displayName: 'Not mine', slug: 'not-mine', groupId: seed.groups.soumu.id } })

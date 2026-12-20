@@ -178,6 +178,8 @@ function TopBar() {
   const onCreate = Boolean(matchRoute({ to: '/new' }))
   const contextName = currentGroup?.name ?? copy.topbar.noContext
   const contextLabel = viewingOtherGroup ? copy.topbar.viewing : copy.topbar.context
+  // Browsing another department does not make it a creation destination.
+  const creationGroup = viewingOtherGroup ? membershipGroup : currentGroup
 
   return (
     <header className="sticky top-0 z-10 border-b border-line bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/80">
@@ -228,7 +230,7 @@ function TopBar() {
               {copy.topbar.platformUnavailable}
             </p>
           ) : null}
-          {onCreate ? null : <CreateButton groupPath={currentGroup?.path} />}
+          {onCreate ? null : <CreateButton groupPath={creationGroup?.path} />}
           <AppSwitcher language={language} />
           <UserMenu />
         </div>
