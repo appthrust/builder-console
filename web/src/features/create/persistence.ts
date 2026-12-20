@@ -39,6 +39,7 @@ const sessionSchema = z.object({
   values: z.object({
     entry: z.enum(['existing', 'template', 'image']).optional(), imageRef: z.string(),
     repository: z.object({ fullName: z.string(), defaultBranch: z.string() }).optional(),
+    repositoryFilter: z.string().optional(),
     intent: z.string(), templateId: z.string().optional(), displayName: z.string(), description: z.string(),
     templateDefaults: z.object({ displayName: z.string(), description: z.string() }).optional(),
     tags: z.array(z.string()), tagDraft: z.string().default(''), groupId: z.string(), urlName: z.string(), urlNameEdited: z.boolean(),

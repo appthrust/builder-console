@@ -63,6 +63,8 @@ export function DetailsStep({
               projectId={projectId}
               connectionId={sourceConnectionId}
               selected={field.state.value}
+              initialFilter={form.state.values.repositoryFilter}
+              onFilterChange={(filter) => form.setFieldValue('repositoryFilter', filter)}
               onSelect={(repository) => {
                 const previous = repositoryDisplayName(field.state.value)
                 const name = form.state.values.displayName

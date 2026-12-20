@@ -12,6 +12,29 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from an existing repository @create', () => {
+  test('repository search survives navigation and restores only the canonical GitHub link @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    const existing = page.getByRole('button', { name: /作ったコードから/ })
+    await existing.click()
+    const search = page.getByRole('searchbox')
+    const options = page.getByTestId('repository-options')
+    await search.fill('customer')
+    await page.getByRole('button', { name: '戻る', exact: true }).click()
+    await existing.click()
+    await expect(search).toHaveValue('customer')
+    await expect(options.getByRole('button')).toHaveCount(1)
+    const link = 'https://github.com/acme/sales-dashboard'
+    await search.fill(`${link}.git?tab=readme#overview`)
+    await expect(options).toContainText('acme/sales-dashboard')
+    await page.reload()
+    await expect(search).toHaveValue(link)
+    await expect(options).toContainText('acme/sales-dashboard')
+    await search.fill('')
+    await page.reload()
+    await expect(search).toHaveValue('')
+    await expect(options).toContainText('acme/customer-book')
+  })
+
   test('generated repository names follow the source while custom names survive switching @mock @story', async ({ page }) => {
     await openCreateWizard(page)
     const name = page.getByRole('textbox', { name: 'アプリの名前 必須' })

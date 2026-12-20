@@ -31,6 +31,7 @@ export interface CreateValues {
   imageRef: string
   /** 作ったコードから: the picked repository. */
   repository: PickedRepository | undefined
+  repositoryFilter?: string
   /** Build-session entry: 「やりたいこと」 on Step 0 only. */
   intent: string
   /** Business template or the framework selected for an empty app. */

@@ -23,19 +23,23 @@ export function RepositoryPicker({
   projectId,
   connectionId,
   selected,
+  initialFilter,
+  onFilterChange,
   onSelect,
   error,
 }: {
   projectId: string
   connectionId: string | undefined
   selected: PickedRepository | undefined
+  initialFilter: string | undefined
+  onFilterChange: (filter: string | undefined) => void
   onSelect: (repository: PickedRepository | undefined) => void
   error?: string
 }) {
-  const [term, setTerm] = useState('')
+  const [term, setTerm] = useState(initialFilter ?? '')
   const search = repositorySearch(term)
   const target = search?.query
-  const [query, setQuery] = useState<string | undefined>('')
+  const [query, setQuery] = useState(target)
   useEffect(() => {
     const timer = setTimeout(() => setQuery(target), SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
@@ -82,7 +86,14 @@ export function RepositoryPicker({
               id="create-repository"
               type="search"
               value={term}
-              onChange={(event) => setTerm(event.target.value)}
+              onChange={(event) => {
+                const value = event.target.value
+                setTerm(value)
+                // Keep exact-link matching on return without storing the original URL or its parameters.
+                const filter = repositorySearch(value)
+                onFilterChange(filter?.exact ? `https://github.com/${filter.query}`
+                  : filter && /^[a-z0-9._/-]+$/i.test(filter.query) ? filter.query : undefined)
+              }}
               onKeyDown={(event) => {
                 // Enter picks the only match instead of moving on without a repository.
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
