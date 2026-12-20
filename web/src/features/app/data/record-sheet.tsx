@@ -125,7 +125,8 @@ function SheetBody({
   }, onUpdated)
   const idPrefix = useId()
   const formId = `${idPrefix}-form`
-  const editRef = useRef<HTMLButtonElement>(null)
+  // The edit button is replaced by the form; it takes over again on discard.
+  const editRef = useRef<HTMLElement | null>(null)
   const menuRef = useRef<HTMLButtonElement>(null)
 
   // A created row stays in the Sheet (with its auto-filled 番号 and dates) until it closes.
@@ -213,6 +214,7 @@ function SheetBody({
   }, [saveError, pending])
 
   const changeField = (field: Field, value: string) => {
+    editRef.current = document.getElementById(`${idPrefix}-${field.name}`)
     setForm((previous) => ({ ...previous, [field.name]: value }))
     if (!validateChanges.current) return
     // A server rejection describes the submitted value, not the next one.
@@ -358,7 +360,7 @@ function SheetBody({
         <RDialog.Title className="min-w-0 flex-1 pt-1.5 text-base font-semibold break-words text-stone-900">{title}</RDialog.Title>
         {current && !editing && writable ? (
           <>
-            <Button ref={editRef} size="sm" icon={<Pencil />} onClick={startEditing} disabled={mutations.unconfirmed}>
+            <Button ref={button => { editRef.current = button }} size="sm" icon={<Pencil />} onClick={startEditing} disabled={mutations.unconfirmed}>
               {writeText.sheet.edit}
             </Button>
             <DropdownMenu>
@@ -414,7 +416,9 @@ function SheetBody({
         ) : null}
 
         {editing ? (
-          <form id={formId} noValidate onSubmit={save} className="space-y-5">
+          <form id={formId} noValidate onSubmit={save} className="space-y-5" onFocus={({ target }) => {
+            if (target === editRef.current) target.scrollIntoView({ block: 'nearest' })
+          }}>
             {collection.fields.map((field) => (
               <FieldEditor
                 key={field.name}
