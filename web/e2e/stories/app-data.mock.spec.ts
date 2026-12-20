@@ -25,6 +25,27 @@ test.describe('App data @app-data', () => {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
   })
 
+  test('a deep-linked record returns to its visible link after reload and layout changes @mock @story', async ({ page }) => {
+    const id = '00000000-0000-4000-8000-000000000075'
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`${dataUrl}?table=public.stock_movements&offset=50&orderBy=id&direction=asc&row=${id}`)
+    const link = page.getByRole('link', { name: id, exact: true })
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText(id)
+    await page.keyboard.press('Escape')
+    await expect(link).toBeFocused()
+    await expect(link).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Enter')
+    await expect(dialog).toContainText(id)
+    await page.reload()
+    await expect(dialog).toContainText(id)
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await dialog.getByRole('button', { name: '閉じる', exact: true }).click()
+    await expect(link).toBeFocused()
+    await expect(link).toBeInViewport({ ratio: 1 })
+    await expect(page).toHaveURL(/offset=50/)
+  })
+
   test('closing a record returns to its visible row from both links and cells @mock @story', async ({ page }) => {
     await page.goto(`${dataUrl}?table=public.stock_movements&offset=50&orderBy=id&direction=asc`)
     const link = page.getByRole('link', { name: /000000000075$/ })

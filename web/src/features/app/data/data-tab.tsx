@@ -148,6 +148,7 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   })
 
   const results = useRef<HTMLDivElement>(null)
+  const returnRow = useRef<HTMLAnchorElement | null>(null)
   const paging = useRef<{ offset: number; trigger: Element | null } | null>(null)
   const changePage = (next: number, replace = false) => {
     paging.current = { offset: next, trigger: document.activeElement }
@@ -337,11 +338,22 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
           collection={collection}
           row={creating ? null : openRow ?? null}
           open={sheetOpen}
+          returnRow={returnRow}
           onCreated={setAddedKey}
           onUpdated={(row) => setUpdated({ locationKey, row })}
           onOpenChange={(open) => {
             if (open) return
             if (creating) setCreating(false)
+            // Direct links have no opener, and a resize can hide the opener in the other layout.
+            if (!creating && openRow && results.current) {
+              const target = href({ ...grid, row: openRow.key })
+              for (const link of results.current.querySelectorAll<HTMLAnchorElement>('[data-row-link]')) {
+                if (link.dataset.rowLink === target && link.getClientRects().length) {
+                  returnRow.current = link
+                  break
+                }
+              }
+            }
             if (!creating || (addedKey && search.row)) go(grid, true, false)
           }}
           canEdit={writable}

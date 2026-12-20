@@ -70,8 +70,14 @@ export function DataTable<T>({
   const renderCell = (cell: Cell<T, unknown>) => {
     const content = flexRender(cell.column.columnDef.cell, cell.getContext())
     if (!rowHref || cell.column.id !== primaryId) return content
+    const href = rowHref(cell.row.original)
     return (
-      <HrefLink href={rowHref(cell.row.original)} data-row-link="" resetScroll={!rowOpensDialog} className="block min-h-10 min-w-0 content-center rounded text-stone-900 hover:text-accent-strong md:min-h-0">
+      <HrefLink
+        href={href}
+        data-row-link={rowOpensDialog ? href : undefined}
+        resetScroll={!rowOpensDialog}
+        className={cn('block min-h-10 min-w-0 content-center rounded text-stone-900 hover:text-accent-strong md:min-h-0', rowOpensDialog && 'scroll-mt-20 scroll-mb-4')}
+      >
         {content}
       </HrefLink>
     )

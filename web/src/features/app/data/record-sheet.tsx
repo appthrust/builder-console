@@ -50,6 +50,7 @@ export interface RecordSheetProps {
   /** null = create a row. */
   row: DataRow | null
   open: boolean
+  returnRow: RefObject<HTMLAnchorElement | null>
   onOpenChange: (open: boolean) => void
   onCreated: (key: string | undefined) => void
   onUpdated: (key: string) => void
@@ -57,7 +58,7 @@ export interface RecordSheetProps {
 }
 
 export function RecordSheet(props: RecordSheetProps) {
-  const focus = useReturnFocus(props.open)
+  const focus = useReturnFocus(props.open, props.returnRow)
   // The body reports unsaved input here: Escape and outside clicks ask before discarding it.
   const dirtyRef = useRef(false)
   const [confirmDiscard, setConfirmDiscard] = useState<DiscardTarget>()
@@ -74,7 +75,11 @@ export function RecordSheet(props: RecordSheetProps) {
         <RDialog.Overlay className="fixed inset-0 z-50 bg-stone-900/40 animate-fade-in" />
         <RDialog.Content
           aria-describedby={undefined}
-          onCloseAutoFocus={focus.onCloseAutoFocus}
+          onCloseAutoFocus={(event) => {
+            focus.onCloseAutoFocus(event)
+            props.returnRow.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+            props.returnRow.current = null
+          }}
           onEscapeKeyDown={guardDismiss}
           onPointerDownOutside={guardDismiss}
           className="fixed inset-0 z-50 flex flex-col bg-white shadow-xl animate-fade-in focus:outline-none sm:inset-y-0 sm:right-0 sm:left-auto sm:w-full sm:max-w-lg sm:border-l sm:border-line"
