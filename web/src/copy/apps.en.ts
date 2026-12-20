@@ -189,6 +189,7 @@ export const appsEn: typeof apps = {
       private: { title: 'Only you', body: 'Editors and people added individually can open it.' },
       group: { title: 'Groups', body: 'Members of the selected groups, including their subgroups, can open it.' },
       groupPick: 'Groups with access',
+      resetGroups: (name: string) => `Use the owner group (${name})`,
       groupRequired: 'Choose at least one group.',
       company: { title: 'Company', body: 'Everyone at your company can open it.' },
       public: { title: 'Anyone', body: 'Anyone on the internet can open it.' },

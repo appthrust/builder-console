@@ -65,6 +65,40 @@ test.describe('Creating needs a group membership @create', () => {
     })
   })
 
+  test('explicit sharing stays independent until the user restores owner tracking @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-sato', role: 'Editor' })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/new?group=${seed.groups.teamA.path}`)
+    const next = page.getByRole('button', { name: '次へ', exact: true })
+    const preview = page.getByTestId('share-preview')
+    const changeOwner = async (name: string) => {
+      await page.getByRole('button', { name: '戻る', exact: true }).click()
+      await page.getByLabel(/^所属グループ/).click()
+      await page.getByRole('option', { name, exact: true }).click()
+      await next.click()
+    }
+    // Initial blur and Next, then blur, owner change and Next for each switch, plus the restored share check.
+    await withExpectedFailures([freeUrlNameChecks(2 + 3 + 1 + 3)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await next.click()
+      const other = page.getByRole('checkbox', { name: '営業2課' })
+      await other.click()
+      await other.click()
+      await changeOwner('営業2課')
+      await expect(preview).toContainText('営業1課 に公開')
+      await page.getByRole('button', { name: '所属グループ（営業2課）に合わせる' }).click()
+      await expect(other).toBeChecked()
+      await expect(page.getByRole('checkbox', { name: '営業1課' })).not.toBeChecked()
+      await expect(preview).toContainText('営業2課 に公開')
+      await page.reload()
+      await expect(preview).toContainText('営業2課 に公開')
+      await expect(next).toBeEnabled()
+      await changeOwner('営業1課')
+      await expect(preview).toContainText('営業1課 に公開')
+      await expect(other).not.toBeChecked()
+    })
+  })
+
   test('membership is inherited downwards: a member of a parent group chooses it and every group below it @mock @story', async ({ page, mock }) => {
     // 佐藤 manages 営業本部 (and is a member of 営業企画部 below it); 総務部 is not hers.
     await mock.console('caller', { personId: 'p-sato', role: 'Editor' })

@@ -6,7 +6,7 @@ import type { GroupNode } from '../../../model/contracts/console'
 import type { ShareScope } from '../../../model/contracts/catalog'
 import { copy } from '../../../copy'
 import { shareScopeLabel } from '../../../model/access'
-import { GroupChecklist, RadioCards } from '../../../ui'
+import { Button, GroupChecklist, RadioCards } from '../../../ui'
 import { text } from '../copy'
 import { effectiveShareGroupIds, firstError, shareGroupsError, type CreateFormApi } from '../form'
 
@@ -28,7 +28,7 @@ export function ShareStep({
 }) {
   const groupId = useStore(form.store, (state) => state.values.groupId)
   const selectedGroups = useStore(form.store, (state) => state.values.shareGroupIds)
-  const ownerGroupName = selectedGroups === null ? groups.find((group) => group.id === groupId)?.name : undefined
+  const ownerGroupName = groups.find((group) => group.id === groupId)?.name
   return (
     <div className="space-y-5">
       <form.Field name="scope">
@@ -50,7 +50,7 @@ export function ShareStep({
               {
                 value: 'group',
                 icon: <Users className="size-4" />,
-                title: shareScopeLabel('group', ownerGroupName),
+                title: shareScopeLabel('group', selectedGroups === null ? ownerGroupName : undefined),
                 description: copy.create.share.group.body,
                 disabled: personal,
                 children: (
@@ -72,6 +72,19 @@ export function ShareStep({
                             error={error}
                             idPrefix="share-groups"
                           />
+                          {field.state.value !== null && ownerGroupName && !personal ? (
+                            <Button
+                              size="sm"
+                              tone="ghost"
+                              className="mt-2 h-auto max-w-full py-2 break-all whitespace-normal md:h-auto"
+                              onClick={() => {
+                                field.handleChange(null)
+                                document.getElementById('share-group')?.focus()
+                              }}
+                            >
+                              {copy.create.share.resetGroups(ownerGroupName)}
+                            </Button>
+                          ) : null}
                         </div>
                       )
                     }}

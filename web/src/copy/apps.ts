@@ -202,6 +202,7 @@ export const apps = {
       private: { title: '自分だけ', body: '編集できる人と、個別に追加した人が開けます。' },
       group: { title: 'グループ', body: '選んだグループのメンバー（下のグループも含む）。' },
       groupPick: '見せるグループ',
+      resetGroups: (name: string) => `所属グループ（${name}）に合わせる`,
       groupRequired: 'グループを 1 つ以上選んでください。',
       company: { title: '全社', body: '会社の全員が開けます。' },
       public: { title: '社外にも', body: 'インターネットの誰でも開けます。' },
