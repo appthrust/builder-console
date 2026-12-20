@@ -255,7 +255,7 @@ function WantRow({ entry }: { entry: DirectoryEntry }) {
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <AppIcon icon={entry.icon} name={entry.displayName} />
-      <HrefLink href={entryHref(entry)} className="min-w-0 flex-1 rounded hover:text-accent-strong">
+      <HrefLink href={entryHref(entry)} state={{ fromHomeCard: true }} className="min-w-0 flex-1 rounded hover:text-accent-strong">
         <span className="block truncate text-sm font-medium text-stone-900">{entry.displayName}</span>
         <span className="block truncate text-xs text-stone-500">{entry.group?.name ?? copy.app.noGroup}</span>
       </HrefLink>

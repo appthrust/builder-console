@@ -1132,6 +1132,28 @@ test.describe('Discover navigation @discover', () => {
     await expect(page).toHaveURL('/company')
   })
 
+  test('a request-only intro returns to its home search after visiting the request form @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/')
+    const search = page.getByRole('searchbox')
+    const query = '営業１課　ＰＤＦ'
+    await search.fill(query)
+    await search.press('Enter')
+    const candidate = page.getByRole('link', { name: '見積作成 営業1課', exact: true })
+    await candidate.click()
+    const main = page.getByRole('main')
+    await main.getByRole('link', { name: '使いたい', exact: true }).click()
+    await expect(page).toHaveURL(/request-access\/mitsumori/)
+    await page.goBack()
+    await main.getByRole('link', { name: 'ホーム', exact: true }).click()
+    await expect(search).toHaveValue(query)
+    await expect(candidate).toBeVisible()
+    await expect(main.getByRole('link', { name: '見積作成を管理する' })).toHaveCount(0)
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+  })
+
   test('the intro home link restores a viewer search only for a home card visit @mock @story', async ({ page, mock }) => {
     await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
     await page.setViewportSize({ width: 320, height: 640 })
