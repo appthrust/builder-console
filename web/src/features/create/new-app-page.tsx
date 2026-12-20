@@ -31,7 +31,7 @@ import { useShell } from '../../shell/use-shell'
 import { Button, Card, CardBody, focusHeading, LinkButton, LoadFailed, Notice, PageHeader, Stepper, useDocumentTitle, useUnsavedChangesGuard } from '../../ui'
 import { checkNameAvailability, suggestFreeUrlName, type AvailabilityRequest, type NameAvailability } from './availability'
 import { text } from './copy'
-import { commitTagDraft, effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
+import { commitTagDraft, effectiveShareGroupIds, intentOverflow, ownerChoiceAllowed, shareGroupsError, stepFields, syncUrlName, useCreateForm, type CreateValues } from './form'
 import { CandidateNotice, CreatingPanel, DraftUnknownNotice, FailureNotice, FieldFailureNotice, LaunchCancelledNotice, LifecycleNotice, StaleCatalogNotice, StorageNotice, UnconfirmedCreateNotice, UnsettledCreateNotice } from './run-status'
 import { cancelLaunch, choosableDrafts, chooseDraft, finishCancelled, LAUNCH_PAUSE_MS, launchOf, readLaunch, submitLaunch } from './launch'
 import { beginBuild, resolveBuildGroup } from '../build/entry'
@@ -259,7 +259,13 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const share: ShareChoice = values.groupId
     ? { scope: values.scope, groupIds: values.scope === 'group' ? effectiveShareGroupIds(values) : [], extraPersonIds }
     : { scope: 'private', groupIds: [], extraPersonIds: resume.draft ? extraPersonIds : [] }
-  const shareText = shareSentence(share, groupRows, ownerGroup ? { id: ownerGroup.id, path: ownerGroup.path, name: ownerGroup.name } : undefined)
+  const groupError = share.scope === 'group' ? shareGroupsError(values) : undefined
+  const shareText = groupError ?? shareSentence(share, groupRows, ownerGroup ? { id: ownerGroup.id, path: ownerGroup.path, name: ownerGroup.name } : undefined)
+  useEffect(() => {
+    if (step === 3 && groupError && search.step !== 'share') {
+      void navigate({ to: '/new', search: { ...search, step: 'share' }, replace: true })
+    }
+  }, [step, groupError, search, navigate])
 
   const templateRows = templates.data?.data ?? []
   const definitionRows = definitions.data?.data ?? []
@@ -438,7 +444,11 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const validate = async (fields: Array<keyof CreateValues>) => {
     await Promise.all(fields.map((field) => form.validateField(field, 'submit')))
     const valid = fields.every((field) => (form.getFieldMeta(field)?.errors.length ?? 0) === 0)
-    if (!valid) requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
+    if (!valid) requestAnimationFrame(() => {
+      const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      target?.focus()
+      target?.scrollIntoView({ block: 'center' })
+    })
     return valid
   }
 
@@ -790,7 +800,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const destinationRereading = failure?.destination !== undefined && destinationRead.isFetching
   const keptHold = keptState === 'checking' || keptState === 'unknown'
   const blockedSubmit = !canCreate || publicScopeBlocked || keptGroup !== undefined || !ownerAllowed || busy || failure?.forbidden === true || unconfirmed || resume.unsettled !== undefined || resume.candidate !== undefined || destinationRereading || keptHold ||
-    launchStopped || launchRead === 'reading' || resume.draftUnknown === true
+    groupError !== undefined || launchStopped || launchRead === 'reading' || resume.draftUnknown === true
   // The confirm step's own fixed notice when no destination is resolved; a blocked answer at submit says the same and is not repeated.
   // Going on from an earlier attempt does not need the destination resolved now.
   const destinationBlockedShown = step === 3 && values.entry === 'template' && destination !== undefined && !resolvedDestination && !continuing

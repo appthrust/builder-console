@@ -9,6 +9,29 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('empty group preview never promises the owner group or permits direct confirmation @mock @story', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 })
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(3)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await continueToShare(page)
+    })
+    const preview = page.getByTestId('share-preview')
+    await page.getByRole('checkbox', { name: '営業1課' }).click()
+    await expect(preview).toContainText('グループを 1 つ以上選んでください')
+    await page.getByRole('button', { name: '次へ', exact: true }).click()
+    await expect(page.locator('[aria-invalid="true"]')).toBeFocused()
+    await expect(page.locator('#share-groups-error')).toBeInViewport()
+    await page.goto('/new?step=confirm')
+    await expect(page).toHaveURL(/step=share/)
+    await expect(preview).not.toContainText('営業1課')
+    await page.getByRole('checkbox', { name: '営業2課' }).click()
+    await expect(preview).toContainText('営業2課 に公開')
+    await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(/^グループ /)
+    await page.getByRole('button', { name: '次へ', exact: true }).click()
+    await expect(page.getByTestId('confirm-summary')).toContainText('営業2課 に公開')
+  })
+
   test('blank app framework follows the selection through Back, reload and confirmation @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await openCreateWizard(page)

@@ -27,7 +27,8 @@ export function ShareStep({
   shareText: string
 }) {
   const groupId = useStore(form.store, (state) => state.values.groupId)
-  const ownerGroupName = groups.find((group) => group.id === groupId)?.name
+  const selectedGroups = useStore(form.store, (state) => state.values.shareGroupIds)
+  const ownerGroupName = selectedGroups === null ? groups.find((group) => group.id === groupId)?.name : undefined
   return (
     <div className="space-y-5">
       <form.Field name="scope">
@@ -54,18 +55,26 @@ export function ShareStep({
                 disabled: personal,
                 children: (
                   <form.Field name="shareGroupIds" validators={{ onChange: ({ value }) => shareGroupsError({ ...form.state.values, shareGroupIds: value }) }}>
-                    {(field) => (
-                      <div className="max-w-md">
-                        <GroupChecklist
-                          groups={groups}
-                          selected={effectiveShareGroupIds({ shareGroupIds: field.state.value, groupId })}
-                          onChange={(ids) => field.handleChange(ids)}
-                          legend={copy.create.share.groupPick}
-                          error={firstError(field.state.meta.errors)}
-                          idPrefix="share-groups"
-                        />
-                      </div>
-                    )}
+                    {(field) => {
+                      const error = firstError(field.state.meta.errors)
+                      return (
+                        <div
+                          className="max-w-md"
+                          tabIndex={-1}
+                          aria-invalid={Boolean(error) || undefined}
+                          aria-describedby={error ? 'share-groups-error' : undefined}
+                        >
+                          <GroupChecklist
+                            groups={groups}
+                            selected={effectiveShareGroupIds({ shareGroupIds: field.state.value, groupId })}
+                            onChange={(ids) => field.handleChange(ids)}
+                            legend={copy.create.share.groupPick}
+                            error={error}
+                            idPrefix="share-groups"
+                          />
+                        </div>
+                      )
+                    }}
                   </form.Field>
                 ),
               },
