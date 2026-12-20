@@ -219,7 +219,7 @@ export function AppLaunchCard({ app, launch, heading = 'h3' }: { app: BusinessAp
         ) : launch.pending ? (
           <span aria-hidden className="h-10 flex-1 animate-pulse rounded-lg bg-stone-100 sm:min-w-24 sm:flex-none" />
         ) : null}
-        <HrefLink href={details} aria-label={text.card.detailsLabel(app.displayName)} className={cardLink}>
+        <HrefLink href={details} state={{ fromHomeCard: true }} aria-label={text.card.detailsLabel(app.displayName)} className={cardLink}>
           {text.card.details}
         </HrefLink>
         {app.permissions.maintain ? (

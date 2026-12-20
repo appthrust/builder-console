@@ -1120,6 +1120,37 @@ test.describe('Discover navigation @discover', () => {
     await expect(save).toBeEnabled()
   })
 
+  test('home card preview returns to the filtered list without adding a history entry @mock @story', async ({ page }) => {
+    await page.goto('/company')
+    await page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: /^ホーム/ }).click()
+    const team = page.getByRole('group', { name: '使えるアプリの絞り込み' }).getByRole('button', { name: '営業1課' })
+    await team.click()
+    await page.getByRole('link', { name: '見積作成をくわしく見る' }).click()
+    await page.getByRole('button', { name: 'もとに戻る' }).click()
+    await expect(team).toHaveAttribute('aria-pressed', 'true')
+    await page.goBack()
+    await expect(page).toHaveURL('/company')
+  })
+
+  test('the intro home link restores a viewer search only for a home card visit @mock @story', async ({ page, mock }) => {
+    await mock.console('caller', { personId: 'p-kobayashi', role: 'Viewer' })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/')
+    const search = page.getByRole('searchbox')
+    await search.fill('勤怠')
+    await search.press('Enter')
+    await page.getByRole('link', { name: '勤怠申請をくわしく見る' }).click()
+    const home = page.getByRole('main').getByRole('link', { name: 'ホーム', exact: true })
+    await home.press('Enter')
+    await expect(search).toHaveValue('勤怠')
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+    await page.goto('/company')
+    await page.goto(`/${seed.apps.kintai.groupPath}/${seed.apps.kintai.slug}`)
+    await home.click()
+    await expect(page).toHaveURL('/')
+  })
+
   test('preview exit does not duplicate history or leave the app on a direct link @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     const path = `/${app.groupPath}/${app.slug}`

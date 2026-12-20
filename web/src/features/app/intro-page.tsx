@@ -43,12 +43,22 @@ export function IntroLayout({ subject, banner, propose, proposeStatus, primary, 
   feedback: ReactNode
 }) {
   useDocumentTitle(subject.displayName)
+  const router = useRouter()
+  const fromHomeCard = useLocation({ select: location => location.state.fromHomeCard })
   const appTitle = useRef<HTMLHeadingElement>(null)
   return (
     <div className="mx-auto w-full max-w-3xl space-y-8">
       <header className="space-y-4">
         {banner}
-        <HrefLink href={paths.home} className="inline-flex min-h-10 items-center gap-1 text-sm text-accent-strong hover:underline md:min-h-8">
+        <HrefLink
+          href={paths.home}
+          className="inline-flex min-h-10 items-center gap-1 text-sm text-accent-strong hover:underline md:min-h-8"
+          onClick={event => {
+            if (!fromHomeCard || !router.history.canGoBack() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            router.history.back()
+          }}
+        >
           <ArrowLeft aria-hidden className="size-4" />{text.intro.back}
         </HrefLink>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
@@ -127,6 +137,7 @@ export function introOpenState(views: { loading: boolean; failed: boolean }, vie
 declare module '@tanstack/react-router' {
   interface HistoryState {
     fromMaintainerView?: boolean
+    fromHomeCard?: boolean
   }
 }
 
@@ -149,7 +160,7 @@ export function useUserPreview(): { active: boolean; exit: () => void } {
     active,
     exit: () => {
       // Only a preview opened in this tab has a known return entry.
-      if (location.state.fromMaintainerView && router.history.canGoBack()) {
+      if ((location.state.fromMaintainerView || location.state.fromHomeCard) && router.history.canGoBack()) {
         router.history.back()
         return
       }
