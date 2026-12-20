@@ -123,7 +123,23 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
           if (currentTarget.scrollWidth > currentTarget.clientWidth) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }}
       >
-        {chips.map((chip) => <Button key={chip.value} size="sm" tone={chipsTitle ? 'secondary' : 'ghost'} className={cn(!chipsTitle && 'border border-stone-200')} disabled={disabled} onClick={() => { onChip(chip.value, chip.label); textarea.current?.focus() }}>{chip.label}</Button>)}
+        {chips.map((chip) => (
+          <Button
+            key={chip.value}
+            size="sm"
+            tone={chipsTitle ? 'secondary' : 'ghost'}
+            className={cn(!chipsTitle && 'border border-stone-200')}
+            disabled={disabled}
+            onClick={() => {
+              onChip(chip.value, chip.label)
+              // A suggestion's short label need not be the message sent to the conversation.
+              if (canSend && trimmed === chip.value.trim()) setText('')
+              textarea.current?.focus()
+            }}
+          >
+            {chip.label}
+          </Button>
+        ))}
       </div>
     </div> : null}
     <form onSubmit={(event) => { event.preventDefault(); submit() }} className={cn('relative rounded-lg border bg-white shadow-xs transition-colors focus-within:border-accent focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-accent', disabled ? 'border-stone-200 bg-stone-50' : 'border-stone-300')}>

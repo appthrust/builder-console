@@ -16,6 +16,44 @@ async function access(page: Page, stack: string, capabilities: ApplicationDraftC
 }
 
 test.describe('AI development access @mock @story @ja', () => {
+  test('sending a suggestion clears only a matching reply draft', async ({ page, mock }) => {
+    await page.goto(appPath(maintained))
+    await page.getByTestId('improve-with-ai').click()
+    await page.getByRole('dialog').getByRole('textbox').fill('見積を日別で絞り込む')
+    await page.getByRole('button', { name: '相談をはじめる' }).click()
+    await expect(page.getByTestId('improve-session')).toBeVisible()
+    await mock.advance()
+    await mock.advance()
+    const reply = page.locator('#build-reply')
+    const suggestion = '日付の範囲で絞り込みたい'
+    const chip = page.getByRole('button', { name: suggestion, exact: true })
+    await expect(chip).toBeVisible({ timeout: 15_000 })
+    await reply.fill(`  ${suggestion}  `)
+    await chip.click()
+    await expect(page.getByRole('log')).toContainText(suggestion)
+    await expect(reply).toHaveValue('')
+    await mock.advance()
+    const other = page.getByRole('button', { name: '別の直しかたも見たい' })
+    await expect(other).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('link', { name: '「見積作成」へ戻る' }).click()
+    await expect(page).toHaveURL(appPath(maintained))
+    await page.goBack()
+    await expect(other).toBeVisible()
+    await expect(reply).toHaveValue('')
+    const draft = '月末の見積だけ表示'
+    await reply.fill(draft)
+    const turn = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/conversation-turns'))
+    await other.click()
+    expect((await turn).request().postDataJSON()).toEqual({ message: '別の直しかたも見たい' })
+    await expect(reply).toHaveValue(draft)
+    await mock.advance()
+    await expect(reply).toBeEnabled({ timeout: 10_000 })
+    await page.getByRole('link', { name: '「見積作成」へ戻る' }).click()
+    await page.getByRole('button', { name: '入力を続ける' }).click()
+    await expect(reply).toHaveValue(draft)
+    await expect(reply).toBeFocused()
+  })
+
   test('short improvement conversations keep the transcript and long reply visible on rotation', async ({ page, mock }) => {
     await page.goto(appPath(maintained))
     await page.getByTestId('improve-with-ai').click()

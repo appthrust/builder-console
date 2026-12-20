@@ -11,11 +11,15 @@ import { RouteError, rootRoute } from './root'
 export const improveRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/-/improve/$draftId',
-  loader: async ({ context, params }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery)
-    const draft = await context.queryClient.fetchQuery({ ...buildDraftOptions(me.projectId, params.draftId), staleTime: 0 }).catch(notFoundOnDraft404)
-    // A creation session opened by an improve link belongs to the build page.
-    if (!isImprovementDraft(draft)) throw redirect({ href: paths.build(draft.id), replace: true })
+  loader: {
+    // On Back, finish the shared draft read before remounting observers that can cancel it.
+    staleReloadMode: 'blocking',
+    handler: async ({ context, params }) => {
+      const me = await context.queryClient.ensureQueryData(meQuery)
+      const draft = await context.queryClient.fetchQuery({ ...buildDraftOptions(me.projectId, params.draftId), staleTime: 0 }).catch(notFoundOnDraft404)
+      // A creation session opened by an improve link belongs to the build page.
+      if (!isImprovementDraft(draft)) throw redirect({ href: paths.build(draft.id), replace: true })
+    },
   },
   notFoundComponent: DraftNotFoundPage,
   errorComponent: function ImproveRouteError(props: ErrorComponentProps) {
