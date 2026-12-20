@@ -27,6 +27,7 @@ export function MinePage({ status, stack, tool }: MineSearch) {
   const problemOnly = status === 'problem'
   const bound = (apps.data ?? []).filter((app) => app.stackId)
   const visible = problemOnly ? bound.filter((app) => lookup.viewFor(app).status === 'failed') : bound
+  const complete = apps.isSuccess && (!problemOnly || (!lookup.failed && !lookup.stale))
   // Offered once the list is known, so a listed app never shows up as another one.
   const operations = !problemOnly && apps.isSuccess
   return (
@@ -40,7 +41,7 @@ export function MinePage({ status, stack, tool }: MineSearch) {
         <AppListSkeleton />
       ) : apps.isLoadingError ? (
         <LoadFailed error={apps.error} onRetry={() => void apps.refetch()} />
-      ) : (
+      ) : !complete && visible.length === 0 ? null : (
         <AppTable
           apps={visible}
           lookup={lookup}
@@ -48,7 +49,7 @@ export function MinePage({ status, stack, tool }: MineSearch) {
           showGroup
           expandReason={problemOnly}
           caption={copy.mine.title}
-          emptyState={problemOnly ? <EmptyState icon={<LayoutGrid aria-hidden />} title={lookup.failed ? text.mine.statusFailed : text.mine.noProblems} /> :
+          emptyState={problemOnly ? <EmptyState icon={<LayoutGrid aria-hidden />} title={text.mine.noProblems} /> :
             <EmptyState
               icon={<LayoutGrid aria-hidden />}
               title={copy.mine.empty}

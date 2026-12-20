@@ -32,6 +32,40 @@ test.describe('Operations on a Platform app outside the console @mock @story @ja
     await mock.platform('adoption', { developer: { app: target, personId: 'p-kobayashi' } })
   })
 
+  test('a failed list refresh cannot confirm an empty problem or ownership list', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/mine?status=problem')
+    const none = page.getByText('問題ありのアプリはありません', { exact: true })
+    const unassigned = page.getByText('コンソールに担当アプリの登録はありません。', { exact: true })
+    await expect(none).toBeVisible()
+    const mine = (url: URL) => url.pathname === '/api/console/apps' && url.searchParams.get('scope') === 'mine'
+    await page.route(mine, route => route.fulfill({ json: { unexpected: true } }))
+    const retry = page.getByRole('button', { name: '再読み込み', exact: true })
+    await expect(retry).toBeVisible({ timeout: 12_000 })
+    await expect(none).toHaveCount(0)
+    await page.getByRole('link', { name: 'すべて見る' }).click()
+    await expect(page).toHaveURL('/mine')
+    await expect(retry).toBeVisible()
+    await expect(unassigned).toHaveCount(0)
+    await page.unroute(mine)
+    await retry.click()
+    await expect(unassigned).toBeVisible()
+    await page.goBack()
+    await expect(none).toBeVisible()
+  })
+
+  test('a failed status read shows one retry and no all-clear until recovery', async ({ page }) => {
+    const stacks = `${project}/application-stacks`
+    await page.route(`**${stacks}`, route => route.fulfill({ json: { unexpected: true } }))
+    await page.goto('/mine?status=problem')
+    const none = page.getByText('問題ありのアプリはありません', { exact: true })
+    await expect(page.getByText('アプリの状態を確認できませんでした。', { exact: true })).toBeVisible()
+    await expect(none).toHaveCount(0)
+    await page.unroute(`**${stacks}`)
+    await page.getByRole('button', { name: '再読み込み', exact: true }).click()
+    await expect(none).toBeVisible()
+  })
+
   test('unknown filter and tool values preserve the valid parts of a mine link', async ({ page }) => {
     const requests = watch(page)
     await page.goto(`/mine?status=all&stack=${target}&tool=logs`)

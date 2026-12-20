@@ -33,7 +33,6 @@ export const textEn: typeof textJa = {
   mine: {
     problemLead: 'Apps with issues and what you can do next.',
     seeAll: 'See all',
-    statusFailed: 'Could not check status',
     noProblems: 'No apps with issues',
     emptyBody: 'Apps you create will appear here.',
     cannotCreate: 'Ask an administrator to add you as an app creator.',
