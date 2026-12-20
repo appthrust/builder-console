@@ -24,6 +24,24 @@ async function openRow(page: Page, rowName: string) {
 }
 
 test.describe('App data edit @app', () => {
+  test('closing a resized create sheet returns to the visible add button without clearing search @mock @story', async ({ page }) => {
+    await page.goto(`${dataPath}&q=${encodeURIComponent('ボールペン')}`)
+    const add = page.getByRole('button', { name: '行を追加', exact: true })
+    for (const dirty of [false, true]) {
+      await page.setViewportSize({ width: 1280, height: 860 })
+      await add.click()
+      const name = page.getByRole('textbox', { name: /^商品名/ })
+      await expect(name).toHaveValue('')
+      if (dirty) await name.fill('未保存の商品')
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.keyboard.press('Escape')
+      if (dirty) await page.getByRole('button', { name: '保存せずに閉じる', exact: true }).click()
+      await expect(add).toBeFocused()
+      await expect(add).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('searchbox')).toHaveValue('ボールペン')
+    }
+  })
+
   test('adding outside a filter explains the absent row and clears a stale row link @mock @story', async ({ page }) => {
     const list = `${dataPath}&q=${encodeURIComponent('ノート')}&orderBy=id&direction=desc`
     await page.goto(`${list}&row=99999`)

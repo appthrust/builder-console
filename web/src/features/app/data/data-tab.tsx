@@ -237,10 +237,17 @@ function CollectionView({ projectId, databaseId, href, blocked, catalog, catalog
   const estimate = (q ? undefined : rows.data?.totalEstimate) ?? collection.rowCountEstimate
   const fetchedAt = rows.dataUpdatedAt ? relativeTime(new Date(rows.dataUpdatedAt).toISOString()) : undefined
   const addButton = canAdd ? (
-    <Button tone="primary" icon={<Plus aria-hidden />} onClick={() => {
-      setAddedKey(undefined)
-      setCreating(true)
-    }} disabled={confirmation.unconfirmed}>
+    <Button
+      tone="primary"
+      icon={<Plus aria-hidden />}
+      className="scroll-mt-20 scroll-mb-4"
+      onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest' })}
+      onClick={() => {
+        setAddedKey(undefined)
+        setCreating(true)
+      }}
+      disabled={confirmation.unconfirmed}
+    >
       {dataText.addRow}
     </Button>
   ) : null
