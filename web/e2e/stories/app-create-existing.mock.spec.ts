@@ -27,11 +27,16 @@ test.describe('App create from an existing repository @create', () => {
     await expect(last).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('picked-repository')).toContainText('acme/meeting-room-finder')
-    await withExpectedFailures([freeUrlNameChecks(1)], async () => {
+    await withExpectedFailures([freeUrlNameChecks(2)], async () => {
+      await continueToShare(page)
+      await page.getByRole('button', { name: '戻る', exact: true }).click()
       await page.getByRole('button', { name: '選び直す' }).click()
+      await expect(last).toBeVisible()
+      await page.reload()
       await expect(last).toBeVisible()
       const search = page.getByRole('searchbox')
       await search.fill('expense')
+      await expect(page.getByRole('button', { name: /expense-checker/ })).toBeVisible()
       await expect(last).toHaveCount(0)
       await search.clear()
       await expect(more).toBeVisible()

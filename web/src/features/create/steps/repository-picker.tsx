@@ -25,6 +25,8 @@ export function RepositoryPicker({
   selected,
   initialFilter,
   onFilterChange,
+  limit = PICKER_ROWS,
+  onLimitChange,
   onSelect,
   error,
 }: {
@@ -33,6 +35,8 @@ export function RepositoryPicker({
   selected: PickedRepository | undefined
   initialFilter: string | undefined
   onFilterChange: (filter: string | undefined) => void
+  limit: number | undefined
+  onLimitChange: (limit: number | undefined) => void
   onSelect: (repository: PickedRepository | undefined) => void
   error?: string
 }) {
@@ -49,7 +53,6 @@ export function RepositoryPicker({
   const pending = search && (target !== query || repositories.isPlaceholderData || repositories.isPending)
   const matches = !search || pending || repositories.isError ? [] : repositories.data?.data ?? []
   const allRows = search?.exact ? matches.filter(row => row.fullName.toLowerCase() === search.query.toLowerCase()) : matches
-  const [limit, setLimit] = useState(PICKER_ROWS)
   const rows = allRows.length > limit ? allRows.slice(0, limit) : allRows
   const firstAdded = useRef<HTMLButtonElement>(null)
   const revealNext = useRef(false)
@@ -98,7 +101,7 @@ export function RepositoryPicker({
               onChange={(event) => {
                 const value = event.target.value
                 setTerm(value)
-                setLimit(PICKER_ROWS)
+                if (limit !== PICKER_ROWS) onLimitChange(undefined)
                 // Keep exact-link matching on return without storing the original URL or its parameters.
                 const filter = repositorySearch(value)
                 onFilterChange(filter?.exact ? `https://github.com/${filter.query}`
@@ -165,7 +168,7 @@ export function RepositoryPicker({
               aria-controls={listId}
               onClick={() => {
                 revealNext.current = true
-                setLimit(limit + PICKER_ROWS)
+                onLimitChange(limit + PICKER_ROWS)
               }}
             >
               {copy.create.existing.more(Math.min(PICKER_ROWS, allRows.length - limit))}

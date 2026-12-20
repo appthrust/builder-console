@@ -53,6 +53,7 @@ export function DetailsStep({
   onUrlNameSettled: () => void
 }) {
   const entry = useStore(form.store, (state) => state.values.entry)
+  const repositoryLimit = useStore(form.store, (state) => state.values.repositoryLimit)
   const nameInput = useRef<HTMLInputElement>(null)
   return (
     <div className="space-y-6">
@@ -64,6 +65,8 @@ export function DetailsStep({
               connectionId={sourceConnectionId}
               selected={field.state.value}
               initialFilter={form.state.values.repositoryFilter}
+              limit={repositoryLimit}
+              onLimitChange={(limit) => form.setFieldValue('repositoryLimit', limit)}
               onFilterChange={(filter) => form.setFieldValue('repositoryFilter', filter)}
               onSelect={(repository) => {
                 const previous = repositoryDisplayName(field.state.value)
