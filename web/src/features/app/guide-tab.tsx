@@ -43,12 +43,14 @@ export function GuideTab({ app, view, canEdit, covered }: { app: BusinessApp; vi
   const { feedbackRef } = useFeedbackReader(app.id, canEdit && !view.draft && !covered)
   const [editing, setEditing] = useState<'capabilities' | 'guide'>()
   const editButton = useRef<HTMLButtonElement>(null)
-  const returnToEdit = useRef(false)
+  const writeButton = useRef<HTMLButtonElement>(null)
+  const returnToEdit = useRef<typeof editing>(undefined)
   useLayoutEffect(() => {
     if (!editing && returnToEdit.current) {
-      returnToEdit.current = false
-      editButton.current?.focus({ preventScroll: true })
-      editButton.current?.scrollIntoView({ block: 'nearest' })
+      const trigger = returnToEdit.current === 'guide' ? writeButton.current ?? editButton.current : editButton.current
+      returnToEdit.current = undefined
+      trigger?.focus({ preventScroll: true })
+      trigger?.scrollIntoView({ block: 'nearest' })
     }
   }, [editing])
   const [saved, setSaved] = useState<Pick<BusinessApp, 'guide' | 'capabilities'>>()
@@ -62,7 +64,7 @@ export function GuideTab({ app, view, canEdit, covered }: { app: BusinessApp; vi
     setEditing(field)
   }
   const finishEditing = () => {
-    returnToEdit.current = true
+    returnToEdit.current = editing
     setEditing(undefined)
   }
 
@@ -91,7 +93,7 @@ export function GuideTab({ app, view, canEdit, covered }: { app: BusinessApp; vi
                 {app.guide.trim() ? <Markdown source={app.guide} /> : (
                   <div className="space-y-3">
                     <p className="text-sm leading-relaxed text-stone-500">{guideEmpty}</p>
-                    {canEdit ? <Button size="sm" onClick={() => beginEditing('guide')}>{text.app.write}</Button> : null}
+                    {canEdit ? <Button ref={writeButton} className="scroll-mt-24 scroll-mb-4" size="sm" onClick={() => beginEditing('guide')}>{text.app.write}</Button> : null}
                   </div>
                 )}
               </section>

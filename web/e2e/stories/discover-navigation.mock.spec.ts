@@ -871,6 +871,33 @@ test.describe('Discover navigation @discover', () => {
     }
   })
 
+  test('empty guide returns to Write on cancel and Edit after saving @mock @story', async ({ page, mock }) => {
+    void mock
+    const app = seed.apps.kintai
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(`/${app.groupPath}/${app.slug}/-/guide`)
+    const write = page.getByRole('button', { name: '書く', exact: true })
+    const cancel = page.getByRole('button', { name: 'キャンセル', exact: true })
+    const guide = page.getByRole('textbox', { name: 'つかいかた', exact: true })
+    await write.click()
+    await cancel.click()
+    await expect(write).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(guide).toBeFocused()
+    await guide.fill('破棄する説明')
+    await cancel.click()
+    await page.getByRole('button', { name: '保存せずに閉じる' }).click()
+    await expect(write).toBeFocused()
+    await expect(write).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Enter')
+    await expect(guide).toHaveValue('')
+    await guide.fill('日付を選んで申請します。')
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(write).toHaveCount(0)
+    await expect(page.getByText('日付を選んで申請します。', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '編集', exact: true })).toBeFocused()
+  })
+
   test('guide editing restores the field on resume and the edit button on exit @mock @story', async ({ page }) => {
     const app = seed.apps.mitsumori
     await page.setViewportSize({ width: 375, height: 667 })
