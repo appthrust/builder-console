@@ -11,6 +11,7 @@ import type { Proposal } from '../../model/contracts/proposal'
 import { isOneOf, type BuildDraft } from '../../model/contracts/build'
 import { useQuery } from '@tanstack/react-query'
 import { PencilLine } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
 import { draftsOptions } from '../../api/queries/build'
 import type { BusinessApp } from '../../model/contracts/console'
 import type { Me } from '../../model/contracts/console'
@@ -110,9 +111,23 @@ export function DraftsPage() {
   const { me } = useShell()
   const lookup = useAppViews(me.projectId)
   const { items, apps, drafts, sent, incoming, loading } = useUnfinished(me)
-  const start = me.canCreateApps ? <LinkButton tone="primary" href={paths.new()}>{text.drafts.create}</LinkButton> : undefined
+  const page = useRef<HTMLDivElement>(null)
+  const focusedRow = useRef<{ row: HTMLLIElement; index: number } | null>(null)
+  // Dialog focus events bubble through the originating row even though the
+  // confirmation is portalled. A cancelled dialog still has its own trigger.
+  useLayoutEffect(() => {
+    const previous = focusedRow.current
+    if (!previous || previous.row.isConnected) return
+    focusedRow.current = null
+    if (document.activeElement !== document.body || !page.current) return
+    const links = page.current.querySelectorAll<HTMLAnchorElement>('[data-draft-link]')
+    const target = links[Math.min(previous.index, links.length - 1)] ?? page.current.querySelector<HTMLElement>('[data-start-draft]') ?? page.current
+    target.focus()
+    target.scrollIntoView({ block: 'nearest' })
+  }, [items])
+  const start = me.canCreateApps ? <LinkButton data-start-draft tone="primary" href={paths.new()}>{text.drafts.create}</LinkButton> : undefined
   return (
-    <div className="space-y-6">
+    <div ref={page} tabIndex={-1} className="space-y-6 scroll-mt-24">
       <PageHeader title={text.drafts.title} lead={text.drafts.lead} actions={items.length ? start : undefined} />
       {items.some((item) => item.kind === 'app') ? <StatusLoadNotice lookup={lookup} /> : null}
       {drafts.isLoadingError ? <LoadFailed error={drafts.error} onRetry={() => void drafts.refetch()} /> : null}
@@ -121,12 +136,13 @@ export function DraftsPage() {
       {incoming.isError ? <LoadFailed error={incoming.error} onRetry={() => void incoming.refetch()} /> : null}
       {loading ? <AppListSkeleton /> : items.length ? (
         <ul aria-label={text.drafts.title} className="divide-y divide-stone-100 rounded-lg border border-line bg-white">
-          {items.map((item) => {
+          {items.map((item, index) => {
             if (item.kind === 'unreadable') return <li key={item.id} className="px-4 py-3 text-sm text-stone-500">{item.name}</li>
             const updated = relativeTime(item.at)
-            return <li key={`${item.kind}-${item.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            return <li key={`${item.kind}-${item.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+              onFocusCapture={event => { focusedRow.current = { row: event.currentTarget, index } }}>
             <div className="min-w-0 flex-[1_1_16rem]">
-              <HrefLink href={item.kind === 'build' ? paths.build(item.id) : item.kind === 'improve' ? paths.improve(item.id) : item.kind === 'app' ? paths.app(item.app.path) : paths.proposal(item.id)} className="block truncate text-sm font-semibold text-stone-900 hover:text-accent-strong hover:underline">{item.name}</HrefLink>
+              <HrefLink data-draft-link href={item.kind === 'build' ? paths.build(item.id) : item.kind === 'improve' ? paths.improve(item.id) : item.kind === 'app' ? paths.app(item.app.path) : paths.proposal(item.id)} className="block scroll-mt-24 truncate text-sm font-semibold text-stone-900 hover:text-accent-strong hover:underline">{item.name}</HrefLink>
               <p className="mt-0.5 text-xs text-stone-500">
                 {item.kind === 'build' ? text.drafts.building(stageLabels[item.stage]) : item.kind === 'improve' ? item.state : item.kind === 'app' ? item.app.group?.name ?? copy.app.noGroup : item.kind === 'sent-proposal' ? proposalText.outgoing : proposalText.incoming}
                 {updated ? text.drafts.updated(updated) : ''}

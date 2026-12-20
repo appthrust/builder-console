@@ -1153,6 +1153,7 @@ test.describe('Discover navigation @discover', () => {
     await expect(discard).toHaveCount(0)
     await expect(page).toHaveURL('/-/drafts')
     await expect(main.getByText('作りかけのアプリはありません', { exact: true })).toBeVisible()
+    await expect(main.getByRole('link', { name: 'AI と作る', exact: true })).toBeFocused()
     await expect(nav.getByRole('link', { name: '作りかけ', exact: true })).toBeVisible()
     await expect(nav.getByRole('link', { name: '問題ありのアプリが 1 件あります', exact: true })).toBeVisible()
 

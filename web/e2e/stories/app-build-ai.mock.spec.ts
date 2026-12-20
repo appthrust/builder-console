@@ -49,6 +49,12 @@ test.describe('AI build session @app-build-ai', () => {
       await expect(page.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href)
       await expect(page.getByRole('button', { name: `「${label}」を削除する`, exact: true })).toBeVisible()
     }
+    const rows = page.getByRole('list', { name: '作りかけ', exact: true }).getByRole('listitem')
+    const next = await rows.nth(1).getByRole('link').first().getAttribute('href')
+    await rows.first().getByRole('button', { name: /削除する/ }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '削除する', exact: true }).click()
+    await expect(rows.first().getByRole('link').first()).toHaveAttribute('href', next!)
+    await expect(rows.first().getByRole('link').first()).toBeFocused()
   })
 
   test('answers, refines, prepares, previews and publishes one persistent session @mock @story', async ({ page, mock, request }, testInfo) => {
