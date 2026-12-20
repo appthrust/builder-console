@@ -395,6 +395,30 @@ test.describe('Discover navigation @discover', () => {
     await expect(page.getByRole('link', { name: '見積作成を管理する' })).toHaveCount(0)
   })
 
+  test('Escape on the search button restores the draft or clears results and returns to the input @mock @story', async ({ page }) => {
+    for (const path of ['/', '/company']) {
+      await page.goto(path)
+      const input = page.getByRole('searchbox')
+      const submit = page.getByRole('button', { name: '探す', exact: true })
+      await input.fill('見積')
+      await submit.click()
+      await expect(page).toHaveURL(url => url.searchParams.get('q') === '見積')
+      await submit.press('Escape')
+      await expect(page).toHaveURL(path)
+      await expect(input).toHaveValue('')
+      await expect(input).toBeFocused()
+      await page.goBack()
+      await expect(input).toHaveValue('見積')
+      await input.fill('勤怠')
+      await input.press('Tab')
+      await expect(submit).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(input).toBeFocused()
+      await expect(input).toHaveValue('見積')
+      await expect(page).toHaveURL(url => url.searchParams.get('q') === '見積')
+    }
+  })
+
   test('Escape cancels a search draft before clearing the submitted search @mock @story', async ({ page }) => {
     for (const path of ['/', '/company']) {
       await page.goto(path)

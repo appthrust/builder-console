@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { copy } from '../../copy'
 import { Button } from '../../ui'
 import { appSearchTerm } from './search'
@@ -12,6 +12,7 @@ export function SearchBox({ id, label, placeholder, q, onSearch }: {
   q: string
   onSearch: (term: string) => void
 }) {
+  const input = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState(q)
   const [followedQ, setFollowedQ] = useState(q)
   if (followedQ !== q) {
@@ -20,26 +21,32 @@ export function SearchBox({ id, label, placeholder, q, onSearch }: {
   }
 
   return (
-    <form role="search" className="relative" onSubmit={(event) => {
-      event.preventDefault()
-      const term = appSearchTerm(value, window.location.origin)
-      setValue(term)
-      if (term !== q) onSearch(term)
-    }}>
+    <form
+      role="search"
+      className="relative"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const term = appSearchTerm(value, window.location.origin)
+        setValue(term)
+        if (term !== q) onSearch(term)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (value === q && !q) return
+        event.preventDefault()
+        if (value !== q) setValue(q)
+        else onSearch('')
+        input.current?.focus()
+      }}
+    >
       <label htmlFor={id} className="sr-only">{label}</label>
       <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-stone-400" />
       <input
+        ref={input}
         id={id}
         type="search"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
-          if (value === q && !q) return
-          event.preventDefault()
-          if (value !== q) setValue(q)
-          else onSearch('')
-        }}
         placeholder={placeholder ?? label}
         autoComplete="off"
         enterKeyHint="search"
