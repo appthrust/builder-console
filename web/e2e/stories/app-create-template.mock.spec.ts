@@ -10,6 +10,34 @@ import {
 } from '../support/create-wizard'
 
 test.describe('App create from a business template @create', () => {
+  test('restored field errors use the current language and clear independently @mock @story', async ({ page }) => {
+    await openCreateWizard(page)
+    await withExpectedFailures([freeUrlNameChecks(3)], async () => {
+      await pickBusinessTemplate(page, 'biz-inventory-postgres')
+      await page.getByRole('button', { name: '変える', exact: true }).click()
+      await page.locator('#create-url').fill('bad_url')
+      await page.locator('#create-name').fill('   ')
+      await page.getByRole('button', { name: '次へ', exact: true }).click()
+      await expect(page.locator('#create-name-error')).toBeVisible()
+      await expect(page.locator('#create-url-error')).toBeVisible()
+    })
+    const account = await page.context().newPage()
+    await account.goto('/-/account')
+    await account.getByRole('radio', { name: 'English' }).click()
+    await expect(account.getByRole('heading', { name: 'Account settings' })).toBeVisible()
+    await account.close()
+    await page.reload()
+    await expect(page.locator('#create-name-error')).toHaveText('Enter an app name.')
+    await expect(page.locator('#create-url-error')).toContainText('Use lowercase')
+    await page.locator('#create-name').fill('New Ledger')
+    await page.reload()
+    await expect(page.locator('#create-name')).toHaveValue('New Ledger')
+    await expect(page.locator('#create-name-error')).toHaveCount(0)
+    await expect(page.locator('#create-url-error')).toBeVisible()
+    await page.locator('#create-url').fill('new-ledger')
+    await expect(page.locator('#create-url-error')).toHaveCount(0)
+  })
+
   test('reverse keyboard navigation keeps details and sharing controls below the header @mock @story', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 480 })
     await openCreateWizard(page)

@@ -202,11 +202,19 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const [buildError, setBuildError] = useState<{ error: unknown }>()
   const [completed, setCompleted] = useState(false)
   const completedRef = useRef(false)
+  const [showDetailsErrors, setShowDetailsErrors] = useState(false)
   /** Saves the wizard (false: the browser could not store it); a lifecycle launch sends nothing unless it is saved. */
   const persist = (): boolean => {
     if (completedRef.current) return true
     const current = run.state
+    const fields = form.state.values
+    const invalidDetails = (['displayName', 'repository', 'urlName'] as const).filter(key => {
+      const invalid = key === 'displayName' ? !fields.displayName.trim()
+        : key === 'repository' ? fields.entry === 'existing' && !fields.repository : !isValidAppName(fields.urlName)
+      return invalid && (showDetailsErrors || saved?.invalidDetails?.includes(key) || form.getFieldMeta(key)?.errors.length)
+    })
     return saveCreateSession({
+      invalidDetails: invalidDetails.length ? invalidDetails : undefined,
       version: 1, values: form.state.values, step: createSteps[current.step],
       seed: { template: search.template, intent: search.intent },
       progress: current.resume, phase: current.phase,
@@ -359,7 +367,6 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
   const correction = step > 0 && (!values.entry || invalidImage) ? 'start'
     : step > 1 && !continuing && (!values.displayName.trim() || !isValidAppName(values.urlName) || (values.entry === 'existing' && !values.repository)) ? 'details'
       : step === 3 && groupError ? 'share' : undefined
-  const [showDetailsErrors, setShowDetailsErrors] = useState(false)
   useEffect(() => {
     if (correction && search.step !== correction) {
       setShowDetailsErrors(correction === 'details')
@@ -955,6 +962,7 @@ function CreateWizard({ defaultGroupPath, search, draft }: { defaultGroupPath?: 
               <DetailsStep
                 form={form}
                 showErrors={showDetailsErrors}
+                invalidDetails={saved?.invalidDetails}
                 projectId={projectId}
                 sourceConnectionId={environment.adoption?.id}
                 groups={memberGroups}

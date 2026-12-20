@@ -9,6 +9,7 @@ import { appUrl, isValidAppName } from '../../../model/create'
 import { Button, Field, Select, TextInput } from '../../../ui'
 import { text } from '../copy'
 import { commitTagDraft, detailsSchema, firstError, ownerGroupError, repositoryDisplayName, syncUrlName, type CreateFormApi } from '../form'
+import type { CreateSession } from '../persistence'
 import { RepositoryPicker } from './repository-picker'
 
 /** The select's value for 自分だけ: a Radix select item cannot carry the form's '' (no group). */
@@ -27,6 +28,7 @@ export interface TakenUrlName {
 export function DetailsStep({
   form,
   showErrors,
+  invalidDetails,
   projectId,
   sourceConnectionId,
   groups,
@@ -38,6 +40,7 @@ export function DetailsStep({
 }: {
   form: CreateFormApi
   showErrors: boolean
+  invalidDetails: CreateSession['invalidDetails']
   projectId: string
   sourceConnectionId: string | undefined
   /** Depth-first tree of the groups the caller belongs to: a new app goes only into one of them. */
@@ -78,7 +81,7 @@ export function DetailsStep({
                 syncUrlName(form)
                 if (repository) nameInput.current?.focus()
               }}
-              error={firstError(field.state.meta.errors) ?? (showErrors && !field.state.value ? copy.create.existing.required : undefined)}
+              error={firstError(field.state.meta.errors) ?? ((showErrors || invalidDetails?.includes('repository')) && !field.state.value ? copy.create.existing.required : undefined)}
             />
           )}
         </form.Field>
@@ -91,7 +94,7 @@ export function DetailsStep({
         listeners={{ onChange: () => syncUrlName(form) }}
       >
         {(field) => {
-          const error = firstError(field.state.meta.errors) ?? (showErrors && !field.state.value.trim() ? copy.create.details.nameRequired : undefined)
+          const error = firstError(field.state.meta.errors) ?? ((showErrors || invalidDetails?.includes('displayName')) && !field.state.value.trim() ? copy.create.details.nameRequired : undefined)
           return (
             <Field id="create-name" label={copy.create.details.name} hint={copy.create.details.nameHint} error={error} required>
               <TextInput
@@ -170,7 +173,7 @@ export function DetailsStep({
               field.handleBlur()
               onUrlNameSettled()
             }}
-            error={firstError(field.state.meta.errors) ?? (showErrors ? detailsSchema.shape.urlName.safeParse(field.state.value).error?.issues[0]?.message : undefined)}
+            error={firstError(field.state.meta.errors) ?? (showErrors || invalidDetails?.includes('urlName') ? detailsSchema.shape.urlName.safeParse(field.state.value).error?.issues[0]?.message : undefined)}
             taken={nameTaken?.urlName === field.state.value ? nameTaken : undefined}
             checking={checkingName}
             domain={domain}

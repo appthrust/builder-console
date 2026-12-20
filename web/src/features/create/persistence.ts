@@ -15,6 +15,7 @@ export interface CreateSession {
   seed?: { template?: string; intent?: string }
   values: CreateValues
   step: CreateStep
+  invalidDetails?: Array<'displayName' | 'repository' | 'urlName'>
   progress: CreateProgress
   phase?: SubmitPhase
   failure?: { message: string }
@@ -48,6 +49,7 @@ const sessionSchema = z.object({
     scope: z.enum(['private', 'group', 'company', 'public']), shareGroupIds: z.array(z.string()).nullable(),
   }),
   step: z.enum(createSteps),
+  invalidDetails: z.array(z.enum(['displayName', 'repository', 'urlName'])).optional(),
   progress: z.object({
     // This tab's own record of the console app the attempt made (read through the boundary when it was made).
     draft: z.custom<BusinessApp>((value) => typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string').optional(),
