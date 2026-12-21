@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/appthrust/appserver-go/appserver/link"
+	"github.com/appthrust/builder-console/cmd/server/internal/api"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,9 +45,9 @@ func TestMissingDependencyEnvDoesNotBlockOtherSurfaces(t *testing.T) {
 	}
 }
 
-func testDirectoryLinks(origin string) *link.Client {
+func testDirectoryLinks(origin string) *api.Links {
 	resolver := link.NewResolver(nil, "builder-console", func(string) (string, bool) { return origin, origin != "" }, map[string]link.Required{
 		"directory": {URLEnv: "BUILDER_CONSOLE_DIRECTORY_URL"},
 	})
-	return link.NewClient(resolver, nil)
+	return api.NewLinks(resolver, nil)
 }

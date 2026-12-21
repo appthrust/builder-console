@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -75,7 +76,14 @@ func consoleHandler(upstreamURL, projectID string) (*consoleAPI, func(), error) 
 	resolver := link.NewResolver(upstream, "builder-console", os.LookupEnv, map[string]link.Required{
 		"directory": {URLEnv: "BUILDER_CONSOLE_DIRECTORY_URL", PublicURLEnv: "BUILDER_CONSOLE_DIRECTORY_PUBLIC_URL"},
 	})
-	links := link.NewClient(resolver, nil)
+	var transport http.RoundTripper
+	if sharedHTTP() {
+		transport, err = api.SharedDirectoryTransport(os.Getenv("BUILDER_CONSOLE_DIRECTORY_URL"))
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	links := api.NewLinks(resolver, transport)
 	console := &consoleAPI{Handler: pending.Serve(api.Unavailable())}
 	dsn := os.Getenv("BUILDER_CONSOLE_DATABASE_URL")
 	if dsn == "" {

@@ -529,6 +529,7 @@ configuration through the Go SDK. Runtime-specific settings include:
 | `BUILDER_CONSOLE_DATABASE_URL` / `DATABASE_URL` | PostgreSQL connection (the prefixed value takes precedence). |
 | `BUILDER_CONSOLE_PUBLIC_URL` | HTTPS console origin for access-request redirects. |
 | `BUILDER_CONSOLE_DIRECTORY_URL` | Internal Directory dependency URL. |
+| `APPTHRUST_SHARED_HTTP=1` | Platform-only opt-in for same-Pod h2c alongside HTTP/1 and revision-bound Directory mTLS. |
 | `BUILDER_CONSOLE_DIRECTORY_PUBLIC_URL` | Public Directory URL for user-facing links. |
 | `BUILDER_CONSOLE_STATIC_DIR` | SPA directory; defaults to `/srv/console`; `--static-dir` overrides it. |
 | `BUILDER_CONSOLE_DEV_SEED=1` | Explicit development-only app fixture seeding. |
@@ -537,6 +538,22 @@ configuration through the Go SDK. Runtime-specific settings include:
 `--listen` defaults to `:8080`. `/healthz` reports liveness; `/readyz` gates database
 readiness. `/config`, `/launcher`, `/launcher/entries`, `/api/console/*`, `/authz`,
 and the `/api/*` Platform proxy retain their existing contracts.
+
+In Shared mode, `BUILDER_CONSOLE_DIRECTORY_URL` must be exactly
+`https://sh-<20 lowercase hex digits>-<service>.<namespace>.svc.cluster.local:8443`.
+Mount one read-only, atomically updated Secret at `/var/run/appthrust/shared-http`
+with `origin` (the exact URL without a trailing slash or newline), `tls.crt`,
+`tls.key`, and `ca.crt`. Both SDK requests and the Directory proxy use that
+grant and the caller's bearer. They recheck the grant on every call, use a
+fresh TLS connection, and never follow redirects or fall back to the public URL.
+A changed destination requires a new revision. Missing or unusable credentials
+make the dependency unavailable. Other link destinations, including Tool Builder,
+are not authorized by this grant. The existing five-second Directory deadline
+includes cold activation; writes are not automatically replayed.
+
+Console requires no scheduled business work while idle. Access-usage samples
+only describe the lifetime of a running replica; gaps while scaled to zero are
+unknown, not evidence of zero traffic.
 
 ### Freeze a single personal app for Platform IAM
 

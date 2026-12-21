@@ -54,8 +54,9 @@ func (a *API) authz(w http.ResponseWriter, r *http.Request) {
 		a.writeAuthzError(w, r, directoryError(link.ErrUnavailable))
 		return
 	}
+	view := a.directoryView(false)
 	err = a.store.Do(ctx, false, func(tx *store.Tx) error {
-		person, err := a.directory.PersonBySubject(ctx, bearer, claims.Principal.Subject)
+		person, err := view.PersonBySubject(ctx, bearer, claims.Principal.Subject)
 		if err == nil && person.ID == "" {
 			return domain.DenialError{Reason: domain.DenialUnknownPerson, AppName: appName}
 		}
@@ -73,11 +74,11 @@ func (a *API) authz(w http.ResponseWriter, r *http.Request) {
 			// A retired edge must fail closed even for the former owner.
 			return httpx.Forbidden()
 		}
-		effectiveGroups, err := a.directory.EffectiveGroups(ctx, bearer, person.ID)
+		effectiveGroups, err := view.EffectiveGroups(ctx, bearer, person.ID)
 		if err != nil {
 			return err
 		}
-		groups, err := a.directory.Groups(ctx, bearer)
+		groups, err := view.Groups(ctx, bearer)
 		if err != nil {
 			return err
 		}

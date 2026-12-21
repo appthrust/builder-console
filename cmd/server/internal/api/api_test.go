@@ -161,7 +161,7 @@ func createTestGroup(h *harness, slug string, parent *string) domain.Group {
 }
 
 func (h *harness) resetDirectory() {
-	h.server.Config.Handler.(*API).directory = directoryview.New(h.directory.client(h.t))
+	h.server.Config.Handler.(*API).directory = directoryview.New(h.directory.client(h.t).client)
 }
 
 func (h *harness) setMember(groupID, personID, role string) {

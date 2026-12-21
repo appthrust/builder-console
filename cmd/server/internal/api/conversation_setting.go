@@ -79,8 +79,9 @@ func conversationSettingVersion(etag string) (int64, error) {
 
 func (a *API) conversationSettingResponse(s *request, setting domain.ConversationSetting) (any, int, error) {
 	wire := ConversationSetting{Mode: setting.Mode, Allowlist: make([]ConversationSettingEntry, len(setting.Allowlist)), Version: setting.Version, UpdatedAt: setting.UpdatedAt}
+	view := a.directoryView(false)
 	for i, entry := range setting.Allowlist {
-		person, err := a.directory.PersonBySubject(s.r.Context(), s.bearer, entry.Subject)
+		person, err := view.PersonBySubject(s.r.Context(), s.bearer, entry.Subject)
 		if err != nil {
 			return nil, 0, err
 		}

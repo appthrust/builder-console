@@ -211,7 +211,7 @@ func (a *API) approveAccessRequest(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	effectiveGroups, err := a.directory.EffectiveGroups(s.r.Context(), s.bearer, r.Requester.ID)
+	effectiveGroups, err := a.directoryView(false).EffectiveGroups(s.r.Context(), s.bearer, r.Requester.ID)
 	if err != nil {
 		return nil, 0, err
 	}

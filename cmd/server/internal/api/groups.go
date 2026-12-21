@@ -74,7 +74,7 @@ func (a *API) migrateDirectory(s *request) (any, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	result, err := a.directory.Import(s.r.Context(), s.bearer, payload)
+	result, err := a.directoryView(false).Import(s.r.Context(), s.bearer, payload)
 	if err != nil {
 		return nil, 0, err
 	}

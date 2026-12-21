@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { appendFile } from 'node:fs/promises'
-import { parseArgs, promisify } from 'node:util'
+import { isDeepStrictEqual, parseArgs, promisify } from 'node:util'
 import { YAML } from 'bun'
 import { loadListing, type Listing, type MediaBlob, uploadMedia, validateListing } from './catalog-listing'
 
@@ -33,7 +33,8 @@ export interface CatalogEntry {
 interface Definition {
   apiVersion: string
   kind: string
-  metadata: { name: string }
+  metadata: { name: string; annotations?: Record<string, string>; labels?: Record<string, string> }
+  sharedHTTPVersion?: string
   /** Publisher-only: recorded versions that must not be installed again. Never emitted. */
   withdrawnVersions?: string[]
   spec: {
@@ -41,6 +42,38 @@ interface Definition {
     versions: CatalogVersion[]
     updatePolicy: CatalogEntry['updatePolicy']
   }
+}
+
+const sharedHTTPKey = 'platform.appthrust.io/shared-http-v1'
+
+type SharedHTTPSlots = { web: { image: string; mode: 'client'; background: 'none' } }
+
+function sharedHTTPSlots(image: string): SharedHTTPSlots {
+  return { web: { image, mode: 'client', background: 'none' } }
+}
+
+// The stored index, not the new template or the incoming tag, must substantiate
+// every historical claim before it can be carried into another signed document.
+function sharedHTTPHistory(raw: string | undefined, versions: CatalogVersion[]) {
+  const history: Record<string, SharedHTTPSlots> = {}
+  if (raw === undefined) return history
+  const invalid = new Error(`invalid stored ${sharedHTTPKey} annotation`)
+  if (typeof raw !== 'string') throw invalid
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw invalid
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) throw invalid
+  const byName = new Map(versions.map(v => [v.name, v]))
+  for (const [name, slots] of Object.entries(parsed)) {
+    const image = byName.get(name)?.images.web
+    if (!image?.startsWith(`${imageRepository}@`) || !isDeepStrictEqual(slots, sharedHTTPSlots(image))) throw invalid
+    validateRelease(name, image.slice(imageRepository.length + 1))
+    history[name] = slots
+  }
+  return history
 }
 
 export function validateRelease(version: string, digest: string): void {
@@ -84,16 +117,48 @@ export function renderEntry(template: string, version: string, digest: string, p
   if (existing && (existing.images.web !== image || Object.keys(existing.images).length !== 1)) {
     throw new Error(`version ${version} already has different immutable images`)
   }
+  const optIn = definition.sharedHTTPVersion
+  delete definition.sharedHTTPVersion
+  if (optIn !== undefined && (typeof optIn !== 'string' || optIn.length > 63 || !versionPattern.test(optIn))) {
+    throw new Error('sharedHTTPVersion must be one exact SemVer version')
+  }
+  if (definition.metadata.annotations?.[sharedHTTPKey] !== undefined) {
+    throw new Error(`use sharedHTTPVersion instead of setting ${sharedHTTPKey} directly`)
+  }
+  const current = previous ? YAML.parse(previous.definitionYAML) as Definition : undefined
+  if (previous && current?.metadata.name !== previous.slug) throw new Error('stored definition does not match the catalog entry')
+  const history = sharedHTTPHistory(current?.metadata.annotations?.[sharedHTTPKey], previous?.versions ?? [])
+  if (optIn === version && !history[version]) {
+    if (existing) throw new Error(`version ${version} already published without Shared HTTP support`)
+    history[version] = sharedHTTPSlots(image)
+  }
+  const candidate = version.includes('-')
+  const target = candidate && current ? current : definition
+  if (!candidate && current) {
+    definition.metadata = { ...current.metadata, ...definition.metadata }
+    for (const field of ['annotations', 'labels'] as const) {
+      if (current.metadata[field]) definition.metadata[field] = { ...current.metadata[field], ...definition.metadata[field] }
+    }
+  }
+  // Only normal releases apply withdrawals; candidates keep the stored graph.
+  if (!candidate) {
+    for (const name of withdrawn) delete history[name]
+  }
+  if (Object.keys(history).length) {
+    target.metadata.annotations ??= {}
+    target.metadata.annotations[sharedHTTPKey] = JSON.stringify(history)
+  } else {
+    delete target.metadata.annotations?.[sharedHTTPKey]
+  }
+
   // A prerelease is an opt-in pin. Keep both the default and every existing
   // follow stream on the previously published graph.
-  if (version.includes('-')) {
+  if (candidate) {
     const stream = `candidate-${version}`
-    if (!previous || previous.versions.filter(v => v.default && v.served !== false).length !== 1 ||
+    if (!previous || !current || previous.versions.filter(v => v.default && v.served !== false).length !== 1 ||
       previous.versions.some(v => v.name === version ? v.default || v.stream !== stream || v.served === false : v.stream === stream)) {
       throw new Error('candidate requires a published default and a separate stream')
     }
-    const current = YAML.parse(previous.definitionYAML) as Definition
-    if (current.metadata.name !== previous.slug) throw new Error('stored definition does not match the catalog entry')
     current.spec.versions = existing ? previous.versions : [...previous.versions, {
       name: version, images: { web: image }, stream, served: true, default: false,
     }]

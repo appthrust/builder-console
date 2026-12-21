@@ -4,6 +4,11 @@
 # 0.5.7: once installed it cannot be moved to any other version (APT-1102).
 withdrawnVersions:
 - 0.5.7
+# For a new Shared HTTP-capable release only, uncomment and set its exact tag
+# without v (including any prerelease suffix). Replace or remove for the next tag.
+# The publisher strips this field and binds web (client/none) to the new digest.
+# Never set the shared-http-v1 annotation directly or opt in a published version.
+# sharedHTTPVersion: 1.2.3
 apiVersion: appthrust.io/v1alpha1
 kind: ApplicationStackDefinition
 metadata:

@@ -6,6 +6,72 @@ const template = await Bun.file(new URL('../catalog/entry.yaml', import.meta.url
 const digest = `sha256:${'a'.repeat(64)}`
 const nextDigest = `sha256:${'b'.repeat(64)}`
 
+describe('signed Shared HTTP capabilities', () => {
+  const key = 'platform.appthrust.io/shared-http-v1'
+  const optIn = (version: string) => `sharedHTTPVersion: ${version}\n${template}`
+  const capability = (pin: string) => ({
+    web: { image: `ghcr.io/appthrust/builder-console@${pin}`, mode: 'client', background: 'none' },
+  })
+
+  test('only the selected new release opts in; stable and candidate history survive subsequent tags', () => {
+    const legacy = renderEntry(template, '1.0.0', digest)
+    const stored = YAML.parse(legacy.definitionYAML)
+    stored.metadata.annotations = { owner: 'original' }
+    stored.metadata.labels = { team: 'apps' }
+    legacy.definitionYAML = YAML.stringify(stored)
+    const stable = renderEntry(optIn('1.1.0'), '1.1.0', nextDigest, legacy)
+    const definition = YAML.parse(stable.definitionYAML)
+    expect(definition.sharedHTTPVersion).toBeUndefined()
+    expect(JSON.parse(definition.metadata.annotations[key])).toEqual({ '1.1.0': capability(nextDigest) })
+    expect(stable.versions.filter(v => v.default).map(v => v.name)).toEqual(['1.1.0'])
+    expect(renderEntry(optIn('1.1.0'), '1.1.0', nextDigest, stable)).toEqual(stable)
+
+    const pin = '1.2.0-ink.1'
+    const candidate = renderEntry(optIn(pin), pin, digest, stable)
+    expect(candidate.versions.slice(0, -1)).toEqual(stable.versions)
+    expect(candidate.versions.at(-1)).toMatchObject({ default: false, stream: `candidate-${pin}` })
+    expect(renderEntry(optIn(pin), pin, digest, candidate)).toEqual(candidate)
+    const next = renderEntry(optIn(pin), '1.2.0', digest, candidate)
+    const metadata = YAML.parse(next.definitionYAML).metadata
+    expect(metadata.annotations.owner).toBe('original')
+    expect(metadata.labels).toEqual({ team: 'apps' })
+    expect(JSON.parse(metadata.annotations[key])).toEqual({ '1.1.0': capability(nextDigest), [pin]: capability(digest) })
+  })
+
+  test('only a normal release withdraws support for a withdrawn version', () => {
+    const stable = renderEntry(optIn('1.0.0'), '1.0.0', digest)
+    const withdrawing = template.replace('- 0.5.7', '- 1.0.0')
+    const pin = renderEntry(withdrawing, '1.1.0-ink.1', nextDigest, stable)
+    expect(JSON.parse(YAML.parse(pin.definitionYAML).metadata.annotations[key])).toEqual({ '1.0.0': capability(digest) })
+    const next = renderEntry(withdrawing, '1.1.0', nextDigest, pin)
+    expect(YAML.parse(next.definitionYAML).metadata.annotations?.[key]).toBeUndefined()
+    expect(next.versions.find(v => v.name === '1.0.0')?.served).toBe(false)
+  })
+
+  test('refuses retroactive claims, malformed opt-ins and template-supplied evidence', () => {
+    const legacy = renderEntry(template, '1.0.0', digest)
+    expect(YAML.parse(legacy.definitionYAML).metadata.annotations?.[key]).toBeUndefined()
+    expect(() => renderEntry(optIn('1.0.0'), '1.0.0', digest, legacy)).toThrow('already published')
+    expect(() => renderEntry(optIn('true'), '1.1.0', digest)).toThrow('sharedHTTPVersion')
+    const forged = YAML.parse(template)
+    forged.metadata.annotations = { [key]: JSON.stringify({ '1.0.0': capability(digest) }) }
+    expect(() => renderEntry(YAML.stringify(forged), '1.1.0', digest, legacy)).toThrow('sharedHTTPVersion')
+  })
+
+  test('does not sign corrupt, unknown or mismatched historical evidence', () => {
+    const legacy = renderEntry(template, '1.0.0', digest)
+    const stored = YAML.parse(legacy.definitionYAML)
+    for (const invalid of ['{', 'null', '[]', '{}', { web: true },
+      JSON.stringify({ '1.0.0': capability(nextDigest) }), JSON.stringify({ '1.1.0': capability(digest) }),
+      JSON.stringify({ '1.0.0': { web: { ...capability(digest).web, mode: 'both' } } }),
+    ]) {
+      stored.metadata.annotations = { [key]: invalid }
+      legacy.definitionYAML = YAML.stringify(stored)
+      expect(() => renderEntry(template, '1.1.0', digest, legacy)).toThrow('shared-http-v1')
+    }
+  })
+})
+
 describe('renderEntry', () => {
   test('a candidate is explicitly pinnable without moving stable or follow users', () => {
     const version = '0.11.0-ink.1'

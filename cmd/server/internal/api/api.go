@@ -73,10 +73,29 @@ type rawBody struct {
 	cacheControl string
 }
 
+// Links keeps SDK operations and reverse proxy requests on the same transport.
+type Links struct {
+	client    *link.Client
+	transport http.RoundTripper
+}
+
+func NewLinks(resolver *link.Resolver, transport http.RoundTripper) *Links {
+	return &Links{client: link.NewClient(resolver, transport), transport: transport}
+}
+
 // Project access is cached per SDK client. Share the HTTP transport, never a
 // role decision between requests, including reads that drive Console actions.
-func New(database *store.Store, auth *identity.Authenticator, projectClient func() *platform.Client, links *link.Client, publicURL string) *API {
-	a := &API{store: database, identity: auth, projectClient: projectClient, directory: directoryview.New(links), links: links, publicURL: publicURL, mux: http.NewServeMux()}
+func New(database *store.Store, auth *identity.Authenticator, projectClient func() *platform.Client, links *Links, publicURL string) *API {
+	a := &API{store: database, identity: auth, projectClient: projectClient, publicURL: publicURL, mux: http.NewServeMux()}
+	var transport http.RoundTripper
+	if links != nil {
+		a.links, transport = links.client, links.transport
+		// Shared authorization can be withdrawn while idle. Never satisfy a
+		// later request from a process-local membership or identity cache.
+		if transport == nil {
+			a.directory = directoryview.New(a.links)
+		}
+	}
 	if projectClient != nil {
 		a.platform = projectClient()
 	}
@@ -86,7 +105,7 @@ func New(database *store.Store, auth *identity.Authenticator, projectClient func
 	a.route("GET /api/console/me", false, true, a.me)
 	a.route("GET /api/console/inbox", false, true, a.inbox)
 	a.route("GET /api/console/resolve", false, true, a.resolve)
-	a.mux.Handle("/api/console/directory/", a.directoryProxy())
+	a.mux.Handle("/api/console/directory/", a.directoryProxy(transport))
 	a.route("POST /api/console/admin/directory-migrate", true, true, a.migrateDirectory)
 	a.route("GET /api/console/apps", false, true, a.apps)
 	a.appByPathHandler = a.routeHandler(false, true, a.appByPath)
@@ -272,11 +291,15 @@ func (a *API) withResolvedRequest(ctx context.Context, claims identity.Identity,
 	return a.resolveWithClient(ctx, claims, bearer, a.projectClient, needsRoles, me, fresh, handler)
 }
 
-func (a *API) resolveWithClient(ctx context.Context, claims identity.Identity, bearer string, projectClient func() *platform.Client, needsRoles, me, fresh bool, handler func(*request) error) error {
-	view := a.directory
-	if fresh {
-		view = directoryview.New(a.links)
+func (a *API) directoryView(fresh bool) *directoryview.View {
+	if fresh || a.directory == nil {
+		return directoryview.New(a.links)
 	}
+	return a.directory
+}
+
+func (a *API) resolveWithClient(ctx context.Context, claims identity.Identity, bearer string, projectClient func() *platform.Client, needsRoles, me, fresh bool, handler func(*request) error) error {
+	view := a.directoryView(fresh)
 	state := &request{bearer: bearer, claims: claims, directory: view.Session(ctx, bearer)}
 	var err error
 	if me {

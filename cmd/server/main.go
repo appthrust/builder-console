@@ -175,10 +175,18 @@ func runSourceCustody(command string) bool {
 	return receipt.Close() == nil && err == nil
 }
 
+func sharedHTTP() bool { return os.Getenv("APPTHRUST_SHARED_HTTP") == "1" }
+
 func newServer(addr string, handler http.Handler) *http.Server {
-	return &http.Server{
+	server := &http.Server{
 		Addr:              addr,
 		Handler:           requestlog.Wrap(handler, requestlog.Options{Service: "builder-console"}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	if sharedHTTP() {
+		server.Protocols = new(http.Protocols)
+		server.Protocols.SetHTTP1(true)
+		server.Protocols.SetUnencryptedHTTP2(true)
+	}
+	return server
 }

@@ -14,8 +14,9 @@ import (
 	"github.com/appthrust/appserver-go/appserver/requestlog"
 )
 
-func (a *API) directoryProxy() http.Handler {
+func (a *API) directoryProxy(transport http.RoundTripper) http.Handler {
 	proxy := WithProxyOutcomes(&httputil.ReverseProxy{
+		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.Host = r.Out.URL.Host
 			r.Out.URL.Path = "/api/directory/v1/" + strings.TrimPrefix(r.In.URL.Path, "/api/console/directory/")

@@ -36,12 +36,12 @@ func newFakeDirectory(t *testing.T) *fakeDirectory {
 	t.Cleanup(d.server.Close)
 	return d
 }
-func (d *fakeDirectory) client(t *testing.T) *link.Client {
+func (d *fakeDirectory) client(t *testing.T) *Links {
 	t.Helper()
 	return directoryLinks(d.server.URL, "https://directory.example.test")
 }
 
-func directoryLinks(origin, publicURL string) *link.Client {
+func directoryLinks(origin, publicURL string) *Links {
 	resolver := link.NewResolver(nil, "builder-console", func(key string) (string, bool) {
 		switch key {
 		case "BUILDER_CONSOLE_DIRECTORY_URL":
@@ -51,7 +51,7 @@ func directoryLinks(origin, publicURL string) *link.Client {
 		}
 		return "", false
 	}, map[string]link.Required{"directory": {URLEnv: "BUILDER_CONSOLE_DIRECTORY_URL", PublicURLEnv: "BUILDER_CONSOLE_DIRECTORY_PUBLIC_URL"}})
-	return link.NewClient(resolver, nil)
+	return NewLinks(resolver, nil)
 }
 func (d *fakeDirectory) person(subject string) domain.Person {
 	d.mu.Lock()
