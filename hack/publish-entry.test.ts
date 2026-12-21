@@ -8,7 +8,7 @@ const nextDigest = `sha256:${'b'.repeat(64)}`
 
 describe('signed Shared HTTP capabilities', () => {
   const key = 'platform.appthrust.io/shared-http-v1'
-  const optIn = (version: string) => `sharedHTTPVersion: ${version}\n${template}`
+  const optIn = (version: string) => YAML.stringify({ ...YAML.parse(template), sharedHTTPVersion: YAML.parse(version) })
   const capability = (pin: string) => ({
     web: { image: `ghcr.io/appthrust/builder-console@${pin}`, mode: 'client', background: 'none' },
   })
