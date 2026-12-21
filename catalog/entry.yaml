@@ -4,11 +4,13 @@
 # 0.5.7: once installed it cannot be moved to any other version (APT-1102).
 withdrawnVersions:
 - 0.5.7
-# For a new Shared HTTP-capable release only, uncomment and set its exact tag
-# without v (including any prerelease suffix). Replace or remove for the next tag.
-# The publisher strips this field and binds web (client/none) to the new digest.
-# Never set the shared-http-v1 annotation directly or opt in a published version.
-sharedHTTPVersion: 0.11.7-ink.2
+# Independent publisher-only opt-ins for exact new tags (without v). The
+# publisher binds each to the Web digest; never edit signed annotations directly.
+sharedHTTPVersion: 0.11.7-ink.3
+projectPostgreSQL:
+  version: 0.11.7-ink.3
+  # Proposed 1 GiB logical minimum, pending owner ratification; not measured usage.
+  minimumLogicalStorageBytes: 1073741824
 apiVersion: appthrust.io/v1alpha1
 kind: ApplicationStackDefinition
 metadata:

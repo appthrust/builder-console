@@ -35,6 +35,7 @@ interface Definition {
   kind: string
   metadata: { name: string; annotations?: Record<string, string>; labels?: Record<string, string> }
   sharedHTTPVersion?: string
+  projectPostgreSQL?: { version: string; minimumLogicalStorageBytes: number }
   /** Publisher-only: recorded versions that must not be installed again. Never emitted. */
   withdrawnVersions?: string[]
   spec: {
@@ -45,6 +46,13 @@ interface Definition {
 }
 
 const sharedHTTPKey = 'platform.appthrust.io/shared-http-v1'
+const projectPostgreSQLKey = 'platform.appthrust.io/project-postgresql-v1'
+
+type PostgreSQLSlots = { database: { image: string; minimumLogicalStorageBytes: number } }
+
+function validMinimum(bytes: unknown): bytes is number {
+  return typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0
+}
 
 type SharedHTTPSlots = { web: { image: string; mode: 'client'; background: 'none' } }
 
@@ -54,26 +62,67 @@ function sharedHTTPSlots(image: string): SharedHTTPSlots {
 
 // The stored index, not the new template or the incoming tag, must substantiate
 // every historical claim before it can be carried into another signed document.
-function sharedHTTPHistory(raw: string | undefined, versions: CatalogVersion[]) {
-  const history: Record<string, SharedHTTPSlots> = {}
-  if (raw === undefined) return history
-  const invalid = new Error(`invalid stored ${sharedHTTPKey} annotation`)
-  if (typeof raw !== 'string') throw invalid
-  let parsed: unknown
+function capabilityHistory<T>(current: Definition | undefined, previous: CatalogEntry | undefined, key: string,
+  matches: (slots: T, image: string) => boolean): Record<string, T> {
+  const raw = current?.metadata.annotations?.[key]
+  if (raw === undefined) return {}
+  const invalid = new Error(`invalid stored ${key} annotation`)
+  if (!previous || !current || typeof raw !== 'string') throw invalid
+  let parsed: Record<string, T>
+  let fields = 0
   try {
-    parsed = JSON.parse(raw)
+    parsed = JSON.parse(raw, (name, value) => {
+      if (name) fields++
+      return value
+    })
   } catch {
     throw invalid
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) throw invalid
-  const byName = new Map(versions.map(v => [v.name, v]))
+  // JSON.parse silently collapses duplicate keys. Count the original member
+  // names (including escaped strings) before trusting an object-only schema.
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length ||
+    raw.match(/"(?:[^"\\]|\\.)*"\s*:/g)?.length !== fields) throw invalid
+  const index = new Map(previous.versions.map(v => [v.name, v]))
+  const document = new Map(current.spec.versions.map(v => [v.name, v]))
+  if (index.size !== previous.versions.length || document.size !== current.spec.versions.length) throw invalid
   for (const [name, slots] of Object.entries(parsed)) {
-    const image = byName.get(name)?.images.web
-    if (!image?.startsWith(`${imageRepository}@`) || !isDeepStrictEqual(slots, sharedHTTPSlots(image))) throw invalid
+    const recorded = index.get(name)
+    const declared = document.get(name)
+    const image = recorded?.images.web
+    if (!recorded || !declared || recorded.served === false || declared.served === false ||
+      !image?.startsWith(`${imageRepository}@`) || declared.images.web !== image ||
+      Object.keys(recorded.images).length !== 1 || Object.keys(declared.images).length !== 1 || !matches(slots, image)) throw invalid
     validateRelease(name, image.slice(imageRepository.length + 1))
-    history[name] = slots
   }
-  return history
+  return parsed
+}
+
+function pinStream(name: string): string {
+  return name.includes('-') ? `candidate-${name}` : `pinned-${name}`
+}
+
+// Even an unserved version may have existing followers. No version can
+// occupy another version's stream before, during or after its enrollment.
+function validVersionStream(v: CatalogVersion, marked: boolean): boolean {
+  if (typeof v?.name !== 'string' || typeof v.stream !== 'string') return false
+  return (!marked && !v.stream.startsWith('candidate-') && !v.stream.startsWith('pinned-')) || v.stream === pinStream(v.name)
+}
+
+function projectPostgreSQLHistory(current?: Definition, previous?: CatalogEntry): Record<string, PostgreSQLSlots> {
+  const requirements = capabilityHistory<PostgreSQLSlots>(current, previous, projectPostgreSQLKey, (slots, image) => {
+    const minimumLogicalStorageBytes = slots?.database?.minimumLogicalStorageBytes
+    return validMinimum(minimumLogicalStorageBytes) && isDeepStrictEqual(slots, { database: { image, minimumLogicalStorageBytes } })
+  })
+  if (current && previous) {
+    for (const versions of [previous.versions, current.spec.versions]) {
+      for (const v of versions) {
+        if (!validVersionStream(v, Object.hasOwn(requirements, v.name))) {
+          throw new Error(`invalid stored ${projectPostgreSQLKey} stream for version ${v.name}`)
+        }
+      }
+    }
+  }
+  return requirements
 }
 
 export function validateRelease(version: string, digest: string): void {
@@ -104,6 +153,9 @@ export function renderEntry(template: string, version: string, digest: string, p
   const versions = new Map<string, CatalogVersion>()
   for (const candidate of [...definition.spec.versions, ...(previous?.versions ?? [])]) {
     const existing = versions.get(candidate.name)
+    if (!validVersionStream(candidate, false) || (existing && existing.stream !== candidate.stream)) {
+      throw new Error(`version ${candidate.name} has an invalid or conflicting immutable stream`)
+    }
     if (existing && (Object.keys(existing.images).length !== Object.keys(candidate.images).length ||
       Object.entries(existing.images).some(([slot, image]) => candidate.images[slot] !== image))) {
       throw new Error(`version ${candidate.name} already has different immutable images`)
@@ -125,9 +177,28 @@ export function renderEntry(template: string, version: string, digest: string, p
   if (definition.metadata.annotations?.[sharedHTTPKey] !== undefined) {
     throw new Error(`use sharedHTTPVersion instead of setting ${sharedHTTPKey} directly`)
   }
+  const postgres = definition.projectPostgreSQL
+  delete definition.projectPostgreSQL
+  if (postgres !== undefined && (!postgres || typeof postgres.version !== 'string' || postgres.version.length > 63 ||
+    !versionPattern.test(postgres.version) || !validMinimum(postgres.minimumLogicalStorageBytes) || Object.keys(postgres).length !== 2)) {
+    throw new Error('projectPostgreSQL requires one exact SemVer version and a positive safe integer minimumLogicalStorageBytes')
+  }
+  if (definition.metadata.annotations?.[projectPostgreSQLKey] !== undefined) {
+    throw new Error(`use projectPostgreSQL instead of setting ${projectPostgreSQLKey} directly`)
+  }
   const current = previous ? YAML.parse(previous.definitionYAML) as Definition : undefined
   if (previous && current?.metadata.name !== previous.slug) throw new Error('stored definition does not match the catalog entry')
-  const history = sharedHTTPHistory(current?.metadata.annotations?.[sharedHTTPKey], previous?.versions ?? [])
+  const history = capabilityHistory<SharedHTTPSlots>(current, previous, sharedHTTPKey,
+    (slots, image) => isDeepStrictEqual(slots, sharedHTTPSlots(image)))
+  const requirements = projectPostgreSQLHistory(current, previous)
+  if (postgres?.version === version) {
+    const recorded = requirements[version]
+    if (existing && !recorded) throw new Error(`version ${version} already published without Project PostgreSQL support`)
+    if (recorded && recorded.database.minimumLogicalStorageBytes !== postgres.minimumLogicalStorageBytes) {
+      throw new Error(`version ${version} already has a different immutable PostgreSQL requirement`)
+    }
+    if (!recorded) requirements[version] = { database: { image, minimumLogicalStorageBytes: postgres.minimumLogicalStorageBytes } }
+  }
   if (optIn === version && !history[version]) {
     if (existing) throw new Error(`version ${version} already published without Shared HTTP support`)
     history[version] = sharedHTTPSlots(image)
@@ -140,21 +211,23 @@ export function renderEntry(template: string, version: string, digest: string, p
       if (current.metadata[field]) definition.metadata[field] = { ...current.metadata[field], ...definition.metadata[field] }
     }
   }
-  // Only normal releases apply withdrawals; candidates keep the stored graph.
-  if (!candidate) {
-    for (const name of withdrawn) delete history[name]
-  }
-  if (Object.keys(history).length) {
-    target.metadata.annotations ??= {}
-    target.metadata.annotations[sharedHTTPKey] = JSON.stringify(history)
-  } else {
-    delete target.metadata.annotations?.[sharedHTTPKey]
+  for (const [key, claims] of [[sharedHTTPKey, history], [projectPostgreSQLKey, requirements]] as const) {
+    // Only normal releases apply withdrawals; candidates keep the stored graph.
+    if (!candidate) {
+      for (const name of withdrawn) delete claims[name]
+    }
+    if (Object.keys(claims).length) {
+      target.metadata.annotations ??= {}
+      target.metadata.annotations[key] = JSON.stringify(claims)
+    } else {
+      delete target.metadata.annotations?.[key]
+    }
   }
 
   // A prerelease is an opt-in pin. Keep both the default and every existing
   // follow stream on the previously published graph.
   if (candidate) {
-    const stream = `candidate-${version}`
+    const stream = pinStream(version)
     if (!previous || !current || previous.versions.filter(v => v.default && v.served !== false).length !== 1 ||
       previous.versions.some(v => v.name === version ? v.default || v.stream !== stream || v.served === false : v.stream === stream)) {
       throw new Error('candidate requires a published default and a separate stream')
@@ -168,7 +241,7 @@ export function renderEntry(template: string, version: string, digest: string, p
     ...existing,
     name: version,
     images: { web: image },
-    stream: version.split('.').slice(0, 2).join('.'),
+    stream: existing?.stream ?? (requirements[version] ? pinStream(version) : version.split('.').slice(0, 2).join('.')),
     served: true,
     default: true,
   })
@@ -194,16 +267,18 @@ export function renderEntry(template: string, version: string, digest: string, p
  */
 export function renderListingUpdate(current: CatalogEntry, listing: Listing): CatalogEntry {
   if (current.slug !== 'builder-console') throw new Error('current entry must have slug builder-console')
+  projectPostgreSQLHistory(YAML.parse(current.definitionYAML) as Definition, current)
   validateListing(listing)
   return { ...current, listing }
 }
 
-export function catalogContainsRelease(index: unknown, version: string, digest: string): boolean {
+export function catalogContainsRelease(index: unknown, version: string, digest: string, marked = false): boolean {
   if (!index || typeof index !== 'object' || !('schemaVersion' in index) || index.schemaVersion !== 1 ||
     !('entries' in index) || !Array.isArray(index.entries)) return false
   return index.entries.some(entry => entry?.slug === 'builder-console' && Array.isArray(entry.versions) &&
-    entry.versions.some((candidate: CatalogVersion) => candidate?.name === version && candidate.images?.web === `${imageRepository}@${digest}` &&
-      (!version.includes('-') || (!candidate.default && candidate.stream === `candidate-${version}`))))
+    entry.versions.every((v: CatalogVersion) => validVersionStream(v, marked && v?.name === version)) &&
+    entry.versions.some((candidate: CatalogVersion) => candidate.name === version && candidate.images?.web === `${imageRepository}@${digest}` &&
+      (!version.includes('-') || (!candidate.default && candidate.stream === pinStream(version)))))
 }
 
 async function command(args: string[], deadline: number): Promise<string> {
@@ -213,7 +288,7 @@ async function command(args: string[], deadline: number): Promise<string> {
   return stdout
 }
 
-async function publishedRelease(version: string, digest: string, deadline: number): Promise<boolean> {
+async function publishedRelease(version: string, digest: string, marked: boolean, deadline: number): Promise<boolean> {
   const manifestDigest = (await command(['oras', 'resolve', `${catalogRepository}:latest`], deadline)).trim()
   if (!digestPattern.test(manifestDigest)) throw new Error('catalog manifest has an invalid digest')
   const reference = `${catalogRepository}@${manifestDigest}`
@@ -226,7 +301,7 @@ async function publishedRelease(version: string, digest: string, deadline: numbe
   if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== layer.digest) {
     throw new Error('catalog index digest mismatch')
   }
-  if (!catalogContainsRelease(JSON.parse(bytes), version, digest)) return false
+  if (!catalogContainsRelease(JSON.parse(bytes), version, digest, marked)) return false
   // latest may move before signing completes. Only a matching, trusted artifact
   // is publication proof; never treat the dispatch response as success.
   await command(['cosign', 'verify', '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com',
@@ -404,10 +479,12 @@ async function main(): Promise<void> {
     console.log(`Catalog snapshot ${publication.id}: ${publication.state}`)
     return
   }
+  const definition = YAML.parse(await Bun.file(new URL('../catalog/entry.yaml', import.meta.url)).text()) as Definition
+  const marked = definition.projectPostgreSQL?.version === values.version
   const deadline = Date.now() + 10 * 60_000
   while (Date.now() < deadline) {
     try {
-      if (await publishedRelease(values.version, values.digest, deadline)) return
+      if (await publishedRelease(values.version, values.digest, marked, deadline)) return
       console.log('Catalog does not yet contain the released version and image digest')
     } catch (error) {
       console.error(`Catalog not yet verified: ${error instanceof Error ? error.message : String(error)}`)
